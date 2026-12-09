@@ -1,0 +1,44 @@
+import type { AccountStatus, EmploymentType } from '@/types';
+
+/** Fields an admin provides when creating or approving an employee. */
+export interface EmployeeInput {
+  employeeId: string;
+  name: string;
+  email: string;
+  employmentType: EmploymentType;
+  joiningDate: string;
+  assignedPolicyId: string;
+  accountStatus: AccountStatus;
+}
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Trims/normalises input. Mirrors the validEmployeeProfile() checks in firestore.rules. */
+export function normalizeEmployeeInput(input: EmployeeInput): EmployeeInput {
+  return {
+    ...input,
+    employeeId: input.employeeId.trim().toUpperCase(),
+    name: input.name.trim().replace(/\s+/g, ' '),
+    email: input.email.trim().toLowerCase(),
+    assignedPolicyId: input.assignedPolicyId.trim(),
+  };
+}
+
+/** Returns a list of problems; empty when the input is valid. */
+export function validateEmployeeInput(raw: EmployeeInput, existingEmployeeIds: Iterable<string> = []): string[] {
+  const input = normalizeEmployeeInput(raw);
+  const errors: string[] = [];
+  if (!input.employeeId) errors.push('Employee ID is required.');
+  else if (input.employeeId.length > 40) errors.push('Employee ID must be 40 characters or fewer.');
+  else if ([...existingEmployeeIds].some((id) => id.toUpperCase() === input.employeeId))
+    errors.push(`Employee ID ${input.employeeId} is already in use.`);
+  if (!input.name) errors.push('Name is required.');
+  else if (input.name.length > 100) errors.push('Name must be 100 characters or fewer.');
+  if (!EMAIL.test(input.email)) errors.push('Enter a valid email address.');
+  if (input.employmentType !== 'Trainee' && input.employmentType !== 'Permanent')
+    errors.push('Choose an employment type.');
+  if (!ISO_DATE.test(input.joiningDate)) errors.push('Joining date is required.');
+  if (input.accountStatus !== 'active' && input.accountStatus !== 'inactive') errors.push('Choose a status.');
+  return errors;
+}

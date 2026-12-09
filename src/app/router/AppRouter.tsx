@@ -1,0 +1,76 @@
+import { lazy } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { PublicOnlyRoute, RequireRole, RoleHomeRedirect } from './ProtectedRoute';
+
+// Route-level code splitting keeps the initial bundle small.
+const AuthLayout = lazy(() => import('../layouts/AuthLayout'));
+const EmployeeLayout = lazy(() => import('../layouts/EmployeeLayout'));
+const AdminLayout = lazy(() => import('../layouts/AdminLayout'));
+const NotFoundPage = lazy(() => import('./NotFoundPage'));
+
+const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage'));
+const RegisterPage = lazy(() => import('@/features/auth/pages/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('@/features/auth/pages/ForgotPasswordPage'));
+
+const EmployeeDashboardPage = lazy(() => import('@/features/dashboard/employee/EmployeeDashboardPage'));
+const MyAttendancePage = lazy(() => import('@/features/attendance/pages/MyAttendancePage'));
+const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage'));
+const RecordLeavePage = lazy(() => import('@/features/leave/pages/RecordLeavePage'));
+const LeaveHistoryPage = lazy(() => import('@/features/leave/pages/LeaveHistoryPage'));
+const MySummaryPage = lazy(() => import('@/features/reports/pages/MySummaryPage'));
+
+const AdminDashboardPage = lazy(() => import('@/features/dashboard/admin/AdminDashboardPage'));
+const EmployeesPage = lazy(() => import('@/features/employees/pages/EmployeesPage'));
+const AdminAttendancePage = lazy(() => import('@/features/attendance/pages/AdminAttendancePage'));
+const AdminLeaveRecordsPage = lazy(() => import('@/features/leave/pages/AdminLeaveRecordsPage'));
+const LeavePoliciesPage = lazy(() => import('@/features/policies/pages/LeavePoliciesPage'));
+const OfficeSettingsPage = lazy(() => import('@/features/settings/pages/OfficeSettingsPage'));
+const ReportsPage = lazy(() => import('@/features/reports/pages/ReportsPage'));
+const AuditLogsPage = lazy(() => import('@/features/audit/pages/AuditLogsPage'));
+
+export function AppRouter() {
+  return (
+    <Routes>
+      <Route path="/" element={<RoleHomeRedirect />} />
+
+      <Route element={<AuthLayout />}>
+        <Route element={<PublicOnlyRoute />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        </Route>
+        {/* Not wrapped in PublicOnlyRoute: sign-up briefly signs the new account in. */}
+        <Route path="/register" element={<RegisterPage />} />
+      </Route>
+
+      <Route path="/employee" element={<RequireRole area="employee" />}>
+        <Route element={<EmployeeLayout />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<EmployeeDashboardPage />} />
+          <Route path="attendance" element={<MyAttendancePage />} />
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="leave" element={<RecordLeavePage />} />
+          <Route path="leave-history" element={<LeaveHistoryPage />} />
+          <Route path="summary" element={<MySummaryPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Route>
+
+      <Route path="/admin" element={<RequireRole area="admin" />}>
+        <Route element={<AdminLayout />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<AdminDashboardPage />} />
+          <Route path="employees" element={<EmployeesPage />} />
+          <Route path="attendance" element={<AdminAttendancePage />} />
+          <Route path="leave-records" element={<AdminLeaveRecordsPage />} />
+          <Route path="leave-policies" element={<LeavePoliciesPage />} />
+          <Route path="office-settings" element={<OfficeSettingsPage />} />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="audit-logs" element={<AuditLogsPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Route>
+
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}

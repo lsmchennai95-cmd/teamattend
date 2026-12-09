@@ -1,0 +1,32 @@
+{
+  "$comment": "REVIEW BEFORE RUNNING. Leave rules below come from the business rules encoded in tests/unit/leaveCalculation.test.ts (Trainee: 1 day/month, 2 free lates; Permanent: 2 days/month, 4 free lates; half a day deducted per extra late). maximumCarryForward is omitted = no cap; add a number of days to cap it. Set effectiveFrom to the date the policy starts. Add holidays as \"<id>\": { \"name\": \"...\", \"date\": \"YYYY-MM-DD\", \"type\": \"public\" }.",
+  "officeSettings": {
+    "active": {
+      "timezone": "Asia/Kolkata",
+      "lateAfter": "10:15"
+    }
+  },
+  "leavePolicies": {
+    "trainee-default": {
+      "name": "Trainee leave policy",
+      "employmentType": "Trainee",
+      "monthlyLeaveCredit": 1,
+      "allowedLateCount": 2,
+      "lateDeduction": 0.5,
+      "carryForwardEnabled": true,
+      "effectiveFrom": "2026-12-01",
+      "status": "active"
+    },
+    "permanent-default": {
+      "name": "Permanent leave policy",
+      "employmentType": "Permanent",
+      "monthlyLeaveCredit": 2,
+      "allowedLateCount": 4,
+      "lateDeduction": 0.5,
+      "carryForwardEnabled": true,
+      "effectiveFrom": "2026-12-01",
+      "status": "active"
+    }
+  },
+  "holidays": {}
+}

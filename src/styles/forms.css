@@ -1,0 +1,64 @@
+.leave-form-card {
+  align-self: start;
+}
+.leave-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 20px;
+}
+.leave-form label {
+  display: grid;
+  gap: 7px;
+  font-size: 10px;
+  color: #555b70;
+  font-weight: 600;
+}
+.form-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.leave-form input,
+.leave-form select,
+.leave-form textarea {
+  width: 100%;
+  border: 1px solid #e8eaf1;
+  border-radius: 7px;
+  padding: 10px;
+  color: #4d5265;
+  background: #fff;
+  font:
+    10px 'DM Sans',
+    sans-serif;
+  outline: 0;
+}
+.leave-form input:focus,
+.leave-form select:focus,
+.leave-form textarea:focus {
+  border-color: #8f85df;
+  box-shadow: 0 0 0 3px #6457c511;
+}
+.leave-form textarea {
+  resize: vertical;
+}
+.leave-form .btn {
+  justify-self: start;
+}
+.leave-footnote {
+  border-top: 1px solid #f0f1f4;
+  margin-top: 19px;
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #959bad;
+  font-size: 9px;
+}
+.leave-footnote svg {
+  color: #7e73c8;
+}
+.table-note {
+  font-size: 9px;
+  color: #9a8193;
+  margin-left: auto;
+}

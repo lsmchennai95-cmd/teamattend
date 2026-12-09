@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+.firebase
+*.tsbuildinfo
+*.log
+# Firebase Admin SDK credentials must never be committed
+*firebase-adminsdk*.json
+service-account*.json
+firebase-debug.log
+firestore-debug.log
+
+teamattend-admin.json

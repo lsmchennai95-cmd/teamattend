@@ -1,0 +1,51 @@
+import {
+  CalendarDays,
+  FileClock,
+  FileText,
+  Fingerprint,
+  LayoutDashboard,
+  Leaf,
+  Settings2,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import type { NavSection } from '@/components/navigation/types';
+
+export const EMPLOYEE_NAV: NavSection[] = [
+  {
+    label: 'WORKSPACE',
+    items: [
+      { label: 'Dashboard', path: '/employee/dashboard', icon: LayoutDashboard },
+      { label: 'Attendance', path: '/employee/attendance', icon: Fingerprint },
+      { label: 'Leave', path: '/employee/leave', icon: Leaf },
+      { label: 'My Summary', path: '/employee/summary', icon: FileText },
+      { label: 'Calendar', path: '/employee/calendar', icon: CalendarDays },
+    ],
+  },
+];
+
+export const ADMIN_NAV: NavSection[] = [
+  {
+    label: 'WORKSPACE',
+    items: [
+      { label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
+      { label: 'Employees', path: '/admin/employees', icon: Users },
+      { label: 'Attendance', path: '/admin/attendance', icon: Fingerprint },
+      { label: 'Leave Records', path: '/admin/leave-records', icon: Leaf },
+      { label: 'Reports', path: '/admin/reports', icon: FileText },
+    ],
+  },
+  {
+    label: 'MANAGE',
+    items: [
+      { label: 'Leave Policy', path: '/admin/leave-policies', icon: ShieldCheck },
+      { label: 'Office Settings', path: '/admin/office-settings', icon: Settings2 },
+      { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileClock },
+    ],
+  },
+];
+
+/** Breadcrumb titles for routes that are not in the sidebar. */
+export const EXTRA_TITLES: Record<string, string> = {
+  '/employee/leave-history': 'Leave History',
+};
