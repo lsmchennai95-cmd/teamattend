@@ -86,6 +86,11 @@ export default function ReportsPage() {
         rowKey={(r) => r.employeeUid}
         loading={attendance.loading || directory.loading}
         error={attendance.error ?? leave.error ?? directory.error}
+        onRetry={() => {
+          attendance.retry();
+          leave.retry();
+          directory.retry();
+        }}
         emptyText="No employees or records for this month."
       />
     </>

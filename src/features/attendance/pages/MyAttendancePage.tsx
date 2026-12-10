@@ -34,7 +34,7 @@ export default function MyAttendancePage() {
   const { profile } = useSession();
   const [month, setMonth] = useState(officeNow);
   const { first, last } = monthBounds(month);
-  const { data, loading, error } = useEmployeeAttendance(profile?.uid, first, last);
+  const { data, loading, error, retry } = useEmployeeAttendance(profile?.uid, first, last);
   const rows = useMemo(() => data.slice().sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate)), [data]);
 
   return (
@@ -51,6 +51,7 @@ export default function MyAttendancePage() {
         rowKey={(r) => r.id}
         loading={loading}
         error={error}
+        onRetry={retry}
         emptyText="No attendance recorded for this month."
       />
     </>

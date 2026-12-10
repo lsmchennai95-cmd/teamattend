@@ -12,6 +12,19 @@ export const LEAVE_COLUMNS: Column<LeaveRow>[] = [
   { key: 'end', header: 'End', render: (r) => formatDate(r.endDate) },
   { key: 'type', header: 'Type', render: (r) => r.leaveType, searchValue: (r) => r.leaveType },
   { key: 'duration', header: 'Days', render: (r) => <Badge tone="purple">{r.duration}d</Badge> },
+  {
+    key: 'status',
+    header: 'Status',
+    render: (r) =>
+      r.status === 'cancelled' ? (
+        <span title={r.cancelReason}>
+          <Badge tone="grey">Cancelled</Badge>
+        </span>
+      ) : (
+        <Badge tone="green">Recorded</Badge>
+      ),
+    searchValue: (r) => r.status ?? 'recorded',
+  },
   { key: 'reason', header: 'Reason', render: (r) => r.reason || '—', searchValue: (r) => r.reason ?? '' },
   { key: 'created', header: 'Recorded', render: (r) => formatDateTime(r.createdAt) },
 ];

@@ -13,8 +13,8 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { StatCard } from '@/components/ui/StatCard';
@@ -44,7 +44,6 @@ export default function AdminDashboardPage() {
   );
   const stats = useMemo(() => attendanceStats(attendance.data), [attendance.data]);
   const onLeaveCount = useMemo(() => new Set(onLeave.data.map((l) => l.employeeUid)).size, [onLeave.data]);
-  const error = users.error ?? attendance.error ?? onLeave.error;
 
   return (
     <>
@@ -67,30 +66,35 @@ export default function AdminDashboardPage() {
           </Link>
         }
       />
-      {error && <Alert tone="error">{error}</Alert>}
       <div className="stats-grid">
         <StatCard
           icon={<Users />}
           label="Active employees"
-          value={String(activeEmployees)}
-          note="Current team"
+          value={users.error ? '—' : String(activeEmployees)}
+          note={users.error ? 'Could not load' : 'Current team'}
           tone="blue"
         />
         <StatCard
           icon={<Check />}
           label="Present today"
-          value={String(stats.presentDays)}
-          note="Live attendance"
+          value={attendance.error ? '—' : String(stats.presentDays)}
+          note={attendance.error ? 'Could not load' : 'Live attendance'}
           tone="green"
         />
         <StatCard
           icon={<AlarmClock />}
           label="Late today"
-          value={String(stats.lateDays)}
-          note="Needs attention"
+          value={attendance.error ? '—' : String(stats.lateDays)}
+          note={attendance.error ? 'Could not load' : 'Needs attention'}
           tone="orange"
         />
-        <StatCard icon={<Leaf />} label="On leave" value={String(onLeaveCount)} note="Today" tone="purple" />
+        <StatCard
+          icon={<Leaf />}
+          label="On leave"
+          value={onLeave.error ? '—' : String(onLeaveCount)}
+          note={onLeave.error ? 'Could not load' : 'Today'}
+          tone="purple"
+        />
       </div>
       <div className="content-grid admin-grid">
         <Card
@@ -98,6 +102,9 @@ export default function AdminDashboardPage() {
           subtitle="Daily attendance is shown once records are available."
           className="chart-card"
         >
+          {attendance.error && <InlineError message={attendance.error} onRetry={attendance.retry} />}
+          {onLeave.error && <InlineError message={onLeave.error} onRetry={onLeave.retry} />}
+          {users.error && <InlineError message={users.error} onRetry={users.retry} />}
           <div className="admin-chart">
             <EmptyState text="Attendance trends will appear as your team clocks in. See Reports for monthly totals." />
           </div>

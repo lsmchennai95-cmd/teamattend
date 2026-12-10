@@ -10,8 +10,16 @@ import {
   planMonthClose,
   type LedgerEntry,
 } from '@/lib/ledger';
-import { assertOpenMonth, findLeaveConflicts, planLeave, validateLeaveReason } from '@/lib/leaveRules';
-import { holidayMap, normalizeProfile, attendanceView } from '@/lib/normalize';
+import {
+  assertOpenMonth,
+  findLeaveConflicts,
+  LEAVE_LIMIT_MESSAGE,
+  MAX_LEAVE_DAYS,
+  planLeave,
+  validateLeaveReason,
+} from '@/lib/leaveRules';
+import { leaveDaysByDate } from '@/services/leave/leaveUsage';
+import { holidayMap, leaveDatesOf, normalizeProfile, attendanceView } from '@/lib/normalize';
 import {
   DEFAULT_OFFICE_CONFIG,
   normalizeOfficeSettings,
@@ -469,5 +477,49 @@ describe('month evaluation and policy resolution', () => {
         ?.version.monthlyLeaveCredit,
     ).toBe(2);
     expect(resolvePolicy([], 'Intern', [t, p], '2026-12')).toBeNull();
+  });
+});
+
+describe('leave dates (Phase 3 leave calendar)', () => {
+  it('v2 records use their exact dates, clipped to the record range', () => {
+    expect(
+      leaveDatesOf({
+        startDate: '2027-01-04',
+        endDate: '2027-01-08',
+        leaveType: 'Multiple Days',
+        dates: ['2027-01-04', '2027-01-08', '2027-01-20', 'junk'],
+      }),
+    ).toEqual(['2027-01-04', '2027-01-08']);
+  });
+  it('legacy records expand from the range without Sundays', () => {
+    expect(leaveDatesOf({ startDate: '2026-12-12', endDate: '2026-12-14', leaveType: 'Multiple Days' })).toEqual([
+      '2026-12-12',
+      '2026-12-14',
+    ]);
+    expect(leaveDatesOf({ startDate: '2026-12-12', endDate: '2026-12-14', leaveType: 'Full Day' })).toEqual([
+      '2026-12-12',
+    ]);
+  });
+  it('leaveDaysByDate counts only listed dates, so a gap in the list is not leave', () => {
+    const map = leaveDaysByDate([
+      {
+        startDate: '2027-01-04',
+        endDate: '2027-01-08',
+        leaveType: 'Multiple Days',
+        duration: 2,
+        dates: ['2027-01-04', '2027-01-08'],
+      },
+    ]);
+    expect([...map.keys()]).toEqual(['2027-01-04', '2027-01-08']);
+  });
+  it('a full month is 26 leave days; over 31 calendar days gives the limit message', () => {
+    const req = { type: 'Multiple Days' as const, excludeHolidays: true };
+    expect(
+      planLeave({ ...req, startDate: '2027-01-01', endDate: '2027-01-30' }, DEFAULT_OFFICE_CONFIG, new Map()).duration,
+    ).toBe(26);
+    expect(() =>
+      planLeave({ ...req, startDate: '2027-01-01', endDate: '2027-02-01' }, DEFAULT_OFFICE_CONFIG, new Map()),
+    ).toThrow(LEAVE_LIMIT_MESSAGE);
+    expect(MAX_LEAVE_DAYS).toBe(27);
   });
 });

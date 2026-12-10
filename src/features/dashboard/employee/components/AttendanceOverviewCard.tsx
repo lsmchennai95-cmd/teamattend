@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { InlineError } from '@/components/feedback/InlineError';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { Card } from '@/components/ui/Card';
 import type { Attendance } from '@/types';
@@ -13,6 +14,8 @@ interface Props {
   presentDays: number;
   lateDays: number;
   leaveDays: number;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export function AttendanceOverviewCard({
@@ -23,6 +26,8 @@ export function AttendanceOverviewCard({
   presentDays,
   lateDays,
   leaveDays,
+  error,
+  onRetry,
 }: Props) {
   const chart = useMemo(() => {
     const days = month.daysInMonth();
@@ -44,6 +49,7 @@ export function AttendanceOverviewCard({
       className="chart-card"
       action={<MonthPicker month={month} onChange={onMonthChange} />}
     >
+      {error && <InlineError message={error} onRetry={onRetry} />}
       <div className="chart-legend">
         <span>
           <i className="legend-green" /> Present

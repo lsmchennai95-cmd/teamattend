@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { policyAssignments } from '@/lib/normalize';
 import { resolvePolicy, type Policy, type ResolvedPolicy } from '@/lib/policies';
 import type { UserProfile } from '@/types';
@@ -9,19 +9,30 @@ import { loadAllPolicies } from '../services/policyService';
 export function useEmployeePolicy(profile: UserProfile | null | undefined, month: string) {
   const [policies, setPolicies] = useState<Policy[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const retry = useCallback(() => {
+    setError(null);
+    setNonce((n) => n + 1);
+  }, []);
   useEffect(() => {
     let active = true;
     loadAllPolicies()
-      .then((p) => active && setPolicies(p))
-      .catch((e) => active && setError(toErrorMessage(e)));
+      .then((p) => {
+        if (!active) return;
+        setPolicies(p);
+        setError(null);
+      })
+      .catch((e) => {
+        if (active) setError(toErrorMessage(e));
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [nonce]);
   const resolved = useMemo<ResolvedPolicy | null>(
     () =>
       profile && policies ? resolvePolicy(policyAssignments(profile), profile.employmentType, policies, month) : null,
     [profile, policies, month],
   );
-  return { resolved, loading: policies === null && !error, error };
+  return { resolved, loading: policies === null && !error, error, retry };
 }

@@ -7,7 +7,7 @@ import { sortByStartDesc } from '../services/leaveRecordService';
 
 export default function LeaveHistoryPage() {
   const { profile } = useSession();
-  const { data, loading, error } = useMyLeave(profile?.uid);
+  const { data, loading, error, retry } = useMyLeave(profile?.uid);
   return (
     <>
       <PageHeader eyebrow="PERSONAL SPACE" title="Leave history" description="Every leave entry you have recorded." />
@@ -17,6 +17,7 @@ export default function LeaveHistoryPage() {
         rowKey={(r) => r.id}
         loading={loading}
         error={error}
+        onRetry={retry}
         emptyText="Leave entries you record will appear here."
       />
     </>

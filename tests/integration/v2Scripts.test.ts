@@ -174,30 +174,38 @@ describe('migrate-v2 script (emulator)', () => {
     const { stdout } = await script('migrate-v2.mjs', ['--backup-dir', backupDir]);
     expect(stdout).toContain('DRY RUN');
     expect(stdout).toMatch(/"overlappingRecordsLeftUnchanged": 2/);
-    expect(stdout).toMatch(/"writes": 11/);
+    expect(stdout).toMatch(/"writes": 10/);
     expect(stdout).toMatch(/"employeeIdCounterNext": 8/);
     expect(stdout).toContain('duration differs (record kept as is): r5 stored 5, working days 3');
     const { db } = admin();
-    expect((await db.collection('leaveDays').get()).size).toBe(0);
+    expect((await db.collection('leaveCalendars').get()).size).toBe(0);
+    expect((await db.doc('leaveRecords/r2').get()).get('dates')).toBeUndefined();
     expect((await db.collection('leavePolicies/trainee-default/versions').get()).size).toBe(0);
     expect(readdirSync(backupDir)).toHaveLength(0);
   });
 
-  it('--apply writes the JSON backup first, then markers, ledger entries and policy v1', async () => {
+  it('--apply writes the JSON backup first, then calendar days, record dates, ledger entries and policy v1', async () => {
     const { stdout } = await script('migrate-v2.mjs', ['--apply', '--backup-dir', backupDir]);
     expect(stdout).toContain('Backup written');
     const files = readdirSync(backupDir);
     expect(files).toHaveLength(1);
     const backup = JSON.parse(readFileSync(path.join(backupDir, files[0]), 'utf8'));
     expect(backup.sources['leaveRecords/r5']).toMatchObject({ duration: 5 });
-    expect(backup.writes).toHaveLength(11);
+    expect(backup.writes).toHaveLength(10);
     expect((await admin().db.doc('counters/employeeId').get()).get('next')).toBe(8);
 
     const { db } = admin();
-    const markers = (await db.collection('leaveDays').get()).docs.map((d) => d.id).sort();
-    expect(markers).toEqual(['u1_2026-12-21', 'u1_2026-12-22', 'u1_2026-12-24', 'u1_2026-12-26', 'u1_2026-12-28']);
+    expect((await db.doc('leaveCalendars/u1').get()).get('days')).toEqual({
+      '2026-12-21': 'r2',
+      '2026-12-22': 'r4',
+      '2026-12-24': 'r5',
+      '2026-12-26': 'r5',
+      '2026-12-28': 'r5',
+    });
+    expect((await db.doc('leaveRecords/r5').get()).get('dates')).toEqual(['2026-12-24', '2026-12-26', '2026-12-28']);
+    expect((await db.doc('leaveRecords/r4').get()).get('dates')).toEqual(['2026-12-22']);
     expect((await db.doc('leaveTransactions/r5_used').get()).get('amount')).toBe(-3);
-    expect((await db.doc('leaveDays/u1_2026-12-22').get()).get('portion')).toBe(0.5);
+    expect((await db.doc('leaveTransactions/r4_used').get()).get('amount')).toBe(-0.5);
     expect((await db.doc('leavePolicies/trainee-default/versions/v1').get()).data()).toMatchObject({
       monthlyLeaveCredit: 1,
       allowedLateCount: 2,
@@ -210,6 +218,7 @@ describe('migrate-v2 script (emulator)', () => {
   it('leaves overlapping and no-working-day records untouched', async () => {
     const { db } = admin();
     expect((await db.doc('leaveRecords/r1').get()).data()).toMatchObject({ duration: 8, status: 'recorded' });
+    expect((await db.doc('leaveRecords/r1').get()).get('dates')).toBeUndefined();
     expect((await db.doc('leaveTransactions/r1_used').get()).exists).toBe(false);
     expect((await db.doc('leaveTransactions/r3_used').get()).exists).toBe(false);
     expect((await db.doc('leaveTransactions/r6_used').get()).exists).toBe(false);

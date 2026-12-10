@@ -1,8 +1,9 @@
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, query, where } from 'firebase/firestore';
 import {
   COLLECTIONS,
   collectionRef,
   docRef,
+  readDoc,
   requireDb,
   subscribeToQuery,
   type Unsubscribe,
@@ -21,7 +22,7 @@ import {
 } from '@/lib/leaveRules';
 import { normalizeLeaveRecord } from '@/lib/normalize';
 import type { OfficeConfig } from '@/lib/officeSettings';
-import type { LeaveDayMarker, LeaveRecord, LeaveType } from '@/types';
+import type { LeaveCalendar, LeaveRecord, LeaveType } from '@/types';
 import { formatDate } from '@/utils/date';
 
 type Rows = WithId<LeaveRecord>[];
@@ -34,12 +35,13 @@ export function subscribeMyLeave(uid: string, onData: (rows: Rows) => void, onEr
     query(collectionRef(COLLECTIONS.leaveRecords), where('employeeUid', '==', uid)),
     normalized(onData),
     onError,
+    `leaveRecords?employeeUid=${uid}`,
   );
 }
 
 /** All leave records (admin only by rules). */
 export function subscribeAllLeave(onData: (rows: Rows) => void, onError: OnError): Unsubscribe {
-  return subscribeToQuery<LeaveRecord>(collectionRef(COLLECTIONS.leaveRecords), normalized(onData), onError);
+  return subscribeToQuery<LeaveRecord>(collectionRef(COLLECTIONS.leaveRecords), normalized(onData), onError, 'leaveRecords');
 }
 
 /** Records that start on or before `date`; callers keep those ending on/after it (on leave that day). */
@@ -48,20 +50,14 @@ export function subscribeLeaveStartingBy(date: string, onData: (rows: Rows) => v
     query(collectionRef(COLLECTIONS.leaveRecords), where('startDate', '<=', date)),
     (rows) => normalized(onData)(rows.filter((r) => r.status !== 'cancelled')),
     onError,
+    `leaveRecords?startDate<=${date}`,
   );
 }
 
-/** One employee's leave-day markers in [first, last] (index: leaveDays employeeUid + date). */
-export async function fetchLeaveDays(uid: string, first: string, last: string): Promise<LeaveDayMarker[]> {
-  const snap = await getDocs(
-    query(
-      collectionRef(COLLECTIONS.leaveDays),
-      where('employeeUid', '==', uid),
-      where('date', '>=', first),
-      where('date', '<=', last),
-    ),
-  );
-  return snap.docs.map((d) => d.data() as LeaveDayMarker);
+/** Every date already in one employee's leave calendar (one document read). */
+export async function fetchLeaveCalendarDates(uid: string): Promise<Set<string>> {
+  const snap = await readDoc(docRef(COLLECTIONS.leaveCalendars, uid), `leaveCalendars/${uid}`);
+  return new Set(Object.keys((snap.data() as LeaveCalendar | undefined)?.days ?? {}));
 }
 
 export interface LeaveInput {
@@ -91,9 +87,10 @@ export function previewLeave(input: LeaveInput, ctx: LeaveContext): LeavePlan {
 }
 
 /**
- * Records leave: the record, one marker per day and the `leave_used` ledger entry in one batch (plus an
- * audit log when an admin records it for an employee). Duplicates and overlaps are refused by the rules
- * because markers can never be overwritten; the pre-check below only gives a clearer message.
+ * Records leave: the record, its days in the employee's leave calendar and the `leave_used` ledger entry in
+ * one batch (plus an audit log when an admin records it for an employee). Duplicates and overlaps are
+ * refused by the rules because a calendar day can never be changed once added; the pre-check below only
+ * gives a clearer message.
  */
 export async function recordLeave(
   params: { employeeUid: string; actorUid: string; byAdmin: boolean; input: LeaveInput },
@@ -106,8 +103,7 @@ export async function recordLeave(
   if (problem) throw new LeaveRuleError(problem);
   const plan = previewLeave(input, ctx);
 
-  const taken = await fetchLeaveDays(employeeUid, plan.startDate, plan.endDate);
-  const conflicts = findLeaveConflicts(plan, new Set(taken.map((m) => m.date)));
+  const conflicts = findLeaveConflicts(plan, await fetchLeaveCalendarDates(employeeUid));
   if (conflicts.length)
     throw new LeaveRuleError(
       `Leave is already recorded on ${conflicts.map((d) => formatDate(d, 'MMM D')).join(', ')}.`,
@@ -131,32 +127,30 @@ export async function recordLeave(
 }
 
 /**
- * Admin correction: cancels a record (reason required), releases its markers and reverses exactly what was
- * charged. To change dates, cancel and record the corrected leave.
+ * Admin correction: cancels a record (reason required), releases its calendar days and reverses exactly what
+ * was charged. To change dates, cancel and record the corrected leave.
  */
 export async function cancelLeave(
   recordId: string,
-  record: LeaveRecord,
   reason: string,
   actorUid: string,
   lastClosedMonth: string,
 ): Promise<void> {
+  // Read the stored record: the rules release exactly its stored `dates`.
+  const snap = await readDoc(docRef(COLLECTIONS.leaveRecords, recordId), `leaveRecords/${recordId}`);
+  if (!snap.exists()) throw new LeaveRuleError('This leave record no longer exists.');
+  const raw = snap.data() as LeaveRecord;
+  const record = normalizeLeaveRecord(raw);
   if (record.status === 'cancelled') throw new LeaveRuleError('This leave is already cancelled.');
   const problem = validateLeaveReason(reason, true);
   if (problem) throw new LeaveRuleError(problem);
   assertOpenMonth(record.startDate, lastClosedMonth);
-  const used = await getDoc(docRef(COLLECTIONS.leaveTransactions, ledgerIds.leaveUsed(recordId)));
+  const usedId = ledgerIds.leaveUsed(recordId);
+  const used = await readDoc(docRef(COLLECTIONS.leaveTransactions, usedId), `leaveTransactions/${usedId}`);
   if (!used.exists())
     throw new LeaveRuleError(
       'This record predates the v2 ledger. Run the v2 migration (docs/DEPLOY.md) before correcting it.',
     );
-  const markers = await getDocs(
-    query(
-      collectionRef(COLLECTIONS.leaveDays),
-      where('employeeUid', '==', record.employeeUid),
-      where('recordId', '==', recordId),
-    ),
-  );
   await commitOps(
     requireDb(),
     leaveCancelOps({
@@ -167,7 +161,7 @@ export async function cancelLeave(
         endDate: record.endDate,
         duration: record.duration,
       },
-      markerDates: markers.docs.map((d) => (d.data() as LeaveDayMarker).date),
+      dates: Array.isArray(raw.dates) ? raw.dates : [],
       usedAmount: used.get('amount') as number,
       actorUid,
       reason,
@@ -177,3 +171,35 @@ export async function cancelLeave(
 
 export const sortByStartDesc = <T extends Pick<LeaveRecord, 'startDate'>>(rows: T[]): T[] =>
   rows.slice().sort((a, b) => b.startDate.localeCompare(a.startDate));
+
+/**
+ * Admin correction of a leave record's dates or type: cancel it (releasing its days and reversing its
+ * charge), then record the corrected leave. These are two batches, so everything that could make the
+ * second one fail (validation, reason, overlaps with OTHER leave) is checked before anything is written.
+ */
+export async function correctLeave(
+  recordId: string,
+  params: { employeeUid: string; actorUid: string; input: LeaveInput },
+  ctx: LeaveContext,
+): Promise<string> {
+  const problem = validateLeaveReason(params.input.reason, true);
+  if (problem) throw new LeaveRuleError(problem);
+  const plan = previewLeave(params.input, ctx);
+  const snap = await readDoc(docRef(COLLECTIONS.leaveRecords, recordId), `leaveRecords/${recordId}`);
+  if (!snap.exists()) throw new LeaveRuleError('This leave record no longer exists.');
+  const own = new Set((snap.data() as LeaveRecord).dates ?? []);
+  const taken = new Set([...(await fetchLeaveCalendarDates(params.employeeUid))].filter((d) => !own.has(d)));
+  const conflicts = findLeaveConflicts(plan, taken);
+  if (conflicts.length)
+    throw new LeaveRuleError(
+      `Leave is already recorded on ${conflicts.map((d) => formatDate(d, 'MMM D')).join(', ')}.`,
+    );
+  await cancelLeave(recordId, params.input.reason, params.actorUid, ctx.config.lastClosedMonth);
+  try {
+    return await recordLeave({ ...params, byAdmin: true }, ctx);
+  } catch (error) {
+    throw new LeaveRuleError(
+      `The original leave was cancelled, but the corrected entry was not saved (${error instanceof Error ? error.message : 'unknown error'}). Add it again with “Add leave”.`,
+    );
+  }
+}

@@ -1,13 +1,22 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, FileClock } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
 import { Card } from '@/components/ui/Card';
 import { AttendanceStatusBadge } from '@/features/attendance/components/AttendanceStatusBadge';
 import type { WithId } from '@/lib/firebase';
 import type { Attendance } from '@/types';
 import { formatDate } from '@/utils/date';
 
-export function RecentActivityCard({ rows }: { rows: WithId<Attendance>[] }) {
+export function RecentActivityCard({
+  rows,
+  error,
+  onRetry,
+}: {
+  rows: WithId<Attendance>[];
+  error?: string | null;
+  onRetry?: () => void;
+}) {
   const recent = rows
     .slice()
     .sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate))
@@ -23,7 +32,9 @@ export function RecentActivityCard({ rows }: { rows: WithId<Attendance>[] }) {
         </Link>
       }
     >
-      {recent.length ? (
+      {error ? (
+        <InlineError message={error} onRetry={onRetry} />
+      ) : recent.length ? (
         <div className="activity-list">
           {recent.map((a) => (
             <div className="activity-row" key={a.id}>

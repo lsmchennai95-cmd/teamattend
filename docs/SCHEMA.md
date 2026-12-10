@@ -134,11 +134,11 @@ Legacy `status`, `isLate`, `lateMinutes` and `workingMinutes` are **ignored on r
 
 ### `leaveRecords/{autoId}`: extended
 
-Kept: `employeeUid`, `startDate`, `endDate`, `leaveType`, `duration`, `reason`, `status`, `createdAt`. Added: `session?` (`am` \| `pm`, half day only), `createdBy`, `updatedAt?`, `updatedBy?`, `corrections[]?`. Status adds `cancelled`, used when an admin corrects a record: the original is cancelled with a reason and its markers released, then a replacement is created. `duration` is computed with the working-day rules in section 6 of the brief.
+Kept: `employeeUid`, `startDate`, `endDate`, `leaveType`, `duration`, `reason`, `status`, `createdAt`. Added: `dates` (the exact leave days, `YYYY-MM-DD` ascending, 1–27 entries; optional on legacy records, which the normaliser expands from the range and the migration fills in), `session?` (`am` \| `pm`, half day only), `createdBy`, `cancelReason?`, `updatedAt?`, `updatedBy?`, `lastAuditId?`. Status adds `cancelled`, used when an admin corrects a record: the original is cancelled with a reason, its calendar days are released and its charge reversed; a replacement is recorded separately. `duration` counts working days (brief section 6): number of `dates`, or 0.5 for a half day. One entry spans at most 31 calendar days.
 
-### `leaveDays/{uid}_{YYYY-MM-DD}`: new
+### `leaveCalendars/{uid}`: new (Phase 3, replaces the Phase 2 `leaveDays` markers)
 
-`employeeUid`, `date`, `recordId`, `portion` (`1` or `0.5`). Created in the same batch as the record. The rule forbids creating a marker that already exists, so duplicate and overlapping leave is impossible. Admin delete is allowed only together with cancelling the referenced record (checked with `getAfter`).
+`employeeUid`, `days` (map `YYYY-MM-DD` → recordId), `lastRecordId`. Written in the same batch as each leave record (adds exactly its `dates`) and each admin cancellation (removes exactly its `dates`). A day already in the map can never be changed, so duplicate and overlapping leave is impossible. One document per employee (about 300 entries a year) keeps the rules lookups constant; `days` is excluded from indexing (`firestore.indexes.json` field override). The Phase 2 `leaveDays` collection was never deployed and is gone.
 
 ### `leavePolicies/{policyId}`: header kept, versions added
 
@@ -176,5 +176,5 @@ Kept: `action`, `actorUid`, `targetEmployeeUid`, `before`, `after`, `timestamp`.
 | `attendance.uid` / `dateKey` / `clockIn` / `clockOut`                                       | `employeeUid` / `attendanceDate` / `clockInAt` / `clockOutAt`                                               |
 | `leaveRecords.uid` / `type` (`full`, `half`, `multi`) / `days`                              | `employeeUid` / `leaveType` (`Full Day`, `Half Day`, `Multiple Days`) / `duration`                          |
 | version `monthlyEntitlement` / `freeLates` / `lateDeductionDays` / `carryForward{mode,cap}` | `monthlyLeaveCredit` / `allowedLateCount` / `lateDeduction` / `carryForwardEnabled` + `maximumCarryForward` |
-| `leaveDays.uid`, `leaveTransactions.uid`, `monthlySummaries` uid                            | `employeeUid`                                                                                               |
+| `leaveCalendars` id, `leaveTransactions.uid`, `monthlySummaries` uid                        | `employeeUid`                                                                                               |
 | `auditLogs.targetUid` / `createdAt`                                                         | `targetEmployeeUid` / `timestamp`                                                                           |

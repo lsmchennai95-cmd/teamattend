@@ -173,7 +173,7 @@ export interface MonthInput {
   today: string;
   /** Raw facts by date key. */
   records: ReadonlyMap<string, AttendanceFacts>;
-  /** Leave portion by date key (from leaveDays markers). */
+  /** Leave portion by date key (from the leave records' `dates`). */
   leave: ReadonlyMap<string, number>;
   joiningDate?: string;
 }

@@ -10,14 +10,19 @@ import {
 } from 'firebase/firestore';
 import { COLLECTIONS, collectionRef, requireDb, subscribeToQuery, type Unsubscribe, type WithId } from '@/lib/firebase';
 import { createAuthAccountForEmployee } from '@/lib/firebase/provisioning';
-import { normalizeEmployeeInput, type EmployeeInput } from '@/services/employees/employeeValidation';
+import {
+  normalizeEmployeeInput,
+  validateEmployeeEdit,
+  type EmployeeEdit,
+  type EmployeeInput,
+} from '@/services/employees/employeeValidation';
 import type { AccountStatus, RegistrationRequest, UserProfile } from '@/types';
 
 type OnError = (error: Error) => void;
 
 /** All user profiles (admin only by rules). */
 export function subscribeUsers(onData: (rows: WithId<UserProfile>[]) => void, onError: OnError): Unsubscribe {
-  return subscribeToQuery<UserProfile>(collectionRef(COLLECTIONS.users), onData, onError);
+  return subscribeToQuery<UserProfile>(collectionRef(COLLECTIONS.users), onData, onError, 'users');
 }
 
 export function subscribePendingRequests(
@@ -28,6 +33,7 @@ export function subscribePendingRequests(
     query(collectionRef(COLLECTIONS.registrationRequests), where('status', '==', 'pending')),
     onData,
     onError,
+    'registrationRequests?status=pending',
   );
 }
 
@@ -62,6 +68,7 @@ async function writeEmployeeProfile(uid: string, input: EmployeeInput, actorUid:
       joiningDate: data.joiningDate,
       assignedPolicyId: data.assignedPolicyId,
       accountStatus: data.accountStatus,
+      ...(data.department ? { department: data.department } : {}),
       ...(data.assignedPolicyId
         ? { leavePolicyAssignments: [{ policyId: data.assignedPolicyId, effectiveFrom: data.joiningDate }] }
         : {}),
@@ -97,6 +104,43 @@ export async function approveRegistrationRequest(
   actorUid: string,
 ): Promise<void> {
   await writeEmployeeProfile(request.uid, { ...input, email: request.email }, actorUid, 'employee.approve_request');
+}
+
+/** Edits an employee profile (name, type, joining date, department) with an audit entry in the same batch. */
+export async function updateEmployee(employee: UserProfile, edit: EmployeeEdit, actorUid: string): Promise<void> {
+  if (employee.role !== 'employee') throw new Error('Administrator accounts are managed with the Admin SDK scripts.');
+  const problems = validateEmployeeEdit(edit);
+  if (problems.length) throw new Error(problems.join(' '));
+  const next: Record<string, string> = {
+    name: edit.name.trim().replace(/\s+/g, ' '),
+    employmentType: edit.employmentType,
+    joiningDate: edit.joiningDate,
+    department: edit.department.trim(),
+  };
+  const current: Record<string, string> = {
+    name: employee.name ?? '',
+    employmentType: employee.employmentType ?? '',
+    joiningDate: employee.joiningDate ?? '',
+    department: employee.department ?? '',
+  };
+  const changed = Object.keys(next).filter((k) => next[k] !== current[k]);
+  if (!changed.length) return;
+  const db = requireDb();
+  const batch = writeBatch(db);
+  batch.update(doc(db, COLLECTIONS.users, employee.uid), {
+    ...Object.fromEntries(changed.map((k) => [k, next[k]])),
+    updatedAt: serverTimestamp(),
+    updatedBy: actorUid,
+  });
+  batch.set(doc(collection(db, COLLECTIONS.auditLogs)), {
+    action: 'employee.update',
+    actorUid,
+    targetEmployeeUid: employee.uid,
+    before: Object.fromEntries(changed.map((k) => [k, current[k]])),
+    after: Object.fromEntries(changed.map((k) => [k, next[k]])),
+    timestamp: serverTimestamp(),
+  });
+  await batch.commit();
 }
 
 export async function setEmployeeStatus(

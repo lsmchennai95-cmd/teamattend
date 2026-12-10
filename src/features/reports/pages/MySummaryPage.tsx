@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlarmClock, CalendarDays, Clock3, Leaf, ShieldCheck } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
+import { InlineError } from '@/components/feedback/InlineError';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatCard } from '@/components/ui/StatCard';
@@ -20,7 +20,6 @@ export default function MySummaryPage() {
 
   const stats = useMemo(() => attendanceStats(attendance.data), [attendance.data]);
   const leaveDays = useMemo(() => leaveDaysInRange(leave.data, first, last), [leave.data, first, last]);
-  const error = attendance.error ?? leave.error;
 
   return (
     <>
@@ -30,28 +29,35 @@ export default function MySummaryPage() {
         description="Your monthly totals, calculated from your attendance and leave records."
         actions={<MonthPicker month={month} onChange={setMonth} />}
       />
-      {error && <Alert tone="error">{error}</Alert>}
+      {attendance.error && <InlineError message={attendance.error} onRetry={attendance.retry} />}
+      {leave.error && <InlineError message={leave.error} onRetry={leave.retry} />}
       <div className="stats-grid">
         <StatCard
           icon={<CalendarDays />}
           label="Present days"
-          value={String(stats.presentDays)}
-          note={month.format('MMMM YYYY')}
+          value={attendance.error ? '—' : String(stats.presentDays)}
+          note={attendance.error ? 'Could not load' : month.format('MMMM YYYY')}
           tone="green"
         />
         <StatCard
           icon={<AlarmClock />}
           label="Late arrivals"
-          value={String(stats.lateDays)}
-          note={`${stats.lateMinutes} min in total`}
+          value={attendance.error ? '—' : String(stats.lateDays)}
+          note={attendance.error ? 'Could not load' : `${stats.lateMinutes} min in total`}
           tone="orange"
         />
-        <StatCard icon={<Leaf />} label="Leave used" value={leaveDays.toFixed(1)} note="Days" tone="purple" />
+        <StatCard
+          icon={<Leaf />}
+          label="Leave used"
+          value={leave.error ? '—' : leaveDays.toFixed(1)}
+          note={leave.error ? 'Could not load' : 'Days'}
+          tone="purple"
+        />
         <StatCard
           icon={<Clock3 />}
           label="Time worked"
-          value={formatDuration(stats.workingMinutes)}
-          note="Clocked hours"
+          value={attendance.error ? '—' : formatDuration(stats.workingMinutes)}
+          note={attendance.error ? 'Could not load' : 'Clocked hours'}
           tone="blue"
         />
       </div>

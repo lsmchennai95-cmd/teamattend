@@ -3,7 +3,7 @@ import type { Attendance, Holiday, LeaveRecord, UserProfile } from '@/types';
 import { evaluateDay, type AttendanceFacts, type DayResult, type HolidayMap } from './attendanceRules';
 import type { OfficeConfig } from './officeSettings';
 import type { PolicyAssignment } from './policies';
-import { isDateKey } from './time';
+import { eachDateKey, isDateKey, weekdayOfKey } from './time';
 
 /**
  * The one normalisation layer for documents read from Firestore (brief rule 5). Legacy documents lack the
@@ -91,12 +91,32 @@ export function holidayMap(rows: Partial<Holiday>[]): Map<string, string> {
   return map;
 }
 
+type LeaveDateFields = Pick<Partial<LeaveRecord>, 'startDate' | 'endDate' | 'leaveType' | 'dates'>;
+
+/**
+ * The leave days of a record. v2 records list them in `dates`; only dates inside the record's range count
+ * (a listed date outside it was still charged by the rules but is never shown as leave). Legacy records are
+ * expanded from the range: one date for full or half days, every non-Sunday for multiple days.
+ */
+export function leaveDatesOf(r: LeaveDateFields): string[] {
+  const start = r.startDate;
+  if (!isDateKey(start)) return [];
+  const end = isDateKey(r.endDate) && r.endDate >= start ? r.endDate : start;
+  if (Array.isArray(r.dates))
+    return [...new Set(r.dates.filter((d): d is string => isDateKey(d) && d >= start && d <= end))].sort();
+  if (r.leaveType !== 'Multiple Days') return [start];
+  return eachDateKey(start, end)
+    .slice(0, 62)
+    .filter((d) => weekdayOfKey(d) !== 0);
+}
+
 export function normalizeLeaveRecord<T extends Partial<LeaveRecord>>(
   raw: T,
-): T & Pick<LeaveRecord, 'status' | 'endDate'> {
+): T & Pick<LeaveRecord, 'status' | 'endDate'> & { dates: string[] } {
   return {
     ...raw,
     status: raw.status === 'cancelled' ? 'cancelled' : 'recorded',
     endDate: raw.endDate || raw.startDate || '',
+    dates: leaveDatesOf(raw),
   };
 }

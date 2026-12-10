@@ -1,9 +1,10 @@
-import { getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   COLLECTIONS,
   createAccount,
   docRef,
   readClaims,
+  readDoc,
   sendPasswordReset,
   signInWithEmail,
   signOut,
@@ -14,7 +15,7 @@ import { claimsFromToken, type Claims } from '@/lib/permissions';
 import type { UserProfile } from '@/types';
 
 export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
-  const snap = await getDoc(docRef(COLLECTIONS.users, uid));
+  const snap = await readDoc(docRef(COLLECTIONS.users, uid), `users/${uid}`);
   return snap.exists() ? normalizeProfile(snap.data(), snap.id) : null;
 }
 

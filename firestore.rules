@@ -280,7 +280,17 @@ service cloud.firestore {
     }
 
     match /attendance/{id} {
-      allow read: if isAdmin() || isActiveOwner(resource.data.employeeUid);
+      // An employee's own document for a day without a record (e.g. today before clock-in) does not
+      // exist yet; the app listens to it, so a get of a missing doc whose id starts with "<uid>_" is
+      // allowed. It reveals nothing: the document is not there.
+      function isOwnAttendanceId() {
+        let prefix = request.auth.uid + '_';
+        return id.size() > prefix.size() && id[0:prefix.size()] == prefix;
+      }
+      allow get: if isAdmin()
+        || (resource == null && isActiveUser() && isOwnAttendanceId())
+        || (resource != null && isActiveOwner(resource.data.employeeUid));
+      allow list: if isAdmin() || isActiveOwner(resource.data.employeeUid);
 
       // Clock-in: own record, id = uid_date, the date is today in IST, not a Sunday or an
       // active holiday, and both times are the server's request time. A second clock-in
@@ -358,30 +368,46 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------------------------
-    // leaveRecords/{recordId}, leaveDays/{uid}_{date}, leaveTransactions/{id}
+    // leaveRecords/{recordId}, leaveCalendars/{uid}, leaveTransactions/{id}
     //
-    // A leave record is written in ONE batch with a leaveDays marker per leave day and a
-    // `leave_used` ledger entry. A marker can only be created, never overwritten, so a day
-    // that already has leave cannot get a second record: duplicate and overlapping leave
-    // is impossible for employees and admins alike.
+    // A leave record lists its leave days in `dates`. It is written in ONE batch with:
+    //   - leaveCalendars/{uid}: a map `days` of date -> recordId. The days ADDED in the batch
+    //     must equal the record's dates, and no day already in the map may change. So a day
+    //     that already has leave can never get a second record: duplicate and overlapping
+    //     leave is impossible for employees and admins alike.
+    //   - leaveTransactions/{recordId}_used: amount = -duration, and duration = the number of
+    //     dates (0.5 for a half day). So the amount charged always equals the days locked.
+    // The calendar is one document per employee, so the rules need the same few lookups for
+    // a 1-day and a 27-day leave (Firestore allows 10 per write and 20 per batch).
     // ---------------------------------------------------------------------------------
+
+    // One leave entry covers at most 31 calendar days, which hold at most 27 working days.
+    function leaveDatesOk(d) {
+      return d.dates is list
+        && d.dates.size() >= 1
+        && d.dates.size() <= 27
+        && d.dates[0] == d.startDate
+        && d.dates[d.dates.size() - 1] == d.endDate
+        && d.dates.toSet().size() == d.dates.size();
+    }
 
     function leaveTypeOk(d) {
       return (d.leaveType == 'Full Day' && d.endDate == d.startDate && d.duration == 1
-              && !('session' in d))
+              && d.dates.size() == 1 && !('session' in d))
         || (d.leaveType == 'Half Day' && d.endDate == d.startDate && d.duration == 0.5
+              && d.dates.size() == 1
               && (!('session' in d) || d.session in ['am', 'pm']))
-        || (d.leaveType == 'Multiple Days' && d.duration is int && d.duration >= 1
+        || (d.leaveType == 'Multiple Days' && d.duration is int
+              && d.duration == d.dates.size()
               && calendarDays(d.startDate, d.endDate) <= 31
-              && d.duration <= calendarDays(d.startDate, d.endDate)
               && !('session' in d));
     }
 
     function leaveRecordShapeOk(d) {
       return d.keys().hasAll(['employeeUid', 'startDate', 'endDate', 'leaveType', 'duration', 'reason',
-                              'status', 'createdAt', 'createdBy'])
+                              'status', 'dates', 'createdAt', 'createdBy'])
         && d.keys().hasOnly(['employeeUid', 'startDate', 'endDate', 'leaveType', 'duration', 'reason',
-                             'status', 'session', 'createdAt', 'createdBy', 'lastAuditId'])
+                             'status', 'dates', 'session', 'createdAt', 'createdBy', 'lastAuditId'])
         && isDateKey(d.startDate)
         && isDateKey(d.endDate)
         && d.endDate >= d.startDate
@@ -392,16 +418,30 @@ service cloud.firestore {
         && d.createdAt == request.time
         && d.createdBy == request.auth.uid
         && isOpenDate(d.startDate)
+        && leaveDatesOk(d)
         && leaveTypeOk(d);
     }
 
-    // The first and last day markers are created in this batch and point at this record,
-    // and the matching leave_used entry is written too. (Rules cannot loop over the days in
-    // between; see docs/SECURITY.md, "Known limitations".)
+    function calendarPath(uid) {
+      return docPath('leaveCalendars', uid);
+    }
+
+    // The employee's calendar days before this request ({} when they have no calendar yet).
+    function calendarBefore(uid) {
+      return exists(calendarPath(uid)) ? get(calendarPath(uid)).data.days : {};
+    }
+
+    // How this batch changes the employee's calendar days.
+    function calendarChange(uid) {
+      return getAfter(calendarPath(uid)).data.days.diff(calendarBefore(uid));
+    }
+
+    // Exactly the record's dates are added to the calendar, nothing else changes, and the
+    // leave_used entry charges exactly the record's duration.
     function leaveBatchComplete(recordId, d) {
-      return !exists(docPath('leaveDays', d.employeeUid + '_' + d.startDate))
-        && getAfter(docPath('leaveDays', d.employeeUid + '_' + d.startDate)).data.recordId == recordId
-        && getAfter(docPath('leaveDays', d.employeeUid + '_' + d.endDate)).data.recordId == recordId
+      return getAfter(calendarPath(d.employeeUid)).data.lastRecordId == recordId
+        && calendarChange(d.employeeUid).addedKeys() == d.dates.toSet()
+        && calendarChange(d.employeeUid).affectedKeys() == d.dates.toSet()
         && getAfter(docPath('leaveTransactions', recordId + '_used')).data.amount == -d.duration;
     }
 
@@ -419,7 +459,7 @@ service cloud.firestore {
               && auditedInSameBatch(request.resource.data.employeeUid))
         );
 
-      // Admin correction: cancel the record with a reason, release its first-day marker,
+      // Admin correction: cancel the record with a reason, release exactly its calendar days,
       // reverse exactly what was charged, and audit, all in one batch. Open months only.
       allow update: if isAdmin()
         && resource.data.get('status', 'recorded') == 'recorded'
@@ -434,39 +474,52 @@ service cloud.firestore {
         && isOpenDate(resource.data.startDate)
         && exists(docPath('leaveTransactions', recordId + '_used'))
         && existsAfter(docPath('leaveTransactions', recordId + '_reversal'))
-        && !existsAfter(docPath('leaveDays', resource.data.employeeUid + '_' + resource.data.startDate))
+        && calendarChange(resource.data.employeeUid).removedKeys()
+             == resource.data.get('dates', []).toSet()
+        && calendarChange(resource.data.employeeUid).affectedKeys()
+             == resource.data.get('dates', []).toSet()
         && auditedInSameBatch(resource.data.employeeUid);
 
       allow delete: if false;
     }
 
-    match /leaveDays/{markerId} {
-      allow read: if isAdmin() || isActiveOwner(resource.data.employeeUid);
+    match /leaveCalendars/{uid} {
+      allow read: if isAdmin() || isActiveOwner(uid);
 
-      // Created only together with a NEW record that covers this date for the same employee.
-      allow create: if request.resource.data.keys().hasOnly(['employeeUid', 'date', 'recordId', 'portion'])
-        && request.resource.data.keys().hasAll(['employeeUid', 'date', 'recordId', 'portion'])
-        && markerId == request.resource.data.employeeUid + '_' + request.resource.data.date
-        && isDateKey(request.resource.data.date)
-        && !isSunday(request.resource.data.date)
-        && isOpenDate(request.resource.data.date)
-        && request.resource.data.portion in [1, 0.5]
-        && !exists(docPath('leaveRecords', request.resource.data.recordId))
-        && getAfter(docPath('leaveRecords', request.resource.data.recordId)).data.employeeUid
-             == request.resource.data.employeeUid
-        && getAfter(docPath('leaveRecords', request.resource.data.recordId)).data.startDate
-             <= request.resource.data.date
-        && getAfter(docPath('leaveRecords', request.resource.data.recordId)).data.endDate
-             >= request.resource.data.date
-        && (isAdmin()
-            || (isActiveOwner(request.resource.data.employeeUid) && employeesMayRecordLeave()));
+      function calendarShapeOk() {
+        return request.resource.data.keys().hasOnly(['employeeUid', 'days', 'lastRecordId'])
+          && request.resource.data.employeeUid == uid
+          && request.resource.data.days is map
+          && request.resource.data.lastRecordId is string;
+      }
 
-      // Never overwritten: that is what blocks duplicate leave.
-      allow update: if false;
+      // The record this change belongs to, as it will be after the batch.
+      function changedRecord() {
+        return getAfter(docPath('leaveRecords', request.resource.data.lastRecordId)).data;
+      }
 
-      // Released only when an admin cancels the record in the same batch.
-      allow delete: if isAdmin()
-        && getAfter(docPath('leaveRecords', resource.data.recordId)).data.status == 'cancelled';
+      // Days added for a NEW record of this employee: exactly its dates, nothing else touched.
+      function isLeaveAdded() {
+        return !exists(docPath('leaveRecords', request.resource.data.lastRecordId))
+          && changedRecord().employeeUid == uid
+          && calendarChange(uid).addedKeys() == changedRecord().dates.toSet()
+          && calendarChange(uid).affectedKeys() == changedRecord().dates.toSet()
+          && (isAdmin() || (isActiveOwner(uid) && employeesMayRecordLeave()));
+      }
+
+      // Days released by an admin cancelling a record in the same batch: exactly its dates.
+      function isLeaveReleased() {
+        return isAdmin()
+          && get(docPath('leaveRecords', request.resource.data.lastRecordId)).data
+               .get('status', 'recorded') == 'recorded'
+          && changedRecord().status == 'cancelled'
+          && changedRecord().employeeUid == uid
+          && calendarChange(uid).removedKeys() == changedRecord().get('dates', []).toSet()
+          && calendarChange(uid).affectedKeys() == changedRecord().get('dates', []).toSet();
+      }
+
+      allow create, update: if calendarShapeOk() && (isLeaveAdded() || isLeaveReleased());
+      allow delete: if false;
     }
 
     function ledgerShapeOk(d) {

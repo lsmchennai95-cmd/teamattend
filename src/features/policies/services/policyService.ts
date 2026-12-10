@@ -1,5 +1,14 @@
-import { doc, getDoc, getDocs, collection } from 'firebase/firestore';
-import { COLLECTIONS, collectionRef, requireDb, subscribeToQuery, type Unsubscribe, type WithId } from '@/lib/firebase';
+import { doc, collection } from 'firebase/firestore';
+import {
+  COLLECTIONS,
+  collectionRef,
+  readDoc,
+  readQuery,
+  requireDb,
+  subscribeToQuery,
+  type Unsubscribe,
+  type WithId,
+} from '@/lib/firebase';
 import { assignPolicyOps, commitOps, createPolicyOps, policyStatusOps, policyVersionOps } from '@/lib/firestoreWrites';
 import {
   nextVersionId,
@@ -18,15 +27,18 @@ export function subscribePolicies(
   onData: (rows: WithId<LeavePolicy>[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  return subscribeToQuery<LeavePolicy>(collectionRef(COLLECTIONS.leavePolicies), onData, onError);
+  return subscribeToQuery<LeavePolicy>(collectionRef(COLLECTIONS.leavePolicies), onData, onError, 'leavePolicies');
 }
 
 /** One policy with its full version history. */
 export async function loadPolicy(policyId: string): Promise<Policy | null> {
   const db = requireDb();
-  const header = await getDoc(doc(db, COLLECTIONS.leavePolicies, policyId));
+  const header = await readDoc(doc(db, COLLECTIONS.leavePolicies, policyId), `leavePolicies/${policyId}`);
   if (!header.exists()) return null;
-  const versions = await getDocs(collection(db, COLLECTIONS.leavePolicies, policyId, 'versions'));
+  const versions = await readQuery(
+    collection(db, COLLECTIONS.leavePolicies, policyId, 'versions'),
+    `leavePolicies/${policyId}/versions`,
+  );
   return normalizePolicy(
     policyId,
     header.data(),
@@ -36,7 +48,7 @@ export async function loadPolicy(policyId: string): Promise<Policy | null> {
 
 /** Every policy with versions (a handful of documents). */
 export async function loadAllPolicies(): Promise<Policy[]> {
-  const headers = await getDocs(collectionRef(COLLECTIONS.leavePolicies));
+  const headers = await readQuery(collectionRef(COLLECTIONS.leavePolicies), 'leavePolicies');
   const all = await Promise.all(headers.docs.map((h) => loadPolicy(h.id)));
   return all.filter((p): p is Policy => p !== null);
 }

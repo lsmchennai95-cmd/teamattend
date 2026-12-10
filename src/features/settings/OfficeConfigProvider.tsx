@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import type { WithId } from '@/lib/firebase';
 import { holidayMap } from '@/lib/normalize';
@@ -12,6 +12,12 @@ import { subscribeActiveSettings } from './services/settingsService';
 export function OfficeConfigProvider({ children }: { children: ReactNode }) {
   const settings = useLiveQuery<Record<string, unknown> | null>(subscribeActiveSettings, null);
   const holidays = useLiveQuery<WithId<Holiday>[]>(subscribeAllHolidays, []);
+  const retrySettings = settings.retry;
+  const retryHolidays = holidays.retry;
+  const retry = useCallback(() => {
+    retrySettings();
+    retryHolidays();
+  }, [retrySettings, retryHolidays]);
 
   const value = useMemo<OfficeConfigState>(
     () => ({
@@ -20,8 +26,19 @@ export function OfficeConfigProvider({ children }: { children: ReactNode }) {
       raw: settings.data,
       loading: settings.loading || holidays.loading,
       error: settings.error ?? holidays.error,
+      settingsError: settings.error,
+      holidaysError: holidays.error,
+      retry,
     }),
-    [settings.data, settings.loading, settings.error, holidays.data, holidays.loading, holidays.error],
+    [
+      settings.data,
+      settings.loading,
+      settings.error,
+      holidays.data,
+      holidays.loading,
+      holidays.error,
+      retry,
+    ],
   );
   return <OfficeConfigContext.Provider value={value}>{children}</OfficeConfigContext.Provider>;
 }

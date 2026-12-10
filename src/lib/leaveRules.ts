@@ -3,8 +3,11 @@ import { dayType, type HolidayMap } from './attendanceRules';
 import type { OfficeConfig } from './officeSettings';
 import { daysInclusive, eachDateKey, isDateKey, monthOfKey } from './time';
 
-/** Longest calendar span one leave record may cover (keeps the write batch within rules limits). */
+/** Longest calendar span one leave record may cover (firestore.rules enforces the same limit). */
 export const MAX_LEAVE_SPAN_DAYS = 31;
+/** 31 calendar days always contain at least 4 Sundays, so one entry holds at most 27 leave days. */
+export const MAX_LEAVE_DAYS = 27;
+export const LEAVE_LIMIT_MESSAGE = `One leave entry can cover at most ${MAX_LEAVE_SPAN_DAYS} calendar days (${MAX_LEAVE_DAYS} working days). Record longer leave as two entries.`;
 export const REASON_MAX = 300;
 /** Admin entries and corrections need a real explanation. */
 export const ADMIN_REASON_MIN = 10;
@@ -49,8 +52,7 @@ export function planLeave(req: LeaveRequest, config: OfficeConfig, holidays: Hol
   const end = single ? req.startDate : req.endDate;
   if (!end || !isDateKey(end)) throw new LeaveRuleError('Choose a valid end date.');
   if (end < req.startDate) throw new LeaveRuleError('End date must be on or after the start date.');
-  if (daysInclusive(req.startDate, end) > MAX_LEAVE_SPAN_DAYS)
-    throw new LeaveRuleError(`One leave entry can cover at most ${MAX_LEAVE_SPAN_DAYS} calendar days.`);
+  if (daysInclusive(req.startDate, end) > MAX_LEAVE_SPAN_DAYS) throw new LeaveRuleError(LEAVE_LIMIT_MESSAGE);
 
   const counts = (date: string): boolean => {
     const t = dayType(date, config, holidays);
@@ -61,6 +63,7 @@ export function planLeave(req: LeaveRequest, config: OfficeConfig, holidays: Hol
     .filter(counts)
     .map((date) => ({ date, portion }));
 
+  if (days.length > MAX_LEAVE_DAYS) throw new LeaveRuleError(LEAVE_LIMIT_MESSAGE);
   if (!days.length)
     throw new LeaveRuleError(
       single ? 'That date is a Sunday or a holiday, so no leave is needed.' : 'The range contains no working days.',
@@ -73,7 +76,7 @@ export function planLeave(req: LeaveRequest, config: OfficeConfig, holidays: Hol
   };
 }
 
-/** Dates in the plan that already have a leave marker (duplicate or overlapping leave). */
+/** Dates in the plan already in the employee's leave calendar (duplicate or overlapping leave). */
 export const findLeaveConflicts = (plan: LeavePlan, takenDates: ReadonlySet<string>): string[] =>
   plan.days.map((d) => d.date).filter((d) => takenDates.has(d));
 
@@ -90,5 +93,3 @@ export function validateLeaveReason(reason: string, byAdmin: boolean): string | 
   if (byAdmin && text.length < ADMIN_REASON_MIN) return `Give a reason of at least ${ADMIN_REASON_MIN} characters.`;
   return null;
 }
-
-export const leaveDayId = (employeeUid: string, date: string): string => `${employeeUid}_${date}`;

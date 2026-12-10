@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { AlarmClock, ArrowRight, CalendarDays, Clock3, Leaf, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatCard } from '@/components/ui/StatCard';
 import { useAttendanceDay, useEmployeeAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useClock } from '@/features/attendance/hooks/useClock';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { useMyLeave } from '@/features/leave/hooks/useLeave';
+import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { leaveDaysByDate, leaveDaysInRange } from '@/services/leave/leaveUsage';
 import { attendanceStats } from '@/services/reports/monthlyReport';
@@ -21,6 +21,8 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
 
+const days = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
 export default function EmployeeDashboardPage() {
   const { profile } = useSession();
   const today = useOfficeToday();
@@ -31,6 +33,7 @@ export default function EmployeeDashboardPage() {
   const monthRows = useEmployeeAttendance(profile?.uid, first, last);
   const leave = useMyLeave(profile?.uid);
   const clock = useClock();
+  const balance = useLeaveBalance(profile);
 
   const stats = useMemo(() => attendanceStats(monthRows.data), [monthRows.data]);
   const leaveByDate = useMemo(() => leaveDaysByDate(leave.data), [leave.data]);
@@ -39,7 +42,14 @@ export default function EmployeeDashboardPage() {
   const attendance = todayRow.data;
   const clockedIn = Boolean(attendance?.clockInAt);
   const clockedOut = Boolean(attendance?.clockOutAt);
-  const error = todayRow.error ?? monthRows.error ?? leave.error;
+  const balanceValue = !balance.error && !balance.noPolicyAssigned && balance.balance ? days(balance.balance.balance) : '—';
+  const balanceNote = balance.error
+    ? 'Could not load'
+    : balance.loading
+      ? 'Loading…'
+      : balance.noPolicyAssigned
+        ? 'No policy assigned'
+        : 'Days available';
 
   return (
     <>
@@ -83,28 +93,39 @@ export default function EmployeeDashboardPage() {
           </>
         }
       />
-      {error && <Alert tone="error">{error}</Alert>}
       <div className="stats-grid">
         <StatCard
           icon={<CalendarDays />}
           label="Present days"
-          value={String(stats.presentDays)}
-          note="This month"
+          value={monthRows.error ? '—' : String(stats.presentDays)}
+          note={monthRows.error ? 'Could not load' : 'This month'}
           tone="green"
         />
         <StatCard
           icon={<AlarmClock />}
           label="Late arrivals"
-          value={String(stats.lateDays)}
-          note="This month"
+          value={monthRows.error ? '—' : String(stats.lateDays)}
+          note={monthRows.error ? 'Could not load' : 'This month'}
           tone="orange"
         />
-        <StatCard icon={<Leaf />} label="Leave used" value={leaveDays.toFixed(1)} note="This month" tone="purple" />
-        <StatCard icon={<Wallet />} label="Leave balance" value="—" note="Configure leave policy" tone="blue" />
+        <StatCard
+          icon={<Leaf />}
+          label="Leave used"
+          value={leave.error ? '—' : leaveDays.toFixed(1)}
+          note={leave.error ? 'Could not load' : 'This month'}
+          tone="purple"
+        />
+        <StatCard icon={<Wallet />} label="Leave balance" value={balanceValue} note={balanceNote} tone="blue" />
       </div>
       <div className="content-grid">
-        <TodayAttendanceCard attendance={attendance} />
-        <LeaveBalanceCard />
+        <TodayAttendanceCard attendance={attendance} error={todayRow.error} onRetry={todayRow.retry} />
+        <LeaveBalanceCard
+          balance={balance.balance}
+          loading={balance.loading}
+          error={balance.error}
+          noPolicyAssigned={balance.noPolicyAssigned}
+          onRetry={balance.retry}
+        />
         <AttendanceOverviewCard
           month={month}
           onMonthChange={setMonth}
@@ -113,8 +134,13 @@ export default function EmployeeDashboardPage() {
           presentDays={stats.presentDays}
           lateDays={stats.lateDays}
           leaveDays={leaveDays}
+          error={monthRows.error ?? leave.error}
+          onRetry={() => {
+            monthRows.retry();
+            leave.retry();
+          }}
         />
-        <RecentActivityCard rows={monthRows.data} />
+        <RecentActivityCard rows={monthRows.data} error={monthRows.error} onRetry={monthRows.retry} />
       </div>
       <div className="data-note">
         <ShieldCheck size={15} /> Attendance and leave information is private to your account.

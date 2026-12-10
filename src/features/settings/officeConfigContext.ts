@@ -11,6 +11,9 @@ export interface OfficeConfigState {
   raw: Record<string, unknown> | null;
   loading: boolean;
   error: string | null;
+  settingsError: string | null;
+  holidaysError: string | null;
+  retry: () => void;
 }
 
 export const OfficeConfigContext = createContext<OfficeConfigState>({
@@ -19,6 +22,9 @@ export const OfficeConfigContext = createContext<OfficeConfigState>({
   raw: null,
   loading: true,
   error: null,
+  settingsError: null,
+  holidaysError: null,
+  retry: () => undefined,
 });
 
 /** Office settings and holidays for the signed-in workspace. */

@@ -10,6 +10,28 @@ export interface EmployeeInput {
   joiningDate: string;
   assignedPolicyId: string;
   accountStatus: AccountStatus;
+  /** Optional team or department (used by report filters). */
+  department?: string;
+}
+
+/** Fields an admin may change on an existing employee (ID, email and role never change). */
+export interface EmployeeEdit {
+  name: string;
+  employmentType: EmploymentType;
+  joiningDate: string;
+  department: string;
+}
+
+/** Problems with an edit; empty when valid. Mirrors validEmployeeProfile() in firestore.rules. */
+export function validateEmployeeEdit(edit: EmployeeEdit): string[] {
+  const errors: string[] = [];
+  const name = edit.name.trim();
+  if (!name) errors.push('Name is required.');
+  else if (name.length > 100) errors.push('Name must be 100 characters or fewer.');
+  if (edit.employmentType !== 'Trainee' && edit.employmentType !== 'Permanent') errors.push('Choose an employment type.');
+  if (!ISO_DATE.test(edit.joiningDate)) errors.push('Joining date is required.');
+  if (edit.department.trim().length > 80) errors.push('Department must be 80 characters or fewer.');
+  return errors;
 }
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -23,6 +45,7 @@ export function normalizeEmployeeInput(input: EmployeeInput): EmployeeInput {
     name: input.name.trim().replace(/\s+/g, ' '),
     email: input.email.trim().toLowerCase(),
     assignedPolicyId: input.assignedPolicyId.trim(),
+    department: input.department?.trim() || undefined,
   };
 }
 
@@ -41,5 +64,6 @@ export function validateEmployeeInput(raw: EmployeeInput, existingEmployeeIds: I
     errors.push('Choose an employment type.');
   if (!ISO_DATE.test(input.joiningDate)) errors.push('Joining date is required.');
   if (input.accountStatus !== 'active' && input.accountStatus !== 'inactive') errors.push('Choose a status.');
+  if ((input.department ?? '').length > 80) errors.push('Department must be 80 characters or fewer.');
   return errors;
 }

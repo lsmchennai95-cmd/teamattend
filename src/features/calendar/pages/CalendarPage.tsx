@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Alert } from '@/components/feedback/Alert';
+import { InlineError } from '@/components/feedback/InlineError';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -30,7 +30,6 @@ export default function CalendarPage() {
   );
   const holidays = useLiveQuery<WithId<Holiday>[]>(holidaysSub, []);
   const leaveByDate = useMemo(() => leaveDaysByDate(leave.data), [leave.data]);
-  const error = attendance.error ?? leave.error ?? holidays.error;
 
   return (
     <>
@@ -40,8 +39,10 @@ export default function CalendarPage() {
         description="Your attendance, leave and company holidays by month."
         actions={<MonthPicker month={month} onChange={setMonth} />}
       />
-      {error && <Alert tone="error">{error}</Alert>}
       <Card className="calendar-card">
+        {attendance.error && <InlineError message={attendance.error} onRetry={attendance.retry} />}
+        {leave.error && <InlineError message={leave.error} onRetry={leave.retry} />}
+        {holidays.error && <InlineError message={holidays.error} onRetry={holidays.retry} />}
         <div className="chart-legend">
           <span>
             <i className="legend-green" /> Present

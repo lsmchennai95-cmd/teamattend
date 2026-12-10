@@ -4,20 +4,23 @@
 //   npm run admin:migrate-v2 -- --project <projectId>                    # DRY RUN (default): writes nothing
 //   npm run admin:migrate-v2 -- --project <projectId> --apply --yes      # writes, after a JSON backup
 //
-// What it does (nothing is deleted or rewritten):
+// What it does (nothing is deleted, and no existing field is changed):
 //   1. leavePolicies/{id} without a `versions` subcollection: creates versions/v1 from the header's
 //      own values and sets the header's latestVersion = 'v1'.
-//   2. leaveRecords without a `{recordId}_used` ledger entry: creates one leaveDays marker per leave day
-//      (Sundays skipped; active holidays skipped for multi-day leave) and the `leave_used` entry.
-//      OVERLAPPING legacy records (two records, or a record and an existing marker, on the same day)
-//      are REPORTED AND LEFT UNCHANGED, as are records with no working day. A recomputed duration that
-//      differs from the stored one is reported; the stored record is never modified.
+//   2. leaveRecords without a `{recordId}_used` ledger entry: works out the leave days (Sundays
+//      skipped; active holidays skipped for multi-day leave), adds them to leaveCalendars/{uid}
+//      (date -> recordId, merge: only new keys), adds the new optional `dates` field to the record
+//      when it has none, and creates the `leave_used` entry.
+//      OVERLAPPING legacy records (two records, or a record and a day already in the calendar, on the
+//      same day) are REPORTED AND LEFT UNCHANGED, as are records with no working day. A recomputed
+//      duration that differs from the stored one is reported; the stored duration is never modified.
 //   3. counters/employeeId missing while profiles already use TA-n IDs: creates it at max(n) + 1 so
 //      generated IDs never collide with existing ones.
 //
 // Safety: --apply writes a JSON backup (source documents + every planned write) to --backup-dir
-// (default ./backups, git-ignored) BEFORE writing. Every write is a create(), so a document that
-// already exists is never overwritten, and re-running plans only what is still missing.
+// (default ./backups, git-ignored) BEFORE writing. New documents are written with create(), so an
+// existing one is never overwritten; calendar writes are merges that only add days no record holds;
+// `dates` is only added where missing. Re-running plans only what is still missing.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -97,10 +100,10 @@ export async function planMigration(db) {
       plan.writes.push({ op: 'update', path: `leavePolicies/${h.id}`, data: { latestVersion: 'v1' } });
   }
 
-  // 2. Leave markers and leave_used entries
-  const [records, markers, used, holidays] = await Promise.all([
+  // 2. Leave calendars and leave_used entries
+  const [records, calendars, used, holidays] = await Promise.all([
     db.collection('leaveRecords').get(),
-    db.collection('leaveDays').get(),
+    db.collection('leaveCalendars').get(),
     db.collection('leaveTransactions').where('type', '==', 'leave_used').get(),
     db.collection('holidays').get(),
   ]);
@@ -111,8 +114,10 @@ export async function planMigration(db) {
       .map((h) => h.date),
   );
   const usedIds = new Set(used.docs.map((d) => d.id));
-  const claims = new Map(); // `${uid}_${date}` → [owner, ...] ; owner = recordId or 'marker:<recordId>'
-  for (const m of markers.docs) claims.set(m.id, [`marker:${m.get('recordId')}`]);
+  const claims = new Map(); // `${uid}_${date}` → [owner, ...] ; owner = recordId or 'calendar:<recordId>'
+  for (const c of calendars.docs)
+    for (const [date, recordId] of Object.entries(c.get('days') ?? {}))
+      claims.set(`${c.id}_${date}`, [`calendar:${recordId}`]);
 
   const candidates = [];
   for (const r of records.docs) {
@@ -135,6 +140,7 @@ export async function planMigration(db) {
     }
   }
 
+  const calendarAdds = new Map(); // uid → { date: recordId }
   for (const c of candidates) {
     const clashes = c.days
       .map((day) => ({ date: day.date, owners: claims.get(`${c.data.employeeUid}_${day.date}`) }))
@@ -154,12 +160,11 @@ export async function planMigration(db) {
       plan.durationMismatches.push({ recordId: c.id, storedDuration: c.data.duration, workingDays: duration });
     plan.sources[`leaveRecords/${c.id}`] = c.data;
     plan.leave.push({ recordId: c.id, employeeUid: c.data.employeeUid, days: c.days.length, duration });
-    for (const day of c.days)
-      plan.writes.push({
-        op: 'create',
-        path: `leaveDays/${c.data.employeeUid}_${day.date}`,
-        data: { employeeUid: c.data.employeeUid, date: day.date, recordId: c.id, portion: day.portion },
-      });
+    const adds = calendarAdds.get(c.data.employeeUid) ?? {};
+    for (const day of c.days) adds[day.date] = c.id;
+    calendarAdds.set(c.data.employeeUid, adds);
+    if (!Array.isArray(c.data.dates))
+      plan.writes.push({ op: 'update', path: `leaveRecords/${c.id}`, data: { dates: c.days.map((d) => d.date) } });
     plan.writes.push({
       op: 'create',
       path: `leaveTransactions/${c.id}_used`,
@@ -175,6 +180,13 @@ export async function planMigration(db) {
       },
     });
   }
+  for (const [uid, days] of calendarAdds)
+    plan.writes.push({
+      op: 'merge',
+      path: `leaveCalendars/${uid}`,
+      data: { employeeUid: uid, lastRecordId: 'migration-v2', days },
+    });
+
   // 3. Employee ID counter
   const counter = await db.doc('counters/employeeId').get();
   if (!counter.exists) {
@@ -218,6 +230,7 @@ export async function applyMigration(db, plan, { backupDir, now = new Date() }) 
     for (const w of plan.writes.slice(i, i + 400)) {
       const ref = db.doc(w.path);
       if (w.op === 'create') batch.create(ref, resolve(w.data));
+      else if (w.op === 'merge') batch.set(ref, w.data, { merge: true });
       else batch.update(ref, w.data);
     }
     await batch.commit();

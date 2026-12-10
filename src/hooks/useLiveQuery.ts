@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Unsubscribe } from '@/lib/firebase';
 import { toErrorMessage } from '@/utils/errors';
 
@@ -8,15 +8,18 @@ export interface LiveQueryState<T> {
   data: T;
   loading: boolean;
   error: string | null;
+  retry: () => void;
 }
 
 /**
- * Binds a Firestore live subscription to component state with loading and error handling.
+ * Binds a Firestore live subscription to component state with loading, error handling and retry.
  * Pass a memoised `subscribe` (useCallback) — or null to stay idle.
  */
 export function useLiveQuery<T>(subscribe: Subscribe<T> | null, initial: T): LiveQueryState<T> {
   const initialRef = useRef(initial);
-  const [state, setState] = useState<LiveQueryState<T>>({
+  const [nonce, setNonce] = useState(0);
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  const [state, setState] = useState<Omit<LiveQueryState<T>, 'retry'>>({
     data: initial,
     loading: subscribe !== null,
     error: null,
@@ -36,7 +39,7 @@ export function useLiveQuery<T>(subscribe: Subscribe<T> | null, initial: T): Liv
     } catch (error) {
       setState((s) => ({ ...s, loading: false, error: toErrorMessage(error) }));
     }
-  }, [subscribe]);
+  }, [subscribe, nonce]);
 
-  return state;
+  return { ...state, retry };
 }

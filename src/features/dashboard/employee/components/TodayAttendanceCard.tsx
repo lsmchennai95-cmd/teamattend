@@ -1,14 +1,24 @@
 import { Clock3 } from 'lucide-react';
+import { InlineError } from '@/components/feedback/InlineError';
 import { Card } from '@/components/ui/Card';
 import type { WithId } from '@/lib/firebase';
 import type { Attendance } from '@/types';
 import { formatDuration, formatTime, officeNow } from '@/utils/date';
 
-export function TodayAttendanceCard({ attendance }: { attendance: WithId<Attendance> | null }) {
+export function TodayAttendanceCard({
+  attendance,
+  error,
+  onRetry,
+}: {
+  attendance: WithId<Attendance> | null;
+  error?: string | null;
+  onRetry?: () => void;
+}) {
   const clockedIn = Boolean(attendance?.clockInAt);
   const clockedOut = Boolean(attendance?.clockOutAt);
   return (
     <Card title="Today’s attendance" subtitle={officeNow().format('dddd, MMMM D')} className="attendance-card">
+      {error && <InlineError message={error} onRetry={onRetry} />}
       <div className="clock-content">
         <div className="clock-ring">
           <Clock3 size={31} />

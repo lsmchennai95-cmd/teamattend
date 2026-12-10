@@ -95,10 +95,12 @@ export interface LeaveRecord {
   leaveType: LeaveType;
   duration: number;
   reason: string;
-  /** `cancelled` = withdrawn by an admin correction; its day markers are released. */
+  /** `cancelled` = withdrawn by an admin correction; its calendar days are released. */
   status: 'recorded' | 'cancelled';
   /** Half day only. */
   session?: 'am' | 'pm';
+  /** v2: the exact leave days (YYYY-MM-DD, ascending). Legacy records without it are expanded on read. */
+  dates?: string[];
   createdBy?: string;
   createdAt?: Timestamp;
   cancelReason?: string;
@@ -107,12 +109,15 @@ export interface LeaveRecord {
   lastAuditId?: string;
 }
 
-/** `leaveDays/{uid}_{YYYY-MM-DD}`: one marker per leave day; makes duplicate or overlapping leave impossible. */
-export interface LeaveDayMarker {
+/**
+ * `leaveCalendars/{uid}`: every leave day of one employee, date → recordId. A day can be added only once,
+ * which makes duplicate or overlapping leave impossible (firestore.rules).
+ */
+export interface LeaveCalendar {
   employeeUid: string;
-  date: string;
-  recordId: string;
-  portion: 1 | 0.5;
+  days: Record<string, string>;
+  /** The record whose change was written last (the rules use it to check that change). */
+  lastRecordId: string;
 }
 
 /** `leaveTransactions/{id}`: append-only ledger. The balance is the sum of `amount`. */

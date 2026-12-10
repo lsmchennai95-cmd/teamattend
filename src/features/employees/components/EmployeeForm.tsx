@@ -28,6 +28,7 @@ export function EmployeeForm({ request, existingEmployeeIds, onSubmit, onClose }
     joiningDate: officeToday(),
     assignedPolicyId: '',
     accountStatus: 'active',
+    department: '',
   });
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -129,6 +130,14 @@ export function EmployeeForm({ request, existingEmployeeIds, onSubmit, onClose }
             </select>
           </label>
         </div>
+        <label>
+          Department (optional)
+          <input
+            value={input.department ?? ''}
+            onChange={(e) => set('department', e.target.value)}
+            maxLength={80}
+          />
+        </label>
         {errors.length > 0 && <Alert tone="error">{errors.join(' ')}</Alert>}
         <button className="btn primary" disabled={busy}>
           <Users size={15} />

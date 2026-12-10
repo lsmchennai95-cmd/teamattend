@@ -21,7 +21,9 @@ export function WorkspaceLayout({ sections: allSections }: { sections: NavSectio
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const title =
-    sections.flatMap((s) => s.items).find((i) => i.path === pathname)?.label ?? EXTRA_TITLES[pathname] ?? 'Dashboard';
+    sections.flatMap((s) => s.items).find((i) => i.path === pathname)?.label ??
+    EXTRA_TITLES[pathname] ??
+    (pathname.startsWith('/admin/employees/') ? 'Employee profile' : 'Dashboard');
 
   return (
     <OfficeConfigProvider>

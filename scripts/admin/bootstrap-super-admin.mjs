@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Provisions the initial TeamAttend super administrator with the Firebase Admin SDK.
 //
 //   npm run admin:bootstrap -- --project <projectId> --email <email> [--name "Full Name"] [--employee-id SA-001] --yes

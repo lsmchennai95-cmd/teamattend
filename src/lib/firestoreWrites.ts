@@ -1,8 +1,16 @@
-import { doc, serverTimestamp, Timestamp, writeBatch, type DocumentData, type Firestore } from 'firebase/firestore';
+import {
+  deleteField,
+  doc,
+  serverTimestamp,
+  Timestamp,
+  writeBatch,
+  type DocumentData,
+  type Firestore,
+} from 'firebase/firestore';
 import type { DaySummary } from './attendanceRules';
 import type { MonthClosePlan } from './ledger';
 import { ledgerIds } from './ledger';
-import { leaveDayId, type LeavePlan } from './leaveRules';
+import type { LeavePlan } from './leaveRules';
 import { officeConfigToFirestore, type OfficeConfig } from './officeSettings';
 import type { PolicyAssignment, PolicyVersionInput } from './policies';
 import { monthOfKey } from './time';
@@ -15,7 +23,7 @@ import type { LeaveType } from '@/types';
  */
 
 export type WriteOp =
-  | { op: 'set'; path: string; data: DocumentData }
+  | { op: 'set'; path: string; data: DocumentData; merge?: boolean }
   | { op: 'update'; path: string; data: DocumentData }
   | { op: 'delete'; path: string };
 
@@ -25,7 +33,7 @@ export async function commitOps(db: Firestore, ops: WriteOp[]): Promise<void> {
   const batch = writeBatch(db);
   for (const o of ops) {
     const ref = doc(db, o.path);
-    if (o.op === 'set') batch.set(ref, o.data);
+    if (o.op === 'set') batch.set(ref, o.data, { merge: o.merge === true });
     else if (o.op === 'update') batch.update(ref, o.data);
     else batch.delete(ref);
   }
@@ -175,7 +183,10 @@ export interface LeaveCreateInput {
   reason: string;
 }
 
-/** Leave record + one marker per day + `leave_used` ledger entry (+ audit for admins), atomically. */
+/**
+ * Leave record (with its `dates`) + the days added to the employee's leave calendar + the `leave_used`
+ * ledger entry (+ audit for admins), atomically. The calendar write is a merge, so it only adds keys.
+ */
 export function leaveCreateOps(l: LeaveCreateInput): WriteOp[] {
   const reason = l.reason.trim();
   const audit = l.byAdmin
@@ -204,17 +215,23 @@ export function leaveCreateOps(l: LeaveCreateInput): WriteOp[] {
       duration: l.plan.duration,
       reason,
       status: 'recorded',
+      dates: l.plan.days.map((d) => d.date),
       session: l.type === 'Half Day' ? l.session : undefined,
       createdAt: serverTimestamp(),
       createdBy: l.actorUid,
       lastAuditId: audit?.id,
     }),
   };
-  const markers: WriteOp[] = l.plan.days.map((d) => ({
+  const calendar: WriteOp = {
     op: 'set',
-    path: `leaveDays/${leaveDayId(l.employeeUid, d.date)}`,
-    data: { employeeUid: l.employeeUid, date: d.date, recordId: l.recordId, portion: d.portion },
-  }));
+    merge: true,
+    path: leaveCalendarPath(l.employeeUid),
+    data: {
+      employeeUid: l.employeeUid,
+      lastRecordId: l.recordId,
+      days: Object.fromEntries(l.plan.days.map((d) => [d.date, l.recordId])),
+    },
+  };
   const used: WriteOp = {
     op: 'set',
     path: `leaveTransactions/${ledgerIds.leaveUsed(l.recordId)}`,
@@ -228,21 +245,23 @@ export function leaveCreateOps(l: LeaveCreateInput): WriteOp[] {
       createdAt: serverTimestamp(),
     },
   };
-  return [record, ...markers, used, ...(audit ? [audit.op] : [])];
+  return [record, calendar, used, ...(audit ? [audit.op] : [])];
 }
+
+export const leaveCalendarPath = (employeeUid: string): string => `leaveCalendars/${employeeUid}`;
 
 export interface LeaveCancelInput {
   recordId: string;
   record: { employeeUid: string; startDate: string; endDate: string; duration: number };
-  /** Dates whose markers point at this record. */
-  markerDates: string[];
+  /** The record's `dates`: released from the employee's leave calendar. */
+  dates: string[];
   /** Amount of the record's `leave_used` entry (negative). */
   usedAmount: number;
   actorUid: string;
   reason: string;
 }
 
-/** Admin correction of leave: cancel the record, release its markers, reverse its ledger entry, audit. */
+/** Admin correction of leave: cancel the record, release its calendar days, reverse its ledger entry, audit. */
 export function leaveCancelOps(c: LeaveCancelInput): WriteOp[] {
   const reason = c.reason.trim();
   const audit = auditOp({
@@ -265,7 +284,14 @@ export function leaveCancelOps(c: LeaveCancelInput): WriteOp[] {
         lastAuditId: audit.id,
       },
     },
-    ...c.markerDates.map((d): WriteOp => ({ op: 'delete', path: `leaveDays/${leaveDayId(c.record.employeeUid, d)}` })),
+    {
+      op: 'update',
+      path: leaveCalendarPath(c.record.employeeUid),
+      data: {
+        lastRecordId: c.recordId,
+        ...Object.fromEntries(c.dates.map((d) => [`days.${d}`, deleteField()])),
+      },
+    },
     {
       op: 'set',
       path: `leaveTransactions/${ledgerIds.reversal(c.recordId)}`,

@@ -1,8 +1,9 @@
-import { getDoc, query, where } from 'firebase/firestore';
+import { query, where } from 'firebase/firestore';
 import {
   COLLECTIONS,
   collectionRef,
   docRef,
+  readDoc,
   requireDb,
   subscribeToDoc,
   subscribeToQuery,
@@ -25,7 +26,8 @@ export function subscribeAttendanceDay(
   onData: (row: WithId<Attendance> | null) => void,
   onError: OnError,
 ): Unsubscribe {
-  return subscribeToDoc<Attendance>(docRef(COLLECTIONS.attendance, attendanceDocId(uid, date)), onData, onError);
+  const id = attendanceDocId(uid, date);
+  return subscribeToDoc<Attendance>(docRef(COLLECTIONS.attendance, id), onData, onError, `attendance/${id}`);
 }
 
 /** One employee's records in [first, last]. Uses the employeeUid+attendanceDate composite index. */
@@ -42,7 +44,12 @@ export function subscribeEmployeeAttendanceRange(
     where('attendanceDate', '>=', first),
     where('attendanceDate', '<=', last),
   );
-  return subscribeToQuery<Attendance>(q, onData, onError);
+  return subscribeToQuery<Attendance>(
+    q,
+    onData,
+    onError,
+    `attendance?employeeUid=${uid}&attendanceDate=[${first}..${last}]`,
+  );
 }
 
 /** Team records in [first, last] (admin only by rules). */
@@ -57,7 +64,7 @@ export function subscribeTeamAttendanceRange(
     where('attendanceDate', '>=', first),
     where('attendanceDate', '<=', last),
   );
-  return subscribeToQuery<Attendance>(q, onData, onError);
+  return subscribeToQuery<Attendance>(q, onData, onError, `attendance?attendanceDate=[${first}..${last}]`);
 }
 
 /** Why clock-in is unavailable today, or null when it is allowed. Mirrors the rules (Sunday, holidays). */
@@ -78,7 +85,8 @@ export async function clockIn(
   const today = istDateKey(new Date());
   const blocked = clockInBlockedReason(today, config, holidays);
   if (blocked) throw new Error(blocked);
-  const snap = await getDoc(docRef(COLLECTIONS.attendance, attendanceDocId(profile.uid, today)));
+  const id = attendanceDocId(profile.uid, today);
+  const snap = await readDoc(docRef(COLLECTIONS.attendance, id), `attendance/${id}`);
   if (snap.exists()) throw new Error('You already clocked in today.');
   await commitOps(requireDb(), clockInOps(profile, today));
 }
@@ -87,7 +95,8 @@ export async function clockIn(
 export async function clockOut(uid: string, attendanceDate: string): Promise<void> {
   if (attendanceDate !== istDateKey(new Date()))
     throw new Error('Clock-out closes only today’s record. Ask an administrator to correct an earlier day.');
-  const snap = await getDoc(docRef(COLLECTIONS.attendance, attendanceDocId(uid, attendanceDate)));
+  const id = attendanceDocId(uid, attendanceDate);
+  const snap = await readDoc(docRef(COLLECTIONS.attendance, id), `attendance/${id}`);
   const row = snap.data() as Attendance | undefined;
   if (!row?.clockInAt) throw new Error('Clock in before clocking out.');
   if (row.clockOutAt) throw new Error('You already clocked out today.');
@@ -106,7 +115,8 @@ export interface CorrectionRequest {
 export async function correctAttendance(req: CorrectionRequest, actorUid: string): Promise<void> {
   if (req.reason.trim().length < 10) throw new Error('Give a reason of at least 10 characters.');
   if (req.clockOutAt && req.clockOutAt <= req.clockInAt) throw new Error('Clock-out must be after clock-in.');
-  const snap = await getDoc(docRef(COLLECTIONS.attendance, attendanceDocId(req.employee.uid, req.attendanceDate)));
+  const id = attendanceDocId(req.employee.uid, req.attendanceDate);
+  const snap = await readDoc(docRef(COLLECTIONS.attendance, id), `attendance/${id}`);
   const existing = snap.exists() ? (snap.data() as Attendance) : null;
   await commitOps(
     requireDb(),

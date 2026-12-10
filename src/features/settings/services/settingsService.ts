@@ -20,7 +20,12 @@ export function subscribeOfficeSettings(
   onData: (rows: WithId<OfficeSettings>[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  return subscribeToQuery<OfficeSettings>(collectionRef(COLLECTIONS.officeSettings), onData, onError);
+  return subscribeToQuery<OfficeSettings>(
+    collectionRef(COLLECTIONS.officeSettings),
+    onData,
+    onError,
+    'officeSettings',
+  );
 }
 
 /** `officeSettings/active` (raw); null when it has not been created yet. Read it through normalizeOfficeSettings. */
@@ -28,7 +33,12 @@ export function subscribeActiveSettings(
   onData: (raw: DocumentData | null) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  return subscribeToDoc<DocumentData>(docRef(COLLECTIONS.officeSettings, OFFICE_SETTINGS_ID), onData, onError);
+  return subscribeToDoc<DocumentData>(
+    docRef(COLLECTIONS.officeSettings, OFFICE_SETTINGS_ID),
+    onData,
+    onError,
+    `officeSettings/${OFFICE_SETTINGS_ID}`,
+  );
 }
 
 /** Super Admin only (rules). Writes the full config and an audit entry in one batch. */

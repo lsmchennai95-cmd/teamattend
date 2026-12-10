@@ -40,23 +40,39 @@ import { planLeave, type LeaveRequest } from '@/lib/leaveRules';
 import { planMonthClose } from '@/lib/ledger';
 import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
 import { normalizeVersion } from '@/lib/policies';
-import { addDays, addMonths, istDateKey, istInstant, istMonthKey, istWeekday } from '@/lib/time';
+import { addDays, addMonths, istDateKey, istInstant, istWeekday, monthOfKey, weekdayOfKey } from '@/lib/time';
 import type { LeaveType } from '@/types';
+import { buildTestRules } from '../../scripts/test/build-test-rules.mjs';
 
 /**
  * v2 rules tests. Writes go through the same write plans the app commits (src/lib/firestoreWrites.ts).
  *
- * Date-dependent rules (Sunday, holidays, "today") are also tested through probe paths that are added to
- * a COPY of firestore.rules here only. They call the same helper functions, so Sunday logic is verified on
- * any weekday. The deployed rules contain no probe paths.
+ * The rules under test are a copy GENERATED from firestore.rules on every run by
+ * scripts/test/build-test-rules.mjs (it cannot drift). The copy differs only in a test clock: istNow()
+ * adds `__testClock/offset.days`, so the real clock-in / clock-out rules run on a simulated Sunday or
+ * holiday on any weekday. It also adds probe paths that call the real helper functions.
  */
 
 let env: RulesTestEnvironment;
 
-const TODAY = istDateKey(new Date());
+const REAL_TODAY = istDateKey(new Date());
+/** The suite's "today": the real IST date, moved to Monday when it is a Sunday, so no test is skipped. */
+const BASE_OFFSET = istWeekday(new Date()) === 0 ? 1 : 0;
+const TODAY = addDays(REAL_TODAY, BASE_OFFSET);
 const YESTERDAY = addDays(TODAY, -1);
-const IS_SUNDAY = istWeekday(new Date()) === 0;
-const THIS_MONTH = istMonthKey(new Date());
+const THIS_MONTH = monthOfKey(TODAY);
+const setClock = (date: string) =>
+  seed((db) =>
+    setDoc(doc(db, '__testClock', 'offset'), {
+      days: Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${REAL_TODAY}T00:00:00Z`)) / 86_400_000),
+    }),
+  );
+/** First date on or after `from` that falls on `weekday` (0 = Sunday). */
+const nextWeekday = (from: string, weekday: number) => {
+  let d = from;
+  while (weekdayOfKey(d) !== weekday) d = addDays(d, 1);
+  return d;
+};
 const LAST_MONTH = addMonths(THIS_MONTH, -1);
 
 const SUPER = { uid: 'super1', token: { admin: true, role: 'super_admin', email: 'super@example.com' } };
@@ -88,19 +104,14 @@ const seed = (fn: (db: Firestore) => Promise<unknown>) =>
 const commit = (db: Firestore, ops: WriteOp[]) => commitOps(db, ops);
 const without = (ops: WriteOp[], prefix: string) => ops.filter((o) => !o.path.startsWith(prefix));
 
-const PROBES = `
-    match /__probeSunday/{dateKey} { allow get: if isSunday(dateKey); }
-    match /__probeHoliday/{dateKey} { allow get: if isHoliday(dateKey); }
-    match /__probeToday/{dateKey} { allow get: if dateKey == istToday(); }
-    match /{document=**} {`;
-
 beforeAll(async () => {
-  const rules = readFileSync('firestore.rules', 'utf8').replace('match /{document=**} {', PROBES);
+  const rules = buildTestRules(readFileSync('firestore.rules', 'utf8'));
   env = await initializeTestEnvironment({ projectId: 'demo-teamattend-v2', firestore: { rules } });
 });
 afterAll(async () => env?.cleanup());
 beforeEach(async () => {
   await env.clearFirestore();
+  await setClock(TODAY);
   await seed(async (db) => {
     for (const u of [SUPER, ADMIN, POLICY_ADMIN])
       await setDoc(doc(db, 'users', u.uid), profile(u.uid, { role: u.token.role }));
@@ -136,25 +147,70 @@ describe('date helpers inside the rules (probes)', () => {
 });
 
 // -------------------------------------------------------------------------------------------------
+describe('real clock-in / clock-out rules at a simulated date (generated test copy)', () => {
+  const me = { uid: EMP.uid, employeeId: `E-${EMP.uid}` };
+  const SUNDAY = nextWeekday(addDays(TODAY, 1), 0);
+  const SATURDAY = addDays(SUNDAY, -1);
+  const MONDAY = addDays(SUNDAY, 1);
+
+  it('the test clock works: on a simulated Saturday, clock-in for that Saturday succeeds', async () => {
+    await setClock(SATURDAY);
+    await assertSucceeds(commit(as(EMP), clockInOps(me, SATURDAY)));
+  });
+  it('refuses clock-in on a Sunday (the real isClockIn rule)', async () => {
+    await setClock(SUNDAY);
+    await assertFails(commit(as(EMP), clockInOps(me, SUNDAY)));
+  });
+  it('refuses clock-in on an active holiday; allows it once the holiday is retired', async () => {
+    await setClock(MONDAY);
+    await seed((db) => setDoc(doc(db, 'holidays', MONDAY), { date: MONDAY, name: 'Test holiday', active: true }));
+    await assertFails(commit(as(EMP), clockInOps(me, MONDAY)));
+    await seed((db) => updateDoc(doc(db, 'holidays', MONDAY), { active: false }));
+    await assertSucceeds(commit(as(EMP), clockInOps(me, MONDAY)));
+  });
+  it('refuses backdating: on Monday, clock-in for Saturday', async () => {
+    await setClock(MONDAY);
+    await assertFails(commit(as(EMP), clockInOps(me, SATURDAY)));
+  });
+  it('clock-out is refused the next day and allowed on the same day', async () => {
+    await setClock(SATURDAY);
+    await commit(as(EMP), clockInOps(me, SATURDAY));
+    await setClock(MONDAY);
+    await assertFails(commit(as(EMP), clockOutOps(EMP.uid, SATURDAY)));
+    await setClock(SATURDAY);
+    await assertSucceeds(commit(as(EMP), clockOutOps(EMP.uid, SATURDAY)));
+  });
+  it('isSunday agrees with src/lib/time for 60 consecutive days', async () => {
+    for (let i = 0; i < 60; i++) {
+      const d = addDays(TODAY, i);
+      const read = getDoc(doc(as(EMP), '__probeSunday', d));
+      await (weekdayOfKey(d) === 0 ? assertSucceeds(read) : assertFails(read));
+    }
+  });
+  it('isOpenDate follows lastClosedMonth', async () => {
+    await seed((db) => setDoc(doc(db, 'officeSettings', 'active'), { lastClosedMonth: '2026-11' }));
+    await assertFails(getDoc(doc(as(EMP), '__probeOpenDate', '2026-11-30')));
+    await assertSucceeds(getDoc(doc(as(EMP), '__probeOpenDate', '2026-12-01')));
+  });
+});
+
+// -------------------------------------------------------------------------------------------------
 describe('clock-in (trusted time, raw facts)', () => {
   const me = { uid: EMP.uid, employeeId: `E-${EMP.uid}` };
 
-  it.skipIf(IS_SUNDAY)('lets an active employee clock in today with server time', () =>
-    assertSucceeds(commit(as(EMP), clockInOps(me, TODAY))),
-  );
-  it.skipIf(IS_SUNDAY)('lets an admin clock in for themselves', () =>
-    assertSucceeds(commit(as(ADMIN), clockInOps({ uid: ADMIN.uid, employeeId: `E-${ADMIN.uid}` }, TODAY))),
-  );
-  it.skipIf(IS_SUNDAY)('refuses a second clock-in the same day', async () => {
+  it('lets an active employee clock in today with server time', () =>
+    assertSucceeds(commit(as(EMP), clockInOps(me, TODAY))));
+  it('lets an admin clock in for themselves', () =>
+    assertSucceeds(commit(as(ADMIN), clockInOps({ uid: ADMIN.uid, employeeId: `E-${ADMIN.uid}` }, TODAY))));
+  it('refuses a second clock-in the same day', async () => {
     await commit(as(EMP), clockInOps(me, TODAY));
     await assertFails(commit(as(EMP), clockInOps(me, TODAY)));
   });
-  it.runIf(IS_SUNDAY)('refuses clock-in on Sunday', () => assertFails(commit(as(EMP), clockInOps(me, TODAY))));
   it('refuses clock-in on an active holiday', async () => {
     await seed((db) => setDoc(doc(db, 'holidays', TODAY), { date: TODAY, name: 'Test holiday', active: true }));
     await assertFails(commit(as(EMP), clockInOps(me, TODAY)));
   });
-  it.skipIf(IS_SUNDAY)('allows clock-in when the holiday was retired (active: false)', async () => {
+  it('allows clock-in when the holiday was retired (active: false)', async () => {
     await seed((db) => setDoc(doc(db, 'holidays', TODAY), { date: TODAY, name: 'Retired', active: false }));
     await assertSucceeds(commit(as(EMP), clockInOps(me, TODAY)));
   });
@@ -228,7 +284,7 @@ describe('clock-out', () => {
     await seedOpenDay(TODAY, OTHER.uid);
     await assertFails(commit(as(EMP), clockOutOps(OTHER.uid, TODAY)));
   });
-  it.skipIf(IS_SUNDAY)('full flow with the app plans: in, out', async () => {
+  it('full flow with the app plans: in, out', async () => {
     await assertSucceeds(commit(as(EMP), clockInOps(me, TODAY)));
     await assertSucceeds(commit(as(EMP), clockOutOps(EMP.uid, TODAY)));
   });
@@ -311,7 +367,7 @@ describe('attendance corrections (admin, reason + audit in the same batch)', () 
 });
 
 // -------------------------------------------------------------------------------------------------
-describe('leave: records, day markers, ledger (both paths)', () => {
+describe('leave: records, leave calendar, ledger (both paths)', () => {
   const plan = (type: LeaveType, startDate: string, endDate?: string) =>
     planLeave({ type, startDate, endDate, excludeHolidays: true } as LeaveRequest, DEFAULT_OFFICE_CONFIG, new Map());
   let seq = 0;
@@ -331,10 +387,24 @@ describe('leave: records, day markers, ledger (both paths)', () => {
     assertSucceeds(commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05'))));
   it('lets an employee record a half day', () =>
     assertSucceeds(commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Half Day', '2027-01-05'))));
-  it('lets an employee record 14 working days across two Sundays (rules call limit)', async () => {
-    const ops = leaveOps(EMP.uid, EMP.uid, 'Multiple Days', '2027-01-04', '2027-01-19');
-    expect(ops.filter((o) => o.path.startsWith('leaveDays/'))).toHaveLength(14);
+  it('LONGEST LEAVE: a full month, 26 working days in one entry (employee path)', async () => {
+    // 2027-01-01 (Fri) .. 2027-01-30 (Sat): 30 calendar days, 4 Sundays skipped = 26 leave days.
+    const ops = leaveOps(EMP.uid, EMP.uid, 'Multiple Days', '2027-01-01', '2027-01-30');
+    expect(ops[0].op === 'set' && ops[0].data.duration).toBe(26);
+    expect(ops).toHaveLength(3); // record + calendar + ledger entry, whatever the length
     await assertSucceeds(commit(as(EMP), ops));
+  });
+  it('LONGEST LEAVE: 27 leave days over 31 calendar days, admin path with audit', async () => {
+    // 2027-03-01 (Mon) .. 2027-03-31 (Wed): 4 Sundays skipped = 27 leave days.
+    const ops = leaveOps(ADMIN.uid, EMP.uid, 'Multiple Days', '2027-03-01', '2027-03-31', ADMIN_REASON);
+    expect(ops[0].op === 'set' && ops[0].data.duration).toBe(27);
+    await assertSucceeds(commit(as(ADMIN), ops));
+  });
+  it('refuses a span over 31 calendar days even if the client skips its own check', async () => {
+    const ops = leaveOps(EMP.uid, EMP.uid, 'Multiple Days', '2027-01-01', '2027-01-30').map((o) =>
+      o.op === 'set' && o.path.startsWith('leaveRecords/') ? { ...o, data: { ...o.data, endDate: '2027-02-02' } } : o,
+    );
+    await assertFails(commit(as(EMP), ops));
   });
   it('refuses a duplicate day', async () => {
     await commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05'));
@@ -347,27 +417,26 @@ describe('leave: records, day markers, ledger (both paths)', () => {
       commit(as(ADMIN), leaveOps(ADMIN.uid, EMP.uid, 'Full Day', '2027-01-06', undefined, ADMIN_REASON)),
     );
   });
+  it('allows non-overlapping leave next to existing leave (calendar merges)', async () => {
+    await commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Multiple Days', '2027-01-04', '2027-01-06'));
+    await assertSucceeds(commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Multiple Days', '2027-01-07', '2027-01-09')));
+  });
   it('refuses leave for another employee', () =>
     assertFails(commit(as(EMP), leaveOps(EMP.uid, OTHER.uid, 'Full Day', '2027-01-05'))));
-  it('refuses a record without markers, or without the ledger entry', async () => {
-    await assertFails(commit(as(EMP), without(leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05'), 'leaveDays/')));
+  it('refuses a record without its calendar days, or without the ledger entry', async () => {
+    await assertFails(
+      commit(as(EMP), without(leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05'), 'leaveCalendars/')),
+    );
     await assertFails(
       commit(as(EMP), without(leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-06'), 'leaveTransactions/')),
     );
   });
-  it('refuses a tampered ledger amount', async () => {
-    const ops = leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05').map((o) =>
-      o.op === 'set' && o.path.startsWith('leaveTransactions/') ? { ...o, data: { ...o.data, amount: -0.5 } } : o,
-    );
-    await assertFails(commit(as(EMP), ops));
-  });
-  it('refuses a marker on its own (no new record in the batch)', () =>
+  it('refuses calendar days on their own (no new record in the batch)', () =>
     assertFails(
-      setDoc(doc(as(EMP), 'leaveDays', `${EMP.uid}_2027-01-05`), {
+      setDoc(doc(as(EMP), 'leaveCalendars', EMP.uid), {
         employeeUid: EMP.uid,
-        date: '2027-01-05',
-        recordId: 'x',
-        portion: 1,
+        lastRecordId: 'x',
+        days: { '2027-01-05': 'x' },
       }),
     ));
   it('refuses employee entry when employeesCanRecordOwnLeave is false; admins still can', async () => {
@@ -390,35 +459,196 @@ describe('leave: records, day markers, ledger (both paths)', () => {
     await seed((db) => setDoc(doc(db, 'officeSettings', 'active'), { lastClosedMonth: '2027-01' }));
     await assertFails(commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05')));
   });
-  it('refuses employees editing or deleting leave and markers', async () => {
+  it('refuses employees editing or deleting leave, or releasing their own calendar days', async () => {
     const ops = leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05');
     await commit(as(EMP), ops);
     const recordId = ops[0].path.split('/')[1];
     await assertFails(updateDoc(doc(as(EMP), 'leaveRecords', recordId), { reason: 'changed' }));
     await assertFails(deleteDoc(doc(as(EMP), 'leaveRecords', recordId)));
-    await assertFails(deleteDoc(doc(as(EMP), 'leaveDays', `${EMP.uid}_2027-01-05`)));
+    await assertFails(deleteDoc(doc(as(EMP), 'leaveCalendars', EMP.uid)));
+    await assertFails(
+      setDoc(doc(as(EMP), 'leaveCalendars', EMP.uid), { employeeUid: EMP.uid, lastRecordId: recordId, days: {} }),
+    );
   });
-  it('lets an admin cancel with a reason (markers released, charge reversed) and re-enter the day', async () => {
+  it('lets an admin cancel with a reason (days released, charge reversed) and re-enter the day', async () => {
     const ops = leaveOps(EMP.uid, EMP.uid, 'Multiple Days', '2027-01-04', '2027-01-05');
     await commit(as(EMP), ops);
     const recordId = ops[0].path.split('/')[1];
-    const cancel = leaveCancelOps({
-      recordId,
-      record: { employeeUid: EMP.uid, startDate: '2027-01-04', endDate: '2027-01-05', duration: 2 },
-      markerDates: ['2027-01-04', '2027-01-05'],
-      usedAmount: -2,
-      actorUid: ADMIN.uid,
-      reason: 'Entered by mistake; employee was present',
-    });
-    await assertFails(commit(as(ADMIN), without(cancel, 'auditLogs/')));
-    await assertSucceeds(commit(as(ADMIN), cancel));
+    const cancel = (dates: string[]) =>
+      leaveCancelOps({
+        recordId,
+        record: { employeeUid: EMP.uid, startDate: '2027-01-04', endDate: '2027-01-05', duration: 2 },
+        dates,
+        usedAmount: -2,
+        actorUid: ADMIN.uid,
+        reason: 'Entered by mistake; employee was present',
+      });
+    await assertFails(commit(as(ADMIN), without(cancel(['2027-01-04', '2027-01-05']), 'auditLogs/')));
+    await assertFails(commit(as(ADMIN), cancel(['2027-01-04']))); // must release every day of the record
+    await assertSucceeds(commit(as(ADMIN), cancel(['2027-01-04', '2027-01-05'])));
     await assertSucceeds(commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-04')));
   });
-  it('lets the owner read own markers and records; not another employee', async () => {
+  it('refuses an admin releasing calendar days of a record that is not being cancelled', async () => {
+    const ops = leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05');
+    await commit(as(EMP), ops);
+    const recordId = ops[0].path.split('/')[1];
+    await assertFails(updateDoc(doc(as(ADMIN), 'leaveCalendars', EMP.uid), { lastRecordId: recordId, days: {} }));
+  });
+  it('lets the owner read own calendar and records; not another employee', async () => {
     await commit(as(OTHER), leaveOps(OTHER.uid, OTHER.uid, 'Full Day', '2027-01-05'));
-    await assertSucceeds(getDocs(query(collection(as(EMP), 'leaveDays'), where('employeeUid', '==', EMP.uid))));
-    await assertFails(getDocs(query(collection(as(EMP), 'leaveDays'), where('employeeUid', '==', OTHER.uid))));
+    await commit(as(EMP), leaveOps(EMP.uid, EMP.uid, 'Full Day', '2027-01-05'));
+    await assertSucceeds(getDoc(doc(as(EMP), 'leaveCalendars', EMP.uid)));
+    await assertFails(getDoc(doc(as(EMP), 'leaveCalendars', OTHER.uid)));
     await assertFails(getDocs(query(collection(as(EMP), 'leaveRecords'), where('employeeUid', '==', OTHER.uid))));
+  });
+});
+
+// -------------------------------------------------------------------------------------------------
+describe('forged ledger entries (amount must equal the leave days in the same batch)', () => {
+  const ADMIN_REASON = 'Correction approved by HR';
+  const plan5 = () =>
+    planLeave(
+      { type: 'Multiple Days', startDate: '2027-01-04', endDate: '2027-01-08', excludeHolidays: true },
+      DEFAULT_OFFICE_CONFIG,
+      new Map(),
+    );
+  const ops5 = (recordId = 'forge1') =>
+    leaveCreateOps({
+      recordId,
+      employeeUid: EMP.uid,
+      actorUid: EMP.uid,
+      byAdmin: false,
+      type: 'Multiple Days',
+      plan: plan5(),
+      reason: '',
+    });
+  /** Applies `fn` to the data of the one op whose path starts with `prefix`. */
+  const tamper = (ops: WriteOp[], prefix: string, fn: (d: Record<string, unknown>) => Record<string, unknown>) =>
+    ops.map((o) => (o.op !== 'delete' && o.path.startsWith(prefix) ? { ...o, data: fn({ ...o.data }) } : o));
+  const ledger = (id: string, data: Record<string, unknown>) =>
+    setDoc(doc(as(EMP), 'leaveTransactions', id), {
+      employeeUid: EMP.uid,
+      month: '2027-01',
+      createdBy: EMP.uid,
+      createdAt: serverTimestamp(),
+      ...data,
+    });
+
+  it('control: the untampered 5-day batch succeeds', () => assertSucceeds(commit(as(EMP), ops5())));
+  it('leave_used amount smaller than the 5 leave days', () =>
+    assertFails(
+      commit(
+        as(EMP),
+        tamper(ops5(), 'leaveTransactions/', (d) => ({ ...d, amount: -2 })),
+      ),
+    ));
+  it('leave_used amount of zero or positive', async () => {
+    await assertFails(
+      commit(
+        as(EMP),
+        tamper(ops5(), 'leaveTransactions/', (d) => ({ ...d, amount: 0 })),
+      ),
+    );
+    await assertFails(
+      commit(
+        as(EMP),
+        tamper(ops5(), 'leaveTransactions/', (d) => ({ ...d, amount: 5 })),
+      ),
+    );
+  });
+  it('record duration AND ledger amount lowered to 2 while 5 days are listed and locked', () =>
+    assertFails(
+      commit(
+        as(EMP),
+        tamper(
+          tamper(ops5(), 'leaveRecords/', (d) => ({ ...d, duration: 2 })),
+          'leaveTransactions/',
+          (d) => ({ ...d, amount: -2 }),
+        ),
+      ),
+    ));
+  it('record lists 2 dates and charges 2, but the range covers 5 days and 5 are locked', () =>
+    assertFails(
+      commit(
+        as(EMP),
+        tamper(
+          tamper(ops5(), 'leaveRecords/', (d) => ({ ...d, duration: 2, dates: ['2027-01-04', '2027-01-08'] })),
+          'leaveTransactions/',
+          (d) => ({ ...d, amount: -2 }),
+        ),
+      ),
+    ));
+  it('calendar locks fewer days than the record lists', () =>
+    assertFails(
+      commit(
+        as(EMP),
+        tamper(ops5(), 'leaveCalendars/', (d) => ({ ...d, days: { '2027-01-04': 'forge1', '2027-01-08': 'forge1' } })),
+      ),
+    ));
+  it('calendar locks an extra day the record does not charge', () =>
+    assertFails(
+      commit(
+        as(EMP),
+        tamper(ops5(), 'leaveCalendars/', (d) => ({
+          ...d,
+          days: { ...(d.days as Record<string, string>), '2027-01-09': 'forge1' },
+        })),
+      ),
+    ));
+  it('a second leave_used entry for an existing record (double charge or refund)', async () => {
+    await commit(as(EMP), ops5('forge2'));
+    await assertFails(ledger('forge2_used2', { type: 'leave_used', amount: 5, refId: 'forge2' }));
+    await assertFails(ledger('forge2_used', { type: 'leave_used', amount: -1, refId: 'forge2' }));
+  });
+  it('a leave_used entry with no leave record in the batch', () =>
+    assertFails(ledger('ghost_used', { type: 'leave_used', amount: 3, refId: 'ghost' })));
+  it('employee writes an accrual, a late deduction, an adjustment or a reversal', async () => {
+    await assertFails(ledger(`${EMP.uid}_2027-01_accrual`, { type: 'accrual', amount: 10 }));
+    await assertFails(ledger(`${EMP.uid}_2027-01_late`, { type: 'late_deduction', amount: 0 }));
+    await assertFails(ledger('adj-forged', { type: 'adjustment', amount: 5, reason: 'I deserve more leave days' }));
+    await commit(as(EMP), ops5('forge3'));
+    await assertFails(ledger('forge3_reversal', { type: 'reversal', amount: 5, refId: 'forge3' }));
+  });
+  it('admin: accrual must be non-negative and use its deterministic id', async () => {
+    const admin = (id: string, data: Record<string, unknown>) =>
+      commit(as(ADMIN), [
+        {
+          op: 'set',
+          path: `leaveTransactions/${id}`,
+          data: { employeeUid: EMP.uid, month: '2026-11', createdBy: ADMIN.uid, createdAt: serverTimestamp(), ...data },
+        },
+      ]);
+    await assertFails(admin(`${EMP.uid}_2026-11_accrual`, { type: 'accrual', amount: -1 }));
+    await assertFails(admin('random-id', { type: 'accrual', amount: 1 }));
+    await assertFails(admin(`${EMP.uid}_2026-10_accrual`, { type: 'accrual', amount: 1 }));
+    await assertFails(admin(`${EMP.uid}_2026-11_late`, { type: 'late_deduction', amount: 1 }));
+    await assertSucceeds(admin(`${EMP.uid}_2026-11_accrual`, { type: 'accrual', amount: 1 }));
+    await assertFails(admin(`${EMP.uid}_2026-11_accrual`, { type: 'accrual', amount: 2 })); // never rewritten
+  });
+  it('admin: adjustment needs a reason of 10+ characters; amount within bounds', async () => {
+    const adj = (amount: number, reason: string) =>
+      commit(as(ADMIN), adjustmentOps({ employeeUid: EMP.uid, month: '2026-11', amount, reason, actorUid: ADMIN.uid }));
+    await assertFails(adj(1, 'short'));
+    await assertFails(adj(100, ADMIN_REASON));
+    await assertSucceeds(adj(1.5, ADMIN_REASON));
+  });
+  it('admin: a reversal must refund exactly the leave_used amount', async () => {
+    await commit(as(EMP), ops5('forge4'));
+    const cancel = leaveCancelOps({
+      recordId: 'forge4',
+      record: { employeeUid: EMP.uid, startDate: '2027-01-04', endDate: '2027-01-08', duration: 5 },
+      dates: plan5().days.map((d) => d.date),
+      usedAmount: -5,
+      actorUid: ADMIN.uid,
+      reason: 'Employee came to work after all',
+    });
+    await assertFails(
+      commit(
+        as(ADMIN),
+        tamper(cancel, 'leaveTransactions/', (d) => ({ ...d, amount: 9 })),
+      ),
+    );
+    await assertSucceeds(commit(as(ADMIN), cancel));
   });
 });
 
@@ -649,6 +879,15 @@ describe('roles and isolation', () => {
     await assertFails(getDoc(doc(as(EMP), 'attendance', `${OTHER.uid}_${YESTERDAY}`)));
     await assertFails(getDocs(query(collection(as(EMP), 'attendance'), where('employeeUid', '==', OTHER.uid))));
     await assertFails(getDoc(doc(as(EMP), 'users', OTHER.uid)));
+  });
+  it("an employee can get their own attendance doc for a day with no record yet (today before clock-in), nobody else's", async () => {
+    // Found in the Phase 3 browser walkthrough: the dashboard listens to today's doc before it exists.
+    await assertSucceeds(getDoc(doc(as(EMP), 'attendance', `${EMP.uid}_${TODAY}`)));
+    await assertFails(getDoc(doc(as(OTHER), 'attendance', `${EMP.uid}_${TODAY}`)));
+    // Prefix look-alikes: emp1 must not match a doc of emp10, nor a bare uid without the underscore.
+    await assertFails(getDoc(doc(as(EMP), 'attendance', `emp10_${TODAY}`)));
+    await assertFails(getDoc(doc(as(EMP), 'attendance', EMP.uid)));
+    await assertFails(getDoc(doc(as({ uid: 'ghost', token: {} }), 'attendance', `ghost_${TODAY}`)));
   });
   it('an employee cannot change their own role, type, ID or active flag', async () => {
     const ref = doc(as(EMP), 'users', EMP.uid);

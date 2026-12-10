@@ -1,58 +1,202 @@
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
-import { useLiveQuery } from '@/hooks/useLiveQuery';
-import type { WithId } from '@/lib/firebase';
-import type { LeavePolicy } from '@/types';
+import { Dialog } from '@/components/ui/Dialog';
+import { useToast } from '@/contexts/toastContext';
+import { useCan } from '@/features/auth/hooks/useCan';
+import { useSession } from '@/features/auth/hooks/useSession';
+import { usePolicies } from '@/features/ledger/hooks/useLeaveBalance';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useOfficeToday } from '@/hooks/useOfficeToday';
+import { earliestEffectiveFrom, versionInForce, type Policy, type PolicyVersion } from '@/lib/policies';
+import { monthOfKey } from '@/lib/time';
 import { formatDate } from '@/utils/date';
-import { subscribePolicies } from '../services/policyService';
+import { toErrorMessage } from '@/utils/errors';
+import { PolicyEditorDialog } from '../components/PolicyEditorDialog';
+import { createPolicy, setPolicyStatus } from '../services/policyService';
 
-const COLUMNS: Column<WithId<LeavePolicy>>[] = [
-  { key: 'name', header: 'Policy', render: (r) => r.name, searchValue: (r) => r.name ?? '' },
-  { key: 'type', header: 'Employment', render: (r) => r.employmentType, searchValue: (r) => r.employmentType ?? '' },
-  { key: 'credit', header: 'Monthly credit', render: (r) => `${r.monthlyLeaveCredit ?? 0}d` },
-  { key: 'late', header: 'Allowed lates', render: (r) => r.allowedLateCount ?? 0 },
-  { key: 'deduction', header: 'Late deduction', render: (r) => `${r.lateDeduction ?? 0}d` },
-  {
-    key: 'carry',
-    header: 'Carry-forward',
-    render: (r) =>
-      r.carryForwardEnabled
-        ? r.maximumCarryForward === undefined
-          ? 'No cap'
-          : `Up to ${r.maximumCarryForward}d`
-        : 'Disabled',
-  },
-  {
-    key: 'effective',
-    header: 'Effective',
-    render: (r) =>
-      `${formatDate(r.effectiveFrom, 'MMM D, YYYY')}${r.effectiveUntil ? ` – ${formatDate(r.effectiveUntil, 'MMM D, YYYY')}` : ''}`,
-  },
-  {
-    key: 'status',
-    header: 'Status',
-    render: (r) => <Badge tone={r.status === 'active' ? 'green' : 'grey'}>{r.status}</Badge>,
-  },
+const carry = (v: PolicyVersion) =>
+  !v.carryForwardEnabled ? 'None' : v.maximumCarryForward === null ? 'Unlimited' : `Up to ${v.maximumCarryForward}d`;
+
+/** The brief's initial policies (§1), offered only when no policy exists yet. */
+const DEFAULTS = [
+  { name: 'Trainee leave policy', employmentType: 'Trainee' as const, monthlyLeaveCredit: 1, allowedLateCount: 2 },
+  { name: 'Permanent leave policy', employmentType: 'Permanent' as const, monthlyLeaveCredit: 2, allowedLateCount: 4 },
 ];
 
 export default function LeavePoliciesPage() {
-  const { data, loading, error } = useLiveQuery<WithId<LeavePolicy>[]>(subscribePolicies, []);
+  const { user } = useSession();
+  const actorUid = user?.uid ?? '';
+  const canEdit = useCan('editPolicies');
+  const { config } = useOfficeConfig();
+  const today = useOfficeToday();
+  const { notify } = useToast();
+  const { policies, loading, error, reload } = usePolicies();
+  const [editor, setEditor] = useState<{ kind: 'create' } | { kind: 'version'; policy: Policy } | null>(null);
+  const [history, setHistory] = useState<Policy | null>(null);
+  const [busy, setBusy] = useState(false);
+  const month = monthOfKey(today);
+
+  const toggle = async (p: Policy) => {
+    setBusy(true);
+    try {
+      await setPolicyStatus(p, p.status === 'active' ? 'inactive' : 'active', actorUid);
+      notify(`${p.name} is now ${p.status === 'active' ? 'inactive' : 'active'}.`);
+      reload();
+    } catch (e) {
+      notify(toErrorMessage(e, 'Could not change the policy status.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const seedDefaults = async () => {
+    setBusy(true);
+    try {
+      const effectiveFrom = earliestEffectiveFrom(config.lastClosedMonth, today);
+      for (const d of DEFAULTS)
+        await createPolicy(
+          {
+            name: d.name,
+            employmentType: d.employmentType,
+            version: {
+              monthlyLeaveCredit: d.monthlyLeaveCredit,
+              allowedLateCount: d.allowedLateCount,
+              lateDeduction: 0.5,
+              carryForwardEnabled: true,
+              maximumCarryForward: null,
+              excludeHolidaysFromLeave: true,
+              effectiveFrom,
+            },
+          },
+          { actorUid, lastClosedMonth: config.lastClosedMonth, today },
+        );
+      notify('Trainee and Permanent policies created.');
+      reload();
+    } catch (e) {
+      notify(toErrorMessage(e, 'Could not create the default policies.'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const columns: Column<Policy>[] = [
+    { key: 'name', header: 'Policy', render: (r) => r.name, searchValue: (r) => r.name },
+    { key: 'type', header: 'Employment', render: (r) => r.employmentType, searchValue: (r) => r.employmentType },
+    {
+      key: 'now',
+      header: `In force (${month})`,
+      render: (r) => {
+        const v = versionInForce(r, month);
+        return `${v.id}: ${v.monthlyLeaveCredit}d/month · ${v.allowedLateCount} free lates · ${v.lateDeduction}d per extra late · carry ${carry(v)}`;
+      },
+    },
+    {
+      key: 'next',
+      header: 'Scheduled',
+      render: (r) => {
+        const future = r.versions.filter((v) => v.effectiveFrom > `${month}-01`);
+        return future.length
+          ? future.map((v) => `${v.id} from ${formatDate(v.effectiveFrom, 'MMM YYYY')}`).join(', ')
+          : '—';
+      },
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) => <Badge tone={r.status === 'active' ? 'green' : 'grey'}>{r.status}</Badge>,
+      searchValue: (r) => r.status,
+    },
+    {
+      key: 'actions',
+      header: '',
+      render: (r) => (
+        <div className="action-row">
+          <button className="btn subtle table-action" onClick={() => setHistory(r)}>
+            History
+          </button>
+          {canEdit && (
+            <>
+              <button className="btn subtle table-action" onClick={() => setEditor({ kind: 'version', policy: r })}>
+                Edit
+              </button>
+              <button className="btn subtle table-action" disabled={busy} onClick={() => void toggle(r)}>
+                {r.status === 'active' ? 'Deactivate' : 'Activate'}
+              </button>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <>
       <PageHeader
         eyebrow="MANAGE"
         title="Leave policies"
-        description="Monthly credit, late allowance and carry-forward rules. Policy changes are made with trusted admin tooling."
+        description="Monthly entitlement, free lates, late deduction and carry-forward. Every edit is a new version from a future month; closed months never change."
+        actions={
+          canEdit ? (
+            <button className="btn primary" onClick={() => setEditor({ kind: 'create' })}>
+              <Plus size={16} /> New policy
+            </button>
+          ) : undefined
+        }
       />
+      {!canEdit && (
+        <div className="data-note">
+          Viewing only. Policies are edited by the Super Admin or an admin with the policies permission. Assign
+          policies to employees from their profile.
+        </div>
+      )}
+      {canEdit && policies?.length === 0 && (
+        <Alert tone="success">
+          No leave policies exist yet.{' '}
+          <button className="link-button" disabled={busy} onClick={() => void seedDefaults()}>
+            Create the Trainee (1 day, 2 free lates) and Permanent (2 days, 4 free lates) policies
+          </button>
+        </Alert>
+      )}
       <DataTable
-        rows={data}
-        columns={COLUMNS}
+        rows={policies ?? []}
+        columns={columns}
         rowKey={(r) => r.id}
         loading={loading}
         error={error}
+        onRetry={reload}
         emptyText="No leave policies configured yet."
       />
+      {editor && (
+        <PolicyEditorDialog mode={editor} actorUid={actorUid} onClose={() => setEditor(null)} onSaved={reload} />
+      )}
+      {history && (
+        <Dialog
+          open
+          wide
+          title={`${history.name}: version history`}
+          description="Versions are immutable. Each month uses the latest version effective on or before its first day."
+          onClose={() => setHistory(null)}
+        >
+          <DataTable
+            rows={history.versions.slice().reverse()}
+            rowKey={(v) => v.id}
+            emptyText="No versions."
+            columns={[
+              { key: 'id', header: 'Version', render: (v) => v.id },
+              { key: 'from', header: 'Effective from', render: (v) => formatDate(v.effectiveFrom, 'MMM D, YYYY') },
+              { key: 'credit', header: 'Entitlement', render: (v) => `${v.monthlyLeaveCredit}d` },
+              { key: 'lates', header: 'Free lates', render: (v) => v.allowedLateCount },
+              { key: 'ded', header: 'Per extra late', render: (v) => `${v.lateDeduction}d` },
+              { key: 'carry', header: 'Carry-forward', render: (v) => carry(v) },
+              { key: 'hol', header: 'Holidays excluded', render: (v) => (v.excludeHolidaysFromLeave ? 'Yes' : 'No') },
+            ]}
+          />
+        </Dialog>
+      )}
     </>
   );
 }

@@ -11,7 +11,7 @@ export function subscribeHolidays(
   onError: (error: Error) => void,
 ): Unsubscribe {
   const q = query(collectionRef(COLLECTIONS.holidays), where('date', '>=', first), where('date', '<=', last));
-  return subscribeToQuery<Holiday>(q, onData, onError);
+  return subscribeToQuery<Holiday>(q, onData, onError, `holidays?date=[${first}..${last}]`);
 }
 
 /** Every holiday (the collection is small: a few dozen documents per year). */
@@ -19,7 +19,12 @@ export function subscribeAllHolidays(
   onData: (rows: WithId<Holiday>[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  return subscribeToQuery<Holiday>(query(collectionRef(COLLECTIONS.holidays), orderBy('date')), onData, onError);
+  return subscribeToQuery<Holiday>(
+    query(collectionRef(COLLECTIONS.holidays), orderBy('date')),
+    onData,
+    onError,
+    'holidays?orderBy=date',
+  );
 }
 
 /** Admins only (rules). The document id is the date, so one date holds one holiday. Retire with active: false. */

@@ -18,7 +18,12 @@
     "admin:bootstrap": "node scripts/admin/bootstrap-super-admin.mjs",
     "admin:seed": "node scripts/admin/seed-config.mjs",
     "admin:set-role": "node scripts/admin/set-role.mjs",
-    "admin:migrate-v2": "node scripts/admin/migrate-v2.mjs"
+    "admin:migrate-v2": "node scripts/admin/migrate-v2.mjs",
+    "rules:test-copy": "node scripts/test/build-test-rules.mjs",
+    "dev:emulator": "vite --mode emulator",
+    "dev:seed": "node scripts/dev/seed-emulator.mjs",
+    "emulators:seed": "node scripts/dev/seed-emulator.mjs",
+    "walkthrough": "node scripts/dev/walkthrough.mjs"
   },
   "dependencies": {
     "dayjs": "^1.11.13",
@@ -43,6 +48,7 @@
     "firebase-admin": "^13.10.0",
     "firebase-tools": "^14.27.0",
     "globals": "^15.12.0",
+    "playwright-core": "^1.65.2",
     "postcss": "^8.4.49",
     "prettier": "^3.10.2",
     "tailwindcss": "^3.4.16",

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
 import { InlineLoading } from '@/components/feedback/LoadingScreen';
 
 export interface Column<T> {
@@ -18,12 +18,22 @@ interface DataTableProps<T> {
   rowKey: (row: T) => string;
   loading?: boolean;
   error?: string | null;
+  onRetry?: () => void;
   emptyText: string;
   toolbar?: ReactNode;
 }
 
 /** Presentational table with client-side search, loading, error and empty states. */
-export function DataTable<T>({ rows, columns, rowKey, loading, error, emptyText, toolbar }: DataTableProps<T>) {
+export function DataTable<T>({
+  rows,
+  columns,
+  rowKey,
+  loading,
+  error,
+  onRetry,
+  emptyText,
+  toolbar,
+}: DataTableProps<T>) {
   const [term, setTerm] = useState('');
   const filtered = useMemo(() => {
     const q = term.trim().toLowerCase();
@@ -45,7 +55,7 @@ export function DataTable<T>({ rows, columns, rowKey, loading, error, emptyText,
         </label>
         {toolbar}
       </div>
-      {error && <Alert tone="error">{error}</Alert>}
+      {error && <InlineError message={error} onRetry={onRetry} />}
       {loading && !rows.length ? (
         <InlineLoading />
       ) : filtered.length ? (

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Leaf, ShieldCheck } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
+import { ArrowRight, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
@@ -9,6 +9,8 @@ import { useSession } from '@/features/auth/hooks/useSession';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { formatDate } from '@/utils/date';
+import { BalanceFigures } from '@/features/ledger/components/BalanceFigures';
+import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { LeaveForm } from '../components/LeaveForm';
 import { useMyLeave } from '../hooks/useLeave';
 import { sortByStartDesc } from '../services/leaveRecordService';
@@ -17,17 +19,21 @@ export default function RecordLeavePage() {
   const { profile } = useSession();
   const { config } = useOfficeConfig();
   const today = useOfficeToday();
-  const { data, error } = useMyLeave(profile?.uid);
+  const { data, error, retry } = useMyLeave(profile?.uid);
   const recent = sortByStartDesc(data).slice(0, 5);
+  const balance = useLeaveBalance(profile);
 
   return (
     <>
       <PageHeader
         eyebrow="PERSONAL SPACE"
         title="Record leave"
-        description="Add your time off directly. Entries are recorded without an approval step."
+        description={
+          config.employeesCanRecordOwnLeave
+            ? 'Add your time off directly. Entries are recorded without an approval step.'
+            : 'Your leave balance and recent leave. Your administrator records leave for you.'
+        }
       />
-      {error && <Alert tone="error">{error}</Alert>}
       <div className="content-grid">
         {profile && config.employeesCanRecordOwnLeave && <LeaveForm profile={profile} today={today} />}
         {!config.employeesCanRecordOwnLeave && (
@@ -36,7 +42,9 @@ export default function RecordLeavePage() {
           </Card>
         )}
         <Card title="Recent leave" subtitle="Your latest recorded entries" className="activity-card">
-          {recent.length ? (
+          {error ? (
+            <InlineError message={error} onRetry={retry} />
+          ) : recent.length ? (
             <div className="activity-list">
               {recent.map((r) => (
                 <div className="activity-row" key={r.id}>
@@ -64,10 +72,15 @@ export default function RecordLeavePage() {
           </Link>
         </Card>
       </div>
-      <div className="data-note">
-        <ShieldCheck size={15} /> Balances are shown once the administrator configures and publishes the leave
-        calculation ledger.
-      </div>
+      <Card title="Leave balance" subtitle="From the leave ledger, plus this month's projected figures">
+        <BalanceFigures
+          balance={balance.balance}
+          loading={balance.loading}
+          error={balance.error}
+          noPolicyAssigned={balance.noPolicyAssigned}
+          onRetry={balance.retry}
+        />
+      </Card>
     </>
   );
 }
