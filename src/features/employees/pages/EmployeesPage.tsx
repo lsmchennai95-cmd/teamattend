@@ -137,15 +137,13 @@ export default function EmployeesPage() {
         }
       />
       {form && (
-        <div className="employee-form-wrap">
-          <EmployeeForm
-            key={form.mode === 'approve' ? form.request.uid : 'create'}
-            request={form.mode === 'approve' ? form.request : undefined}
-            existingEmployeeIds={employeeIds}
-            onSubmit={submit}
-            onClose={() => setForm(null)}
-          />
-        </div>
+        <EmployeeForm
+          key={form.mode === 'approve' ? form.request.uid : 'create'}
+          request={form.mode === 'approve' ? form.request : undefined}
+          existingEmployeeIds={employeeIds}
+          onSubmit={submit}
+          onClose={() => setForm(null)}
+        />
       )}
       {editing && <EditEmployeeDialog employee={editing} actorUid={actorUid} onClose={() => setEditing(null)} />}
       <DataTable

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { StatusBadge, type StatusTone } from './StatusBadge';
 
-export type BadgeTone = 'green' | 'orange' | 'purple' | 'grey';
+export type BadgeTone = StatusTone;
 
 export function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
-  return <span className={`badge ${tone}`}>{children}</span>;
+  return <StatusBadge tone={tone}>{children}</StatusBadge>;
 }

@@ -1,26 +1,30 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, FileClock } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
+import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { Card } from '@/components/ui/Card';
 import { AttendanceStatusBadge } from '@/features/attendance/components/AttendanceStatusBadge';
 import type { WithId } from '@/lib/firebase';
 import type { Attendance } from '@/types';
-import { formatDate } from '@/utils/date';
+import { formatDate, formatDuration, formatTime } from '@/utils/date';
 
 export function RecentActivityCard({
   rows,
+  loading = false,
   error,
   onRetry,
 }: {
   rows: WithId<Attendance>[];
+  loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
 }) {
   const recent = rows
     .slice()
     .sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate))
-    .slice(0, 4);
+    .slice(0, 5);
+
   return (
     <Card
       title="Recent activity"
@@ -28,29 +32,42 @@ export function RecentActivityCard({
       className="activity-card"
       action={
         <Link className="inline-link" to="/employee/attendance">
-          View all <ArrowRight size={14} />
+          View all <ArrowRight size={14} aria-hidden="true" />
         </Link>
       }
     >
       {error ? (
         <InlineError message={error} onRetry={onRetry} />
+      ) : loading && !rows.length ? (
+        <SkeletonRows rows={4} />
       ) : recent.length ? (
         <div className="activity-list">
-          {recent.map((a) => (
-            <div className="activity-row" key={a.id}>
-              <div className="activity-icon">
-                <FileClock size={16} />
+          {recent.map((a) => {
+            const dotTone = a.isLate ? 'orange' : a.status === 'Present' ? 'green' : 'blue';
+            return (
+              <div className="activity-row" key={a.id}>
+                <span className={`activity-dot ${dotTone}`} aria-hidden="true" />
+                <div className="activity-copy">
+                  <b>{formatDate(a.attendanceDate, 'ddd, D MMM')}</b>
+                  <small>
+                    In {formatTime(a.clockInAt)}
+                    {a.clockOutAt ? ` · Out ${formatTime(a.clockOutAt)} (${formatDuration(a.workingMinutes)})` : ' · In progress'}
+                  </small>
+                </div>
+                <AttendanceStatusBadge status={a.status} />
               </div>
-              <span>
-                <b>{formatDate(a.attendanceDate, 'ddd, MMM D')}</b>
-                <small>{a.clockOutAt ? 'Clocked in and out' : 'Attendance recorded'}</small>
-              </span>
-              <AttendanceStatusBadge status={a.status} />
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
-        <EmptyState text="Your attendance activity will show here." />
+        <EmptyState
+          text="Your attendance activity will appear here once you clock in."
+          action={
+            <Link className="btn subtle" to="/employee/attendance">
+              Open attendance
+            </Link>
+          }
+        />
       )}
     </Card>
   );

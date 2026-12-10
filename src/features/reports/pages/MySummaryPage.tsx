@@ -10,6 +10,7 @@ import { useMyLeave } from '@/features/leave/hooks/useLeave';
 import { leaveDaysInRange } from '@/services/leave/leaveUsage';
 import { attendanceStats } from '@/services/reports/monthlyReport';
 import { formatDuration, monthBounds, officeNow } from '@/utils/date';
+import { MyLedgerTable } from '../components/MyLedgerTable';
 
 export default function MySummaryPage() {
   const { profile } = useSession();
@@ -65,6 +66,7 @@ export default function MySummaryPage() {
         <ShieldCheck size={15} /> Official balances, late deductions and carry-forward come from the monthly leave
         ledger once published by your administrator.
       </div>
+      <MyLedgerTable />
     </>
   );
 }

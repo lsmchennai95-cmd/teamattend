@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert } from '@/components/feedback/Alert';
-import { Dialog } from '@/components/ui/Dialog';
+import { Drawer } from '@/components/ui/Dialog';
 import { useToast } from '@/contexts/toastContext';
 import type { EmployeeEdit } from '@/services/employees/employeeValidation';
 import type { UserProfile } from '@/types';
@@ -43,17 +43,17 @@ export function EditEmployeeDialog({
   };
 
   return (
-    <Dialog
+    <Drawer
       open
       title={`Edit ${employee.name}`}
       description={`Employee ID ${employee.employeeId} and email ${employee.email} cannot be changed.`}
       onClose={onClose}
       footer={
         <>
-          <button className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={busy} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
             {busy ? 'Saving…' : 'Save changes'}
           </button>
         </>
@@ -92,6 +92,6 @@ export function EditEmployeeDialog({
         </p>
         {error && <Alert tone="error">{error}</Alert>}
       </div>
-    </Dialog>
+    </Drawer>
   );
 }

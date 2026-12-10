@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Check, CircleAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Toast } from '@/components/feedback/Toast';
 import { ToastContext, type ToastTone } from './toastContext';
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -7,18 +7,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const notify = useCallback((message: string, tone: ToastTone = 'success') => setToast({ message, tone }), []);
   const api = useMemo(() => ({ notify }), [notify]);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
   return (
     <ToastContext.Provider value={api}>
       {children}
-      {toast && (
-        <div className={`toast ${toast.tone}`} role="status" aria-live="polite">
-          {toast.tone === 'success' ? <Check size={16} /> : <CircleAlert size={16} />}
-          {toast.message}
-          <button onClick={() => setToast(null)} aria-label="Dismiss">
-            <X size={15} />
-          </button>
-        </div>
-      )}
+      {toast && <Toast message={toast.message} tone={toast.tone} onDismiss={() => setToast(null)} />}
     </ToastContext.Provider>
   );
 }

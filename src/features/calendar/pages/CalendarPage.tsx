@@ -43,18 +43,18 @@ export default function CalendarPage() {
         {attendance.error && <InlineError message={attendance.error} onRetry={attendance.retry} />}
         {leave.error && <InlineError message={leave.error} onRetry={leave.retry} />}
         {holidays.error && <InlineError message={holidays.error} onRetry={holidays.retry} />}
-        <div className="chart-legend">
+        <div className="cal-legend" style={{ marginBottom: 14 }}>
           <span>
-            <i className="legend-green" /> Present
+            <i className="dot present" aria-hidden="true" /> Present
           </span>
           <span>
-            <i className="legend-orange" /> Late
+            <i className="dot late" aria-hidden="true" /> Late
           </span>
           <span>
-            <i className="legend-purple" /> Leave
+            <i className="dot leave" aria-hidden="true" /> Leave
           </span>
           <span>
-            <i className="legend-blue" /> Holiday
+            <i className="dot holiday" aria-hidden="true" /> Holiday / Sun
           </span>
         </div>
         <MonthCalendar
