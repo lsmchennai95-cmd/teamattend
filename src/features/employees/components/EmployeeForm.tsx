@@ -90,7 +90,7 @@ export function EmployeeForm({ request, existingEmployeeIds, onSubmit, onClose }
               value={input.employeeId}
               onChange={(e) => set('employeeId', e.target.value)}
               maxLength={40}
-              required
+              placeholder="Leave blank to generate (TA-0001…)"
             />
           </label>
           <label>

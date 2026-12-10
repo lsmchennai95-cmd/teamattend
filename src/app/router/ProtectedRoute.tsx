@@ -4,6 +4,7 @@ import { StatusScreen } from '@/components/feedback/StatusScreen';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { signOut } from '@/features/auth/services/authService';
 import { areaForRole, roleHome, safeRedirect, type Area } from '@/features/auth/roleHome';
+import { can, type Capability } from '@/lib/permissions';
 
 const SignOutButton = () => (
   <button className="btn ghost" onClick={() => void signOut()}>
@@ -48,6 +49,13 @@ export function RequireRole({ area }: { area: Area }) {
         rules require. Run the provisioning script (docs/FIREBASE_SETUP.md), then sign out and back in.
       </StatusScreen>
     );
+  return <Outlet />;
+}
+
+/** Capability guard inside an area (e.g. Audit Logs needs the Super Admin claim). */
+export function RequireCapability({ cap }: { cap: Capability }) {
+  const { claims, profile } = useSession();
+  if (!can(claims, cap)) return <Navigate to={profile ? roleHome(profile.role) : '/'} replace />;
   return <Outlet />;
 }
 

@@ -21,12 +21,14 @@ export const COLLECTIONS = {
   registrationRequests: 'registrationRequests',
   attendance: 'attendance',
   leaveRecords: 'leaveRecords',
+  leaveDays: 'leaveDays',
   leavePolicies: 'leavePolicies',
   leaveTransactions: 'leaveTransactions',
   monthlySummaries: 'monthlySummaries',
   officeSettings: 'officeSettings',
   holidays: 'holidays',
   auditLogs: 'auditLogs',
+  counters: 'counters',
 } as const;
 
 export type CollectionName = (typeof COLLECTIONS)[keyof typeof COLLECTIONS];

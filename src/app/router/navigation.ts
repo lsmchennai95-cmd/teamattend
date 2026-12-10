@@ -40,7 +40,7 @@ export const ADMIN_NAV: NavSection[] = [
     items: [
       { label: 'Leave Policy', path: '/admin/leave-policies', icon: ShieldCheck },
       { label: 'Office Settings', path: '/admin/office-settings', icon: Settings2 },
-      { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileClock },
+      { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileClock, cap: 'viewAuditLogs' },
     ],
   },
 ];

@@ -16,7 +16,9 @@
     "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-teamattend \"vitest run --config vitest.emulator.config.ts\"",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-teamattend",
     "admin:bootstrap": "node scripts/admin/bootstrap-super-admin.mjs",
-    "admin:seed": "node scripts/admin/seed-config.mjs"
+    "admin:seed": "node scripts/admin/seed-config.mjs",
+    "admin:set-role": "node scripts/admin/set-role.mjs",
+    "admin:migrate-v2": "node scripts/admin/migrate-v2.mjs"
   },
   "dependencies": {
     "dayjs": "^1.11.13",

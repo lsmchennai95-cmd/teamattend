@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PublicOnlyRoute, RequireRole, RoleHomeRedirect } from './ProtectedRoute';
+import { PublicOnlyRoute, RequireCapability, RequireRole, RoleHomeRedirect } from './ProtectedRoute';
 
 // Route-level code splitting keeps the initial bundle small.
 const AuthLayout = lazy(() => import('../layouts/AuthLayout'));
@@ -65,7 +65,9 @@ export function AppRouter() {
           <Route path="leave-policies" element={<LeavePoliciesPage />} />
           <Route path="office-settings" element={<OfficeSettingsPage />} />
           <Route path="reports" element={<ReportsPage />} />
-          <Route path="audit-logs" element={<AuditLogsPage />} />
+          <Route element={<RequireCapability cap="viewAuditLogs" />}>
+            <Route path="audit-logs" element={<AuditLogsPage />} />
+          </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

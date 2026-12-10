@@ -1,57 +1,741 @@
 rules_version = '2';
+
+// =====================================================================================
+// TeamAttend Firestore Security Rules (v2)
+//
+// Every rule and the reason for it is described in docs/SECURITY.md; fields are in
+// docs/SCHEMA.md. Tests: tests/security/*.rules.test.ts (npm run test:emulator).
+//
+// Principles
+//   * Default deny: anything not matched below is refused (catch-all at the end).
+//   * Admin authority comes ONLY from custom claims set by the Admin SDK (scripts/admin):
+//       admin == true            any administrator
+//       role  == 'super_admin'   the Super Admin
+//       perms (list)             extra permissions for admins, e.g. 'policies'
+//     users/{uid}.role is a display mirror and is never trusted here.
+//   * Employees act through request.auth.uid plus an ACTIVE users/{uid} profile.
+//     An Auth account without an active profile has no access.
+//   * The client never chooses a time: stored times must equal request.time.
+//   * "Today" is the Asia/Kolkata date of request.time (UTC+05:30, no daylight saving).
+//   * Only raw facts are stored for attendance; derived values are computed in the app.
+// =====================================================================================
+
 service cloud.firestore {
- match /databases/{database}/documents {
-  function signedIn(){return request.auth!=null;}
-  function self(uid){return signedIn()&&request.auth.uid==uid;}
-  function activeEmployee(uid){return self(uid)&&get(/databases/$(database)/documents/users/$(uid)).data.accountStatus=='active';}
-  // Admin authority comes ONLY from custom claims set by the Admin SDK (scripts/admin). Profile fields never grant it.
-  // super_admin accounts carry admin==true plus role=='super_admin'; no rule needs to distinguish them yet.
-  function admin(){return signedIn()&&request.auth.token.get('admin',false)==true;}
+  match /databases/{database}/documents {
 
-  // Employee profile shape an admin may write from the client. Admin/super_admin profiles are Admin SDK only.
-  function validEmployeeProfile(d, uid){
-   return d.keys().hasOnly(['uid','employeeId','name','email','role','employmentType','joiningDate','assignedPolicyId','accountStatus','createdAt','createdBy','updatedAt','updatedBy'])
-    &&d.keys().hasAll(['uid','employeeId','name','email','role','employmentType','joiningDate','assignedPolicyId','accountStatus'])
-    &&d.uid==uid&&d.role=='employee'
-    &&d.employeeId is string&&d.employeeId.size()>0&&d.employeeId.size()<=40
-    &&d.name is string&&d.name.size()>0&&d.name.size()<=100
-    &&d.email is string&&d.email.matches('^[^@\\s]+@[^@\\s]+$')
-    &&d.employmentType in ['Trainee','Permanent']
-    &&d.joiningDate is string&&d.joiningDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-    &&d.assignedPolicyId is string
-    &&d.accountStatus in ['active','inactive'];
-  }
+    // ---------------------------------------------------------------------------------
+    // Identity
+    // ---------------------------------------------------------------------------------
 
-  match /users/{uid}{
-   allow read:if self(uid)||admin();
-   allow create:if admin()&&validEmployeeProfile(request.resource.data,uid)
-    &&request.resource.data.createdAt==request.time&&request.resource.data.createdBy==request.auth.uid;
-   allow update:if admin()&&resource.data.role=='employee'&&validEmployeeProfile(request.resource.data,uid)
-    &&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','employmentType','joiningDate','assignedPolicyId','accountStatus','updatedAt','updatedBy'])
-    &&request.resource.data.updatedAt==request.time&&request.resource.data.updatedBy==request.auth.uid;
-   allow delete:if false;
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function isSuperAdmin() {
+      return isAdmin() && request.auth.token.get('role', '') == 'super_admin';
+    }
+
+    // The Super Admin holds every permission; other admins need it in their `perms` claim.
+    function hasPerm(p) {
+      return isSuperAdmin() || (isAdmin() && p in request.auth.token.get('perms', []));
+    }
+
+    function docPath(collectionName, id) {
+      return /databases/$(database)/documents/$(collectionName)/$(id);
+    }
+
+    function profileOf(uid) {
+      return get(docPath('users', uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(docPath('users', request.auth.uid))
+        && profileOf(request.auth.uid).accountStatus == 'active';
+    }
+
+    // The caller is `uid` and has an active profile.
+    function isActiveOwner(uid) {
+      return isOwner(uid) && isActiveUser();
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Values and dates
+    // ---------------------------------------------------------------------------------
+
+    function isNumber(v) {
+      return v is int || v is float;
+    }
+
+    function isDateKey(v) {
+      return v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isMonthKey(v) {
+      return v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function monthOf(dateKey) {
+      return dateKey.split('-')[0] + '-' + dateKey.split('-')[1];
+    }
+
+    function pad2(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    function istNow() {
+      return request.time + duration.value(330, 'm');
+    }
+
+    // Today's date key in Asia/Kolkata.
+    function istToday() {
+      return string(istNow().year()) + '-' + pad2(istNow().month()) + '-' + pad2(istNow().day());
+    }
+
+    function istMonth() {
+      return string(istNow().year()) + '-' + pad2(istNow().month());
+    }
+
+    function dateOf(dateKey) {
+      return timestamp.date(int(dateKey.split('-')[0]), int(dateKey.split('-')[1]), int(dateKey.split('-')[2]));
+    }
+
+    // dayOfWeek(): 1 = Monday ... 7 = Sunday. Sunday is the weekly holiday.
+    function isSunday(dateKey) {
+      return dateOf(dateKey).dayOfWeek() == 7;
+    }
+
+    // Calendar days from a to b inclusive.
+    function calendarDays(a, b) {
+      return (dateOf(b).toMillis() - dateOf(a).toMillis()) / 86400000 + 1;
+    }
+
+    // An active holiday lives at holidays/{YYYY-MM-DD}. Legacy docs without `active` count as active.
+    function isHoliday(dateKey) {
+      return exists(docPath('holidays', dateKey))
+        && get(docPath('holidays', dateKey)).data.get('active', true) == true;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Office settings values (officeSettings/active)
+    // ---------------------------------------------------------------------------------
+
+    function settingsValue(key, fallback) {
+      return exists(docPath('officeSettings', 'active'))
+        ? get(docPath('officeSettings', 'active')).data.get(key, fallback)
+        : fallback;
+    }
+
+    // Default true: employees record their own leave unless a Super Admin turns it off.
+    function employeesMayRecordLeave() {
+      return settingsValue('employeesCanRecordOwnLeave', true) == true;
+    }
+
+    // '' when nothing is closed yet. Months up to and including it are frozen.
+    function lastClosedMonth() {
+      return settingsValue('lastClosedMonth', '') == null ? '' : settingsValue('lastClosedMonth', '');
+    }
+
+    function isOpenDate(dateKey) {
+      return monthOf(dateKey) > lastClosedMonth();
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Audit coupling
+    //
+    // A write that must be audited names a NEW auditLogs document in `lastAuditId`. That
+    // document must not exist before this request and must exist after it (same batch),
+    // written by the same actor about `targetUid` (null for non-employee changes).
+    // ---------------------------------------------------------------------------------
+
+    function auditedInSameBatch(targetUid) {
+      let id = request.resource.data.get('lastAuditId', '');
+      return id is string && id.size() > 0
+        && !exists(docPath('auditLogs', id))
+        && existsAfter(docPath('auditLogs', id))
+        && getAfter(docPath('auditLogs', id)).data.actorUid == request.auth.uid
+        && getAfter(docPath('auditLogs', id)).data.targetEmployeeUid == targetUid;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // users/{uid}: profiles
+    // ---------------------------------------------------------------------------------
+
+    // The profile shape an admin may write from the client. Admin and Super Admin
+    // profiles are written only by the Admin SDK scripts.
+    function validEmployeeProfile(d, uid) {
+      return d.keys().hasOnly(['uid', 'employeeId', 'name', 'email', 'role', 'employmentType', 'joiningDate',
+                               'assignedPolicyId', 'accountStatus', 'leavePolicyAssignments', 'department',
+                               'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['uid', 'employeeId', 'name', 'email', 'role', 'employmentType', 'joiningDate',
+                            'assignedPolicyId', 'accountStatus'])
+        && d.uid == uid
+        && d.role == 'employee'
+        && d.employeeId is string && d.employeeId.size() > 0 && d.employeeId.size() <= 40
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.email is string && d.email.matches('^[^@\\s]+@[^@\\s]+$')
+        && d.employmentType in ['Trainee', 'Permanent']
+        && isDateKey(d.joiningDate)
+        && d.assignedPolicyId is string
+        && d.accountStatus in ['active', 'inactive']
+        && (!('leavePolicyAssignments' in d)
+            || (d.leavePolicyAssignments is list && d.leavePolicyAssignments.size() <= 50))
+        && (!('department' in d) || (d.department is string && d.department.size() <= 80));
+    }
+
+    // IDs in the generated format (TA-0001, TA-0002, ...) must be taken from
+    // counters/employeeId in the same request: the counter must read n before and n + 1
+    // after. Each number is therefore used once. Hand-typed legacy IDs are not in this
+    // format and are checked for uniqueness by the app.
+    function employeeIdAllocated(employeeId) {
+      return !employeeId.matches('^TA-[0-9]+$')
+        || (
+          (exists(docPath('counters', 'employeeId'))
+            ? get(docPath('counters', 'employeeId')).data.next
+            : 1) == int(employeeId.split('-')[1])
+          && getAfter(docPath('counters', 'employeeId')).data.next == int(employeeId.split('-')[1]) + 1
+        );
+    }
+
+    match /users/{uid} {
+      // Owners read their own profile even when inactive (so the app can explain why).
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isAdmin()
+        && validEmployeeProfile(request.resource.data, uid)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid
+        && employeeIdAllocated(request.resource.data.employeeId);
+
+      // Admins edit employee profiles only. role, uid, email and employeeId are immutable.
+      allow update: if isAdmin()
+        && resource.data.role == 'employee'
+        && validEmployeeProfile(request.resource.data, uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'name', 'employmentType', 'joiningDate', 'assignedPolicyId', 'accountStatus',
+             'leavePolicyAssignments', 'department', 'updatedAt', 'updatedBy'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // registrationRequests/{uid}: self sign-up, reviewed by admins
+    // ---------------------------------------------------------------------------------
+
+    match /registrationRequests/{uid} {
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'createdAt', 'status'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'pending';
+
+      allow read: if isOwner(uid) || isAdmin();
+
+      // Admins only move the status; nothing else in the request changes.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['approved', 'rejected'];
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------------------------
+    // attendance/{uid}_{YYYY-MM-DD}: raw clock facts
+    // ---------------------------------------------------------------------------------
+
+    // Fields that clients before v2 still send at clock-in/out. Accepted so the rollout does
+    // not break open browser tabs; IGNORED on read (the app recomputes them).
+    function legacyAttendanceFieldsOk(d) {
+      return (!('status' in d) || d.status in ['Present', 'Late'])
+        && (!('isLate' in d) || d.isLate is bool)
+        && (!('lateMinutes' in d) || d.lateMinutes is int)
+        && (!('workingMinutes' in d) || (d.workingMinutes is int && d.workingMinutes >= 0))
+        && (!('updatedAt' in d) || d.updatedAt == request.time);
+    }
+
+    function correctionTimesOk(d) {
+      return d.clockInAt is timestamp
+        && (d.get('clockOutAt', null) == null
+            || (d.clockOutAt is timestamp && d.clockOutAt > d.clockInAt));
+    }
+
+    // The newest correction entry, at index `previousCount`, is the caller's and has a reason.
+    function newCorrectionOk(d, previousCount) {
+      return d.corrections is list
+        && d.corrections.size() == previousCount + 1
+        && d.corrections[previousCount].by == request.auth.uid
+        && d.corrections[previousCount].reason is string
+        && d.corrections[previousCount].reason.size() >= 10
+        && d.corrections[previousCount].reason.size() <= 300;
+    }
+
+    match /attendance/{id} {
+      allow read: if isAdmin() || isActiveOwner(resource.data.employeeUid);
+
+      // Clock-in: own record, id = uid_date, the date is today in IST, not a Sunday or an
+      // active holiday, and both times are the server's request time. A second clock-in
+      // the same day fails: the document exists, so the write is an update, and an update
+      // that changes clockInAt matches neither update rule.
+      function isClockIn() {
+        let d = request.resource.data;
+        return isActiveOwner(d.employeeUid)
+          && id == d.employeeUid + '_' + d.attendanceDate
+          && d.attendanceDate == istToday()
+          && !isSunday(d.attendanceDate)
+          && !isHoliday(d.attendanceDate)
+          && d.keys().hasAll(['employeeUid', 'employeeId', 'attendanceDate', 'clockInAt', 'createdAt'])
+          && d.keys().hasOnly(['employeeUid', 'employeeId', 'attendanceDate', 'clockInAt', 'createdAt',
+                               'status', 'isLate', 'lateMinutes', 'workingMinutes', 'updatedAt'])
+          && d.employeeId == profileOf(d.employeeUid).employeeId
+          && d.clockInAt == request.time
+          && d.createdAt == request.time
+          && (!('workingMinutes' in d) || d.workingMinutes == 0)
+          && legacyAttendanceFieldsOk(d);
+      }
+
+      // Clock-out: once, by the owner, on the same IST day as the clock-in, at server time.
+      // After that day an open record shows Incomplete and an admin corrects it.
+      function isClockOut() {
+        let d = request.resource.data;
+        return isActiveOwner(resource.data.employeeUid)
+          && resource.data.get('clockOutAt', null) == null
+          && resource.data.attendanceDate == istToday()
+          && d.diff(resource.data).affectedKeys().hasOnly(['clockOutAt', 'updatedAt', 'workingMinutes'])
+          && d.clockOutAt == request.time
+          && legacyAttendanceFieldsOk(d);
+      }
+
+      // Admin correction of an existing day: only the times change, a correction entry with a
+      // 10+ character reason is appended (earlier entries untouched), and an audit log is
+      // written in the same batch. employeeUid and attendanceDate can never change.
+      function isAdminCorrection() {
+        let d = request.resource.data;
+        let previous = resource.data.get('corrections', []);
+        return isAdmin()
+          && d.diff(resource.data).affectedKeys().hasOnly([
+               'clockInAt', 'clockOutAt', 'corrections', 'updatedAt', 'updatedBy', 'lastAuditId'])
+          && newCorrectionOk(d, previous.size())
+          // (list[0:0] raises an index error in the rules runtime, so the empty case is separate)
+          && (previous.size() == 0 || d.corrections[0:previous.size()] == previous)
+          && correctionTimesOk(d)
+          && d.updatedAt == request.time
+          && d.updatedBy == request.auth.uid
+          && auditedInSameBatch(resource.data.employeeUid);
+      }
+
+      // Admin creates a missing past or current day (e.g. a forgotten clock-in), same conditions.
+      function isAdminCorrectionCreate() {
+        let d = request.resource.data;
+        return isAdmin()
+          && isDateKey(d.attendanceDate)
+          && id == d.employeeUid + '_' + d.attendanceDate
+          && d.attendanceDate <= istToday()
+          && d.keys().hasOnly(['employeeUid', 'employeeId', 'attendanceDate', 'clockInAt', 'clockOutAt',
+                               'corrections', 'createdAt', 'updatedAt', 'updatedBy', 'lastAuditId'])
+          && exists(docPath('users', d.employeeUid))
+          && d.employeeId == profileOf(d.employeeUid).employeeId
+          && newCorrectionOk(d, 0)
+          && correctionTimesOk(d)
+          && d.createdAt == request.time
+          && d.updatedAt == request.time
+          && d.updatedBy == request.auth.uid
+          && auditedInSameBatch(d.employeeUid);
+      }
+
+      allow create: if isClockIn() || isAdminCorrectionCreate();
+      allow update: if isClockOut() || isAdminCorrection();
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // leaveRecords/{recordId}, leaveDays/{uid}_{date}, leaveTransactions/{id}
+    //
+    // A leave record is written in ONE batch with a leaveDays marker per leave day and a
+    // `leave_used` ledger entry. A marker can only be created, never overwritten, so a day
+    // that already has leave cannot get a second record: duplicate and overlapping leave
+    // is impossible for employees and admins alike.
+    // ---------------------------------------------------------------------------------
+
+    function leaveTypeOk(d) {
+      return (d.leaveType == 'Full Day' && d.endDate == d.startDate && d.duration == 1
+              && !('session' in d))
+        || (d.leaveType == 'Half Day' && d.endDate == d.startDate && d.duration == 0.5
+              && (!('session' in d) || d.session in ['am', 'pm']))
+        || (d.leaveType == 'Multiple Days' && d.duration is int && d.duration >= 1
+              && calendarDays(d.startDate, d.endDate) <= 31
+              && d.duration <= calendarDays(d.startDate, d.endDate)
+              && !('session' in d));
+    }
+
+    function leaveRecordShapeOk(d) {
+      return d.keys().hasAll(['employeeUid', 'startDate', 'endDate', 'leaveType', 'duration', 'reason',
+                              'status', 'createdAt', 'createdBy'])
+        && d.keys().hasOnly(['employeeUid', 'startDate', 'endDate', 'leaveType', 'duration', 'reason',
+                             'status', 'session', 'createdAt', 'createdBy', 'lastAuditId'])
+        && isDateKey(d.startDate)
+        && isDateKey(d.endDate)
+        && d.endDate >= d.startDate
+        && !isSunday(d.startDate)
+        && !isSunday(d.endDate)
+        && d.reason is string && d.reason.size() <= 300
+        && d.status == 'recorded'
+        && d.createdAt == request.time
+        && d.createdBy == request.auth.uid
+        && isOpenDate(d.startDate)
+        && leaveTypeOk(d);
+    }
+
+    // The first and last day markers are created in this batch and point at this record,
+    // and the matching leave_used entry is written too. (Rules cannot loop over the days in
+    // between; see docs/SECURITY.md, "Known limitations".)
+    function leaveBatchComplete(recordId, d) {
+      return !exists(docPath('leaveDays', d.employeeUid + '_' + d.startDate))
+        && getAfter(docPath('leaveDays', d.employeeUid + '_' + d.startDate)).data.recordId == recordId
+        && getAfter(docPath('leaveDays', d.employeeUid + '_' + d.endDate)).data.recordId == recordId
+        && getAfter(docPath('leaveTransactions', recordId + '_used')).data.amount == -d.duration;
+    }
+
+    match /leaveRecords/{recordId} {
+      allow read: if isAdmin() || isActiveOwner(resource.data.employeeUid);
+
+      // Employee path (when enabled in office settings) or admin path (reason + audit).
+      allow create: if leaveRecordShapeOk(request.resource.data)
+        && leaveBatchComplete(recordId, request.resource.data)
+        && (
+          (isActiveOwner(request.resource.data.employeeUid) && employeesMayRecordLeave())
+          || (isAdmin()
+              && exists(docPath('users', request.resource.data.employeeUid))
+              && request.resource.data.reason.size() >= 10
+              && auditedInSameBatch(request.resource.data.employeeUid))
+        );
+
+      // Admin correction: cancel the record with a reason, release its first-day marker,
+      // reverse exactly what was charged, and audit, all in one batch. Open months only.
+      allow update: if isAdmin()
+        && resource.data.get('status', 'recorded') == 'recorded'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'status', 'cancelReason', 'updatedAt', 'updatedBy', 'lastAuditId'])
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.cancelReason is string
+        && request.resource.data.cancelReason.size() >= 10
+        && request.resource.data.cancelReason.size() <= 300
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid
+        && isOpenDate(resource.data.startDate)
+        && exists(docPath('leaveTransactions', recordId + '_used'))
+        && existsAfter(docPath('leaveTransactions', recordId + '_reversal'))
+        && !existsAfter(docPath('leaveDays', resource.data.employeeUid + '_' + resource.data.startDate))
+        && auditedInSameBatch(resource.data.employeeUid);
+
+      allow delete: if false;
+    }
+
+    match /leaveDays/{markerId} {
+      allow read: if isAdmin() || isActiveOwner(resource.data.employeeUid);
+
+      // Created only together with a NEW record that covers this date for the same employee.
+      allow create: if request.resource.data.keys().hasOnly(['employeeUid', 'date', 'recordId', 'portion'])
+        && request.resource.data.keys().hasAll(['employeeUid', 'date', 'recordId', 'portion'])
+        && markerId == request.resource.data.employeeUid + '_' + request.resource.data.date
+        && isDateKey(request.resource.data.date)
+        && !isSunday(request.resource.data.date)
+        && isOpenDate(request.resource.data.date)
+        && request.resource.data.portion in [1, 0.5]
+        && !exists(docPath('leaveRecords', request.resource.data.recordId))
+        && getAfter(docPath('leaveRecords', request.resource.data.recordId)).data.employeeUid
+             == request.resource.data.employeeUid
+        && getAfter(docPath('leaveRecords', request.resource.data.recordId)).data.startDate
+             <= request.resource.data.date
+        && getAfter(docPath('leaveRecords', request.resource.data.recordId)).data.endDate
+             >= request.resource.data.date
+        && (isAdmin()
+            || (isActiveOwner(request.resource.data.employeeUid) && employeesMayRecordLeave()));
+
+      // Never overwritten: that is what blocks duplicate leave.
+      allow update: if false;
+
+      // Released only when an admin cancels the record in the same batch.
+      allow delete: if isAdmin()
+        && getAfter(docPath('leaveRecords', resource.data.recordId)).data.status == 'cancelled';
+    }
+
+    function ledgerShapeOk(d) {
+      return d.keys().hasAll(['employeeUid', 'month', 'type', 'amount', 'createdBy', 'createdAt'])
+        && d.keys().hasOnly(['employeeUid', 'month', 'type', 'amount', 'policyId', 'version', 'refId',
+                             'reason', 'createdBy', 'createdAt'])
+        && d.employeeUid is string
+        && isMonthKey(d.month)
+        && d.type in ['accrual', 'leave_used', 'late_deduction', 'adjustment', 'reversal']
+        && isNumber(d.amount) && d.amount >= -62 && d.amount <= 62
+        && (!('reason' in d) || (d.reason is string && d.reason.size() <= 300))
+        && (!('policyId' in d) || d.policyId is string)
+        && (!('version' in d) || d.version is string)
+        && d.createdBy == request.auth.uid
+        && d.createdAt == request.time;
+    }
+
+    // Per-type rules shared by both writers. Deterministic ids make month close and leave
+    // writes idempotent: the same entry can never be written twice.
+    function ledgerTypeOk(txnId, d) {
+      return (d.type != 'leave_used'
+              || (txnId == d.refId + '_used'
+                  && !exists(docPath('leaveRecords', d.refId))
+                  && getAfter(docPath('leaveRecords', d.refId)).data.employeeUid == d.employeeUid
+                  && d.amount == -getAfter(docPath('leaveRecords', d.refId)).data.duration))
+        && (d.type != 'reversal'
+              || (txnId == d.refId + '_reversal'
+                  && getAfter(docPath('leaveRecords', d.refId)).data.status == 'cancelled'
+                  && d.amount == -get(docPath('leaveTransactions', d.refId + '_used')).data.amount))
+        && (d.type != 'accrual'
+              || (txnId == d.employeeUid + '_' + d.month + '_accrual' && d.amount >= 0))
+        && (d.type != 'late_deduction'
+              || (txnId == d.employeeUid + '_' + d.month + '_late' && d.amount <= 0))
+        && (d.type != 'adjustment'
+              || (d.reason is string && d.reason.size() >= 10));
+    }
+
+    match /leaveTransactions/{txnId} {
+      allow read: if isAdmin() || isActiveOwner(resource.data.employeeUid);
+
+      allow create: if ledgerShapeOk(request.resource.data)
+        && ledgerTypeOk(txnId, request.resource.data)
+        && (isAdmin()
+            || (request.resource.data.type == 'leave_used'
+                && isActiveOwner(request.resource.data.employeeUid)
+                && employeesMayRecordLeave()));
+
+      // Append-only: the ledger is never edited or deleted from a client.
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // monthlySummaries/{uid}_{YYYY-MM}: written once at month close
+    // ---------------------------------------------------------------------------------
+
+    match /monthlySummaries/{summaryId} {
+      allow read: if isAdmin() || isActiveOwner(resource.data.employeeUid);
+
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['employeeUid', 'month', 'present', 'late', 'absent',
+             'halfDay', 'leaveUsed', 'lateDeduction', 'accrual', 'openingBalance', 'closingBalance',
+             'policyId', 'version', 'closedBy', 'closedAt'])
+        && request.resource.data.keys().hasAll(['employeeUid', 'month', 'present', 'late', 'absent',
+             'leaveUsed', 'lateDeduction', 'accrual', 'openingBalance', 'closingBalance', 'closedBy',
+             'closedAt'])
+        && summaryId == request.resource.data.employeeUid + '_' + request.resource.data.month
+        && isMonthKey(request.resource.data.month)
+        && request.resource.data.month < istMonth()
+        && request.resource.data.closedBy == request.auth.uid
+        && request.resource.data.closedAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // holidays/{YYYY-MM-DD}
+    // ---------------------------------------------------------------------------------
+
+    match /holidays/{holidayId} {
+      allow read: if isAdmin() || isActiveUser();
+
+      // The id is the date, so a date can hold only one holiday. Retire one with active: false.
+      allow create, update: if isAdmin()
+        && holidayId == request.resource.data.date
+        && isDateKey(request.resource.data.date)
+        && request.resource.data.keys().hasAll(['date', 'name', 'active', 'updatedBy', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['date', 'name', 'type', 'active', 'updatedBy', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.active is bool
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // officeSettings/active
+    // ---------------------------------------------------------------------------------
+
+    function validOfficeSettings(d) {
+      return d.keys().hasOnly(['timezone', 'schedule', 'halfDayMaxHours', 'breakDeductAfterHours',
+                               'employeesCanRecordOwnLeave', 'prorateFirstMonth', 'lastClosedMonth',
+                               'lateAfter', 'updatedAt', 'updatedBy', 'lastAuditId'])
+        && d.timezone == 'Asia/Kolkata'
+        && d.schedule is map
+        && d.schedule.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6'])
+        && d.schedule.get('0', {}).get('working', false) == false
+        && (d.halfDayMaxHours == null
+            || (isNumber(d.halfDayMaxHours) && d.halfDayMaxHours > 0 && d.halfDayMaxHours <= 12))
+        && isNumber(d.breakDeductAfterHours) && d.breakDeductAfterHours >= 0 && d.breakDeductAfterHours <= 24
+        && d.employeesCanRecordOwnLeave is bool
+        && d.prorateFirstMonth is bool
+        && d.lastClosedMonth is string;
+    }
+
+    match /officeSettings/{settingsId} {
+      allow read: if isAdmin() || isActiveUser();
+
+      // Super Admin edits hours and thresholds. lastClosedMonth is left as it was.
+      function isSettingsEdit() {
+        return isSuperAdmin()
+          && settingsId == 'active'
+          && validOfficeSettings(request.resource.data)
+          && request.resource.data.lastClosedMonth
+               == (resource == null ? '' : resource.data.get('lastClosedMonth', ''))
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && auditedInSameBatch(null);
+      }
+
+      // Any admin closes the next month: lastClosedMonth only moves forward, never into the
+      // current month, and the change is audited.
+      function isMonthClose() {
+        return isAdmin()
+          && settingsId == 'active'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'lastClosedMonth', 'updatedAt', 'updatedBy', 'lastAuditId'])
+          && isMonthKey(request.resource.data.lastClosedMonth)
+          && request.resource.data.lastClosedMonth > resource.data.get('lastClosedMonth', '')
+          && request.resource.data.lastClosedMonth < istMonth()
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && auditedInSameBatch(null);
+      }
+
+      allow create: if isSettingsEdit();
+      allow update: if isSettingsEdit() || isMonthClose();
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // leavePolicies/{policyId} (header) and versions/{vN} (immutable history)
+    // ---------------------------------------------------------------------------------
+
+    function policyHeaderOk(d) {
+      return d.keys().hasOnly(['name', 'employmentType', 'monthlyLeaveCredit', 'allowedLateCount',
+                               'lateDeduction', 'carryForwardEnabled', 'maximumCarryForward',
+                               'effectiveFrom', 'effectiveUntil', 'status', 'latestVersion',
+                               'createdBy', 'updatedAt', 'updatedBy', 'lastAuditId'])
+        && d.keys().hasAll(['name', 'employmentType', 'status', 'updatedAt', 'updatedBy', 'lastAuditId'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.employmentType in ['Trainee', 'Permanent']
+        && d.status in ['active', 'inactive']
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    function policyVersionOk(d) {
+      return d.keys().hasOnly(['monthlyLeaveCredit', 'allowedLateCount', 'lateDeduction',
+                               'carryForwardEnabled', 'maximumCarryForward', 'excludeHolidaysFromLeave',
+                               'effectiveFrom', 'createdBy', 'createdAt'])
+        && d.keys().hasAll(['monthlyLeaveCredit', 'allowedLateCount', 'lateDeduction',
+                            'carryForwardEnabled', 'maximumCarryForward', 'excludeHolidaysFromLeave',
+                            'effectiveFrom', 'createdBy', 'createdAt'])
+        && isNumber(d.monthlyLeaveCredit) && d.monthlyLeaveCredit >= 0 && d.monthlyLeaveCredit <= 31
+        && d.allowedLateCount is int && d.allowedLateCount >= 0 && d.allowedLateCount <= 31
+        && isNumber(d.lateDeduction) && d.lateDeduction >= 0 && d.lateDeduction <= 5
+        && d.carryForwardEnabled is bool
+        && (d.maximumCarryForward == null || (isNumber(d.maximumCarryForward) && d.maximumCarryForward >= 0))
+        && d.excludeHolidaysFromLeave is bool
+        && isDateKey(d.effectiveFrom) && d.effectiveFrom.matches('.*-01$')
+        && isOpenDate(d.effectiveFrom)
+        && d.createdBy == request.auth.uid
+        && d.createdAt == request.time;
+    }
+
+    match /leavePolicies/{policyId} {
+      allow read: if isAdmin() || isActiveUser();
+
+      allow create: if hasPerm('policies')
+        && policyHeaderOk(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && auditedInSameBatch(null);
+
+      // Name, status and the latest-version pointer change; rule values live in versions.
+      allow update: if hasPerm('policies')
+        && policyHeaderOk(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'name', 'status', 'latestVersion', 'updatedAt', 'updatedBy', 'lastAuditId'])
+        && auditedInSameBatch(null);
+
+      allow delete: if false;
+
+      match /versions/{versionId} {
+        allow read: if isAdmin() || isActiveUser();
+
+        // A new version must be the header's new latestVersion in the same (audited) batch.
+        allow create: if hasPerm('policies')
+          && versionId.matches('^v[0-9]+$')
+          && policyVersionOk(request.resource.data)
+          && getAfter(docPath('leavePolicies', policyId)).data.latestVersion == versionId
+          && (!exists(docPath('leavePolicies', policyId))
+              || get(docPath('leavePolicies', policyId)).data.get('latestVersion', '') != versionId);
+
+        // Immutable: editing a policy creates the next version instead.
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------------------------------
+    // auditLogs/{id}: append-only; Super Admin reads
+    // ---------------------------------------------------------------------------------
+
+    match /auditLogs/{logId} {
+      allow read: if isSuperAdmin();
+
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['action', 'actorUid', 'targetEmployeeUid', 'before',
+                                                 'after', 'reason', 'timestamp'])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.timestamp == request.time
+        && request.resource.data.action is string
+        && request.resource.data.action.size() > 0
+        && request.resource.data.action.size() <= 60
+        && (!('reason' in request.resource.data)
+            || (request.resource.data.reason is string && request.resource.data.reason.size() <= 300));
+
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // counters/employeeId: allocates generated employee IDs
+    // ---------------------------------------------------------------------------------
+
+    match /counters/{counterId} {
+      allow read: if isAdmin();
+
+      // `next` is the number the NEXT profile will take; it only ever goes up by one.
+      allow create: if isAdmin()
+        && counterId == 'employeeId'
+        && request.resource.data.keys().hasOnly(['next'])
+        && request.resource.data.next == 2;
+
+      allow update: if isAdmin()
+        && counterId == 'employeeId'
+        && request.resource.data.keys().hasOnly(['next'])
+        && request.resource.data.next == resource.data.next + 1;
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Everything else: denied.
+    // ---------------------------------------------------------------------------------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
-  match /registrationRequests/{uid}{allow create:if self(uid)&&request.resource.data.uid==uid&&request.resource.data.email==request.auth.token.email&&request.resource.data.status=='pending'&&request.resource.data.keys().hasOnly(['uid','name','email','createdAt','status']);allow read:if self(uid)||admin();allow update,delete:if admin();}
-  match /attendance/{id}{
-   allow read:if admin()||activeEmployee(resource.data.employeeUid);
-   allow create:if activeEmployee(request.auth.uid)&&request.resource.data.employeeUid==request.auth.uid&&request.resource.data.employeeId==get(/databases/$(database)/documents/users/$(request.auth.uid)).data.employeeId&&request.resource.data.attendanceDate is string&&id==request.auth.uid+'_'+request.resource.data.attendanceDate&&request.resource.data.clockInAt==request.time&&request.resource.data.createdAt==request.time&&request.resource.data.keys().hasOnly(['employeeUid','employeeId','attendanceDate','clockInAt','status','isLate','lateMinutes','workingMinutes','createdAt','updatedAt'])&&request.resource.data.status in ['Present','Late']&&request.resource.data.isLate is bool&&request.resource.data.lateMinutes is int&&request.resource.data.workingMinutes==0;
-   allow update:if activeEmployee(resource.data.employeeUid)&&resource.data.employeeUid==request.auth.uid&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clockOutAt','workingMinutes','updatedAt'])&&!('clockOutAt' in resource.data)&&request.resource.data.clockOutAt==request.time&&request.resource.data.workingMinutes is int&&request.resource.data.workingMinutes>=0;
-   allow delete:if false;
-  }
-  match /leaveRecords/{id}{allow read:if admin()||activeEmployee(resource.data.employeeUid);allow create:if activeEmployee(request.auth.uid)&&request.resource.data.employeeUid==request.auth.uid&&(request.resource.data.duration is int||request.resource.data.duration is float)&&request.resource.data.duration>0&&request.resource.data.duration<=366&&request.resource.data.leaveType in ['Full Day','Half Day','Multiple Days']&&request.resource.data.status=='recorded'&&request.resource.data.createdAt==request.time&&request.resource.data.keys().hasOnly(['employeeUid','startDate','endDate','leaveType','duration','reason','status','createdAt']);allow update,delete:if false;}
-  match /leavePolicies/{id}{allow read:if signedIn();allow write:if false;}
-  match /officeSettings/{id}{allow read:if signedIn();allow write:if false;}
-  match /holidays/{id}{allow read:if signedIn();allow write:if false;}
-  match /leaveTransactions/{id}{allow read:if admin()||activeEmployee(resource.data.employeeUid);allow write:if false;}
-  match /monthlySummaries/{id}{allow read:if admin()||activeEmployee(resource.data.employeeUid);allow write:if false;}
-  // Admins may append (never edit/delete) entries attributed to themselves.
-  match /auditLogs/{id}{
-   allow read:if admin();
-   allow create:if admin()&&request.resource.data.actorUid==request.auth.uid&&request.resource.data.timestamp==request.time
-    &&request.resource.data.action is string&&request.resource.data.action.size()<=60
-    &&request.resource.data.keys().hasOnly(['action','actorUid','targetEmployeeUid','before','after','timestamp']);
-   allow update,delete:if false;
-  }
-  match /{document=**}{allow read,write:if false;}
- }
 }

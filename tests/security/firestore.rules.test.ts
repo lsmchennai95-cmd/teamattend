@@ -17,6 +17,7 @@ import {
   addDoc,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { istDateKey, istWeekday } from '@/lib/time';
 
 let env: RulesTestEnvironment;
 
@@ -152,8 +153,14 @@ describe('configuration collections (Admin SDK only)', () => {
   }
 });
 
-describe('attendance (existing rules unchanged)', () => {
-  const clockIn = (db: ReturnType<typeof asEmp>, uid: string, date = '2026-12-09') =>
+// v2 change: the rules only accept a clock-in for TODAY's IST date (it was a fixed '2026-12-09' before,
+// which the new "date must be today" rule correctly refuses). On an IST Sunday no clock-in is allowed at all,
+// so the positive case is skipped then; tests/security/v2.rules.test.ts covers Sunday explicitly.
+const IST_TODAY = istDateKey(new Date());
+const IST_IS_SUNDAY = istWeekday(new Date()) === 0;
+
+describe('attendance (pre-v2 client shape still accepted)', () => {
+  const clockIn = (db: ReturnType<typeof asEmp>, uid: string, date = IST_TODAY) =>
     setDoc(doc(db, 'attendance', `${uid}_${date}`), {
       employeeUid: uid,
       employeeId: `E-${uid}`,
@@ -166,7 +173,7 @@ describe('attendance (existing rules unchanged)', () => {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-  it('lets an active employee clock in', () => assertSucceeds(clockIn(asEmp(), EMP.uid)));
+  it.skipIf(IST_IS_SUNDAY)('lets an active employee clock in', () => assertSucceeds(clockIn(asEmp(), EMP.uid)));
   it('denies clocking in for someone else', () => assertFails(clockIn(asEmp(), OTHER.uid)));
   it('denies an inactive employee', async () => {
     await env.withSecurityRulesDisabled((ctx) =>

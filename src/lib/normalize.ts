@@ -1,0 +1,102 @@
+import type { Timestamp } from 'firebase/firestore';
+import type { Attendance, Holiday, LeaveRecord, UserProfile } from '@/types';
+import { evaluateDay, type AttendanceFacts, type DayResult, type HolidayMap } from './attendanceRules';
+import type { OfficeConfig } from './officeSettings';
+import type { PolicyAssignment } from './policies';
+import { isDateKey } from './time';
+
+/**
+ * The one normalisation layer for documents read from Firestore (brief rule 5). Legacy documents lack the
+ * v2 fields; these functions fill defaults so every caller sees one shape.
+ */
+
+type Raw = Record<string, unknown>;
+const toDate = (v: unknown): Date | null =>
+  v && typeof (v as Timestamp).toDate === 'function' ? (v as Timestamp).toDate() : v instanceof Date ? v : null;
+
+/** Policy assignments, falling back to the legacy single `assignedPolicyId` effective from joining. */
+export function policyAssignments(
+  profile: Pick<UserProfile, 'assignedPolicyId' | 'joiningDate'> & { leavePolicyAssignments?: unknown },
+): PolicyAssignment[] {
+  const list = profile.leavePolicyAssignments;
+  if (Array.isArray(list)) {
+    const valid = list.filter(
+      (a): a is PolicyAssignment =>
+        !!a && typeof a === 'object' && typeof (a as Raw).policyId === 'string' && isDateKey((a as Raw).effectiveFrom),
+    );
+    if (valid.length) return valid.map((a) => ({ policyId: a.policyId, effectiveFrom: a.effectiveFrom }));
+  }
+  return profile.assignedPolicyId
+    ? [
+        {
+          policyId: profile.assignedPolicyId,
+          effectiveFrom: isDateKey(profile.joiningDate) ? profile.joiningDate : '2000-01-01',
+        },
+      ]
+    : [];
+}
+
+export function normalizeProfile(raw: Raw, id?: string): UserProfile {
+  const p = raw as unknown as UserProfile;
+  return {
+    ...p,
+    uid: p.uid || id || '',
+    assignedPolicyId: p.assignedPolicyId ?? '',
+    accountStatus: p.accountStatus === 'active' ? 'active' : 'inactive',
+    leavePolicyAssignments: policyAssignments({
+      ...raw,
+      assignedPolicyId: p.assignedPolicyId ?? '',
+      joiningDate: p.joiningDate,
+    }),
+  };
+}
+
+/** Raw clock facts from an attendance document. Legacy derived fields are ignored. */
+export const attendanceFacts = (
+  raw: Pick<Attendance, 'clockInAt' | 'clockOutAt'> | null | undefined,
+): AttendanceFacts => ({
+  clockInAt: toDate(raw?.clockInAt),
+  clockOutAt: toDate(raw?.clockOutAt),
+});
+
+/**
+ * The record as the UI shows it: `status`, `isLate`, `lateMinutes` and `workingMinutes` recomputed from the
+ * raw times and the settings in force, overwriting any legacy client-written values.
+ */
+export function attendanceView<T extends Attendance>(
+  raw: T,
+  config: OfficeConfig,
+  holidays: HolidayMap,
+  today: string,
+): T & { evaluation: DayResult } {
+  const evaluation = evaluateDay(
+    { dateKey: raw.attendanceDate, today, record: attendanceFacts(raw) },
+    config,
+    holidays,
+  );
+  return {
+    ...raw,
+    status: evaluation.status ?? 'Present',
+    isLate: evaluation.isLate,
+    lateMinutes: evaluation.lateMinutes,
+    workingMinutes: evaluation.workingMinutes,
+    evaluation,
+  };
+}
+
+/** Active holidays as a date → name map. Legacy holiday docs (any id, no `active`) are included. */
+export function holidayMap(rows: Partial<Holiday>[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const h of rows) if (isDateKey(h.date) && h.active !== false) map.set(h.date, h.name || 'Holiday');
+  return map;
+}
+
+export function normalizeLeaveRecord<T extends Partial<LeaveRecord>>(
+  raw: T,
+): T & Pick<LeaveRecord, 'status' | 'endDate'> {
+  return {
+    ...raw,
+    status: raw.status === 'cancelled' ? 'cancelled' : 'recorded',
+    endDate: raw.endDate || raw.startDate || '',
+  };
+}

@@ -1,4 +1,13 @@
-import { collection, doc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  query,
+  runTransaction,
+  serverTimestamp,
+  where,
+  writeBatch,
+  type Transaction,
+} from 'firebase/firestore';
 import { COLLECTIONS, collectionRef, requireDb, subscribeToQuery, type Unsubscribe, type WithId } from '@/lib/firebase';
 import { createAuthAccountForEmployee } from '@/lib/firebase/provisioning';
 import { normalizeEmployeeInput, type EmployeeInput } from '@/services/employees/employeeValidation';
@@ -22,36 +31,51 @@ export function subscribePendingRequests(
   );
 }
 
+export const EMPLOYEE_ID_PREFIX = 'TA-';
+export const formatEmployeeId = (n: number): string => `${EMPLOYEE_ID_PREFIX}${String(n).padStart(4, '0')}`;
+
 /**
- * Atomically writes `users/{uid}` (role is always 'employee'), marks the pending
- * registration request approved, and appends an audit entry.
+ * Atomically writes `users/{uid}` (role is always 'employee'), marks the pending registration request
+ * approved, and appends an audit entry. A blank employeeId is allocated from `counters/employeeId` in the
+ * same transaction (the rules check the counter moved from n to n + 1, so generated IDs are unique).
  * The profile field set matches validEmployeeProfile() in firestore.rules.
  */
 async function writeEmployeeProfile(uid: string, input: EmployeeInput, actorUid: string, action: string) {
   const db = requireDb();
   const data = normalizeEmployeeInput(input);
-  const profile = {
-    uid,
-    employeeId: data.employeeId,
-    name: data.name,
-    email: data.email,
-    role: 'employee' as const,
-    employmentType: data.employmentType,
-    joiningDate: data.joiningDate,
-    assignedPolicyId: data.assignedPolicyId,
-    accountStatus: data.accountStatus,
-  };
-  const batch = writeBatch(db);
-  batch.set(doc(db, COLLECTIONS.users, uid), { ...profile, createdAt: serverTimestamp(), createdBy: actorUid });
-  batch.update(doc(db, COLLECTIONS.registrationRequests, uid), { status: 'approved' });
-  batch.set(doc(collection(db, COLLECTIONS.auditLogs)), {
-    action,
-    actorUid,
-    targetEmployeeUid: uid,
-    after: profile,
-    timestamp: serverTimestamp(),
+  const counterRef = doc(db, COLLECTIONS.counters, 'employeeId');
+  await runTransaction(db, async (tx: Transaction) => {
+    let employeeId = data.employeeId;
+    if (!employeeId) {
+      const counter = await tx.get(counterRef);
+      const n = counter.exists() ? (counter.get('next') as number) : 1;
+      employeeId = formatEmployeeId(n);
+      tx.set(counterRef, { next: n + 1 });
+    }
+    const profile = {
+      uid,
+      employeeId,
+      name: data.name,
+      email: data.email,
+      role: 'employee' as const,
+      employmentType: data.employmentType,
+      joiningDate: data.joiningDate,
+      assignedPolicyId: data.assignedPolicyId,
+      accountStatus: data.accountStatus,
+      ...(data.assignedPolicyId
+        ? { leavePolicyAssignments: [{ policyId: data.assignedPolicyId, effectiveFrom: data.joiningDate }] }
+        : {}),
+    };
+    tx.set(doc(db, COLLECTIONS.users, uid), { ...profile, createdAt: serverTimestamp(), createdBy: actorUid });
+    tx.update(doc(db, COLLECTIONS.registrationRequests, uid), { status: 'approved' });
+    tx.set(doc(collection(db, COLLECTIONS.auditLogs)), {
+      action,
+      actorUid,
+      targetEmployeeUid: uid,
+      after: profile,
+      timestamp: serverTimestamp(),
+    });
   });
-  await batch.commit();
 }
 
 /**

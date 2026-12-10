@@ -19,6 +19,9 @@ export interface UserProfile {
   joiningDate: string;
   assignedPolicyId: string;
   accountStatus: AccountStatus;
+  /** v2: policy history. Legacy profiles get `[{assignedPolicyId, joiningDate}]` from normalizeProfile(). */
+  leavePolicyAssignments?: { policyId: string; effectiveFrom: string }[];
+  department?: string;
   createdAt?: Timestamp;
   createdBy?: string;
   updatedAt?: Timestamp;
@@ -34,21 +37,37 @@ export interface RegistrationRequest {
   createdAt?: Timestamp;
 }
 
-export type AttendanceStatus = 'Present' | 'Late' | 'Half Day' | 'Absent' | 'On Leave' | 'Holiday' | 'Incomplete';
+export type AttendanceStatus =
+  'Present' | 'Late' | 'Half Day' | 'Absent' | 'On Leave' | 'Holiday' | 'Incomplete' | 'In Progress';
 
-/** `attendance/{uid}_{YYYY-MM-DD}` */
+export interface AttendanceCorrection {
+  at: Timestamp;
+  by: string;
+  reason: string;
+  before: { clockInAt: Timestamp | null; clockOutAt: Timestamp | null };
+  after: { clockInAt: Timestamp | null; clockOutAt: Timestamp | null };
+}
+
+/**
+ * `attendance/{uid}_{YYYY-MM-DD}`. Stored facts: employeeUid, employeeId, attendanceDate, clockInAt, clockOutAt.
+ * `status`, `isLate`, `lateMinutes` and `workingMinutes` are DERIVED: attendanceView() (src/lib/normalize.ts)
+ * recomputes them on read. v2 writes never store them; legacy documents may, and those values are ignored.
+ */
 export interface Attendance {
   employeeUid: string;
   employeeId?: string;
   attendanceDate: string;
   clockInAt?: Timestamp;
-  clockOutAt?: Timestamp;
+  clockOutAt?: Timestamp | null;
   status: AttendanceStatus;
   isLate: boolean;
   lateMinutes: number;
   workingMinutes: number;
+  corrections?: AttendanceCorrection[];
+  lastAuditId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+  updatedBy?: string;
 }
 
 /** `leavePolicies/{policyId}` */
@@ -76,8 +95,57 @@ export interface LeaveRecord {
   leaveType: LeaveType;
   duration: number;
   reason: string;
-  status: 'recorded';
+  /** `cancelled` = withdrawn by an admin correction; its day markers are released. */
+  status: 'recorded' | 'cancelled';
+  /** Half day only. */
+  session?: 'am' | 'pm';
+  createdBy?: string;
   createdAt?: Timestamp;
+  cancelReason?: string;
+  updatedAt?: Timestamp;
+  updatedBy?: string;
+  lastAuditId?: string;
+}
+
+/** `leaveDays/{uid}_{YYYY-MM-DD}`: one marker per leave day; makes duplicate or overlapping leave impossible. */
+export interface LeaveDayMarker {
+  employeeUid: string;
+  date: string;
+  recordId: string;
+  portion: 1 | 0.5;
+}
+
+/** `leaveTransactions/{id}`: append-only ledger. The balance is the sum of `amount`. */
+export interface LedgerTransaction {
+  employeeUid: string;
+  month: string;
+  type: 'accrual' | 'leave_used' | 'late_deduction' | 'adjustment' | 'reversal';
+  amount: number;
+  policyId?: string;
+  version?: string;
+  refId?: string;
+  reason?: string;
+  createdBy: string;
+  createdAt?: Timestamp;
+}
+
+/** `monthlySummaries/{uid}_{YYYY-MM}`: written once at month close. */
+export interface MonthlySummary {
+  employeeUid: string;
+  month: string;
+  present: number;
+  late: number;
+  absent: number;
+  halfDay: number;
+  leaveUsed: number;
+  lateDeduction: number;
+  accrual: number;
+  openingBalance: number;
+  closingBalance: number;
+  policyId: string;
+  version: string;
+  closedBy: string;
+  closedAt?: Timestamp;
 }
 
 /** `holidays/{id}` */
@@ -85,6 +153,10 @@ export interface Holiday {
   name: string;
   date: string;
   type?: string;
+  /** Missing on legacy docs = active. */
+  active?: boolean;
+  updatedBy?: string;
+  updatedAt?: Timestamp;
 }
 
 /** `auditLogs/{id}` — append-only; written by Admin SDK scripts or by an admin as themselves. */
@@ -94,6 +166,7 @@ export interface AuditLog {
   targetEmployeeUid?: string;
   before?: unknown;
   after?: unknown;
+  reason?: string;
   timestamp?: Timestamp;
 }
 

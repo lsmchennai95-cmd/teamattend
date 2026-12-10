@@ -1,64 +1,73 @@
 import { Alert } from '@/components/feedback/Alert';
-import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineLoading } from '@/components/feedback/LoadingScreen';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card } from '@/components/ui/Card';
-import { useLiveQuery } from '@/hooks/useLiveQuery';
-import { DEFAULT_LATE_CUTOFF, OFFICE_TIMEZONE } from '@/lib/constants';
-import type { WithId } from '@/lib/firebase';
-import type { OfficeSettings } from '@/types';
-import { subscribeOfficeSettings } from '../services/settingsService';
+import { formatHHmm, parseHHmm } from '@/lib/time';
+import { WEEKDAY_NAMES } from '@/lib/officeSettings';
+import { useOfficeConfig } from '../officeConfigContext';
 
-const display = (value: unknown): string =>
-  Array.isArray(value)
-    ? value.join(', ')
-    : value !== null && typeof value === 'object'
-      ? JSON.stringify(value)
-      : String(value);
-
+/** Read-only view of the settings in force (the Super Admin editor arrives in Phase 3). */
 export default function OfficeSettingsPage() {
-  const { data, loading, error } = useLiveQuery<WithId<OfficeSettings>[]>(subscribeOfficeSettings, []);
+  const { config, raw, loading, error } = useOfficeConfig();
   return (
     <>
       <PageHeader
         eyebrow="MANAGE"
         title="Office settings"
-        description="Working hours and attendance rules. Settings are written with trusted admin tooling."
+        description="Working hours and attendance rules in force. All times are Asia/Kolkata (IST)."
       />
       {error && <Alert tone="error">{error}</Alert>}
+      {!loading && !raw && (
+        <div className="data-note">No settings document exists yet, so the defaults below apply.</div>
+      )}
       <div className="settings-grid">
-        <Card title="Application defaults" subtitle="Used by the web client today">
+        <Card title="Weekly schedule" subtitle="Late after start + grace; late minutes count from the start">
+          {loading ? (
+            <InlineLoading />
+          ) : (
+            <dl className="kv-list">
+              {config.schedule.map((d, i) => (
+                <div key={i} className="kv-row">
+                  <dt>{WEEKDAY_NAMES[i]}</dt>
+                  <dd>
+                    {d.working
+                      ? `${d.start}–${d.end} · late after ${formatHHmm(parseHHmm(d.start) + d.graceMinutes)}` +
+                        (d.breakMinutes ? ` · ${d.breakMinutes} min break` : '')
+                      : 'Weekly holiday'}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </Card>
+        <Card title="Rules" subtitle="Thresholds used for status and leave">
           <dl className="kv-list">
-            <dt>Timezone</dt>
-            <dd>{OFFICE_TIMEZONE}</dd>
-            <dt>Late after</dt>
-            <dd>{DEFAULT_LATE_CUTOFF}</dd>
+            <div className="kv-row">
+              <dt>Timezone</dt>
+              <dd>{config.timezone}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>Half day</dt>
+              <dd>{config.halfDayMaxHours === null ? 'Disabled' : `Below ${config.halfDayMaxHours} net hours`}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>Break deducted</dt>
+              <dd>When the day spans at least {config.breakDeductAfterHours} hours</dd>
+            </div>
+            <div className="kv-row">
+              <dt>Employees record own leave</dt>
+              <dd>{config.employeesCanRecordOwnLeave ? 'Yes' : 'No (admins only)'}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>Joining month</dt>
+              <dd>{config.prorateFirstMonth ? 'Prorated' : 'Full entitlement'}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>Last closed month</dt>
+              <dd>{config.lastClosedMonth || 'None yet'}</dd>
+            </div>
           </dl>
         </Card>
-        {loading && !data.length ? (
-          <Card>
-            <InlineLoading />
-          </Card>
-        ) : data.length ? (
-          data.map((doc) => (
-            <Card key={doc.id} title={`officeSettings/${doc.id}`} subtitle="Stored in Firestore">
-              <dl className="kv-list">
-                {Object.entries(doc)
-                  .filter(([k]) => k !== 'id')
-                  .map(([k, v]) => (
-                    <div key={k} className="kv-row">
-                      <dt>{k}</dt>
-                      <dd>{display(v)}</dd>
-                    </div>
-                  ))}
-              </dl>
-            </Card>
-          ))
-        ) : (
-          <Card>
-            <EmptyState text="No officeSettings documents exist yet." />
-          </Card>
-        )}
       </div>
     </>
   );

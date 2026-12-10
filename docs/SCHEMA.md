@@ -12,19 +12,19 @@ Phase 1 of the v2 upgrade (branch `upgrade/teamattend-v2`), written 2026-12-10.
 
 ### `users/{uid}`
 
-| Field | Type | Written by | Notes |
-|---|---|---|---|
-| `uid` | string | admin UI, bootstrap script | equals doc id (rule-enforced) |
-| `employeeId` | string | admin UI (typed by hand, upper-cased), bootstrap | ≤40 chars. Uniqueness is checked by the app only, not by the rules. No fixed format. |
-| `name` | string | admin UI, bootstrap | 1–100 chars |
-| `email` | string | admin UI, bootstrap | lower-case |
-| `role` | `super_admin` \| `admin` \| `employee` | admin UI (always `employee`), bootstrap (`super_admin`) | **Display/UI-area only.** Rules never trust it for privilege. |
-| `employmentType` | `Trainee` \| `Permanent` | admin UI | |
-| `joiningDate` | `YYYY-MM-DD` | admin UI | |
-| `assignedPolicyId` | string (`''` allowed) | admin UI | single policy, no effective date |
-| `accountStatus` | `active` \| `inactive` | admin UI, bootstrap | gates every employee data read in the rules |
-| `createdAt`, `createdBy` | Timestamp, string | admin UI, bootstrap | `createdBy` may be `system:bootstrap` |
-| `updatedAt`, `updatedBy` | Timestamp, string | admin UI (status toggle) | |
+| Field                    | Type                                   | Written by                                              | Notes                                                                                |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `uid`                    | string                                 | admin UI, bootstrap script                              | equals doc id (rule-enforced)                                                        |
+| `employeeId`             | string                                 | admin UI (typed by hand, upper-cased), bootstrap        | ≤40 chars. Uniqueness is checked by the app only, not by the rules. No fixed format. |
+| `name`                   | string                                 | admin UI, bootstrap                                     | 1–100 chars                                                                          |
+| `email`                  | string                                 | admin UI, bootstrap                                     | lower-case                                                                           |
+| `role`                   | `super_admin` \| `admin` \| `employee` | admin UI (always `employee`), bootstrap (`super_admin`) | **Display/UI-area only.** Rules never trust it for privilege.                        |
+| `employmentType`         | `Trainee` \| `Permanent`               | admin UI                                                |                                                                                      |
+| `joiningDate`            | `YYYY-MM-DD`                           | admin UI                                                |                                                                                      |
+| `assignedPolicyId`       | string (`''` allowed)                  | admin UI                                                | single policy, no effective date                                                     |
+| `accountStatus`          | `active` \| `inactive`                 | admin UI, bootstrap                                     | gates every employee data read in the rules                                          |
+| `createdAt`, `createdBy` | Timestamp, string                      | admin UI, bootstrap                                     | `createdBy` may be `system:bootstrap`                                                |
+| `updatedAt`, `updatedBy` | Timestamp, string                      | admin UI (status toggle)                                |                                                                                      |
 
 ### `registrationRequests/{uid}`
 
@@ -32,17 +32,17 @@ Phase 1 of the v2 upgrade (branch `upgrade/teamattend-v2`), written 2026-12-10.
 
 ### `attendance/{uid}_{YYYY-MM-DD}`
 
-| Field | Type | Notes |
-|---|---|---|
-| `employeeUid` | string | owner |
-| `employeeId` | string | copied from the profile at clock-in |
-| `attendanceDate` | `YYYY-MM-DD` | **chosen by the client**; the rule ties it to the doc id but not to today |
-| `clockInAt` | Timestamp | `== request.time` (rule-enforced) |
-| `clockOutAt` | Timestamp, optional | `== request.time` on the single allowed update |
-| `status` | `Present` \| `Late` | **client-computed** at clock-in |
-| `isLate`, `lateMinutes` | bool, int | **client-computed** from the device clock against a fixed `10:15`; `lateMinutes` counts from 10:15, not 10:00 |
-| `workingMinutes` | int | `0` at clock-in; **client-computed** at clock-out; no break deduction |
-| `createdAt`, `updatedAt` | Timestamp | |
+| Field                    | Type                | Notes                                                                                                         |
+| ------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `employeeUid`            | string              | owner                                                                                                         |
+| `employeeId`             | string              | copied from the profile at clock-in                                                                           |
+| `attendanceDate`         | `YYYY-MM-DD`        | **chosen by the client**; the rule ties it to the doc id but not to today                                     |
+| `clockInAt`              | Timestamp           | `== request.time` (rule-enforced)                                                                             |
+| `clockOutAt`             | Timestamp, optional | `== request.time` on the single allowed update                                                                |
+| `status`                 | `Present` \| `Late` | **client-computed** at clock-in                                                                               |
+| `isLate`, `lateMinutes`  | bool, int           | **client-computed** from the device clock against a fixed `10:15`; `lateMinutes` counts from 10:15, not 10:00 |
+| `workingMinutes`         | int                 | `0` at clock-in; **client-computed** at clock-out; no break deduction                                         |
+| `createdAt`, `updatedAt` | Timestamp           |                                                                                                               |
 
 ### `leaveRecords/{autoId}`
 
@@ -88,10 +88,10 @@ New fields are optional. Legacy documents keep loading: one normalisation module
 
 All current fields kept. Added (optional):
 
-| Field | Type | Default for legacy docs |
-|---|---|---|
+| Field                    | Type                                    | Default for legacy docs                                                                                                                                 |
+| ------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `leavePolicyAssignments` | `{policyId, version?, effectiveFrom}[]` | `[{policyId: assignedPolicyId, effectiveFrom: joiningDate}]` when `assignedPolicyId` is set; otherwise the active policy whose `employmentType` matches |
-| `department` | string | absent |
+| `department`             | string                                  | absent                                                                                                                                                  |
 
 `assignedPolicyId` stays and mirrors the latest assignment, so older code paths keep working. Employees can write none of `role`, `employmentType`, `employeeId`, `accountStatus`, `leavePolicyAssignments`.
 
@@ -99,28 +99,28 @@ All current fields kept. Added (optional):
 
 ### Custom claims: extended, names kept
 
-| Claim | Meaning |
-|---|---|
-| `admin: true` | any administrator (unchanged; still the base admin check) |
-| `role: 'super_admin'` | Super Admin (unchanged) |
-| `role: 'admin'` | regular admin (new; written by the new `set-role` script for clarity) |
-| `perms: string[]` | optional, admins only; `'policies'` = may edit leave policies |
+| Claim                 | Meaning                                                               |
+| --------------------- | --------------------------------------------------------------------- |
+| `admin: true`         | any administrator (unchanged; still the base admin check)             |
+| `role: 'super_admin'` | Super Admin (unchanged)                                               |
+| `role: 'admin'`       | regular admin (new; written by the new `set-role` script for clarity) |
+| `perms: string[]`     | optional, admins only; `'policies'` = may edit leave policies         |
 
 The brief's `role: superAdmin` claim maps to the existing `role: 'super_admin'`. The existing name is kept so the bootstrap script, existing tokens and existing rules tests stay valid.
 
 ### `officeSettings/active`: extended (existing doc id kept, not `main`)
 
-| Field | Type | Default |
-|---|---|---|
-| `timezone` | string | `Asia/Kolkata` (fixed; the app does not support other zones) |
-| `schedule` | map keyed `0`–`6` (0 = Sunday) of `{working, start, end, breakMinutes, graceMinutes}` | Mon–Fri `{true,'10:00','19:00',60,15}`, Sat `{true,'10:00','15:00',0,15}`, Sun `{false}` |
-| `halfDayMaxHours` | number \| null | `4` (null disables Half Day) |
-| `breakDeductAfterHours` | number | `5` |
-| `employeesCanRecordOwnLeave` | bool | `false` |
-| `prorateFirstMonth` | bool | `false` |
-| `lastClosedMonth` | `YYYY-MM` \| null | null |
-| `lateAfter` | `HH:mm` | **legacy**. Read only if `schedule` is absent: grace = `lateAfter − start`. |
-| `updatedBy`, `updatedAt` | string, Timestamp | |
+| Field                        | Type                                                                                  | Default                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `timezone`                   | string                                                                                | `Asia/Kolkata` (fixed; the app does not support other zones)                                                      |
+| `schedule`                   | map keyed `0`–`6` (0 = Sunday) of `{working, start, end, breakMinutes, graceMinutes}` | Mon–Fri `{true,'10:00','19:00',60,15}`, Sat `{true,'10:00','15:00',0,15}`, Sun `{false}`                          |
+| `halfDayMaxHours`            | number \| null                                                                        | `4` (null disables Half Day)                                                                                      |
+| `breakDeductAfterHours`      | number                                                                                | `5`                                                                                                               |
+| `employeesCanRecordOwnLeave` | bool                                                                                  | `true` (owner decision 2026-12-10: keeps the employee "Record leave" page working; a Super Admin can turn it off) |
+| `prorateFirstMonth`          | bool                                                                                  | `false`                                                                                                           |
+| `lastClosedMonth`            | `YYYY-MM` \| null                                                                     | null                                                                                                              |
+| `lateAfter`                  | `HH:mm`                                                                               | **legacy**. Read only if `schedule` is absent: grace = `lateAfter − start`.                                       |
+| `updatedBy`, `updatedAt`     | string, Timestamp                                                                     |                                                                                                                   |
 
 ### `holidays/{YYYY-MM-DD}`
 
@@ -142,9 +142,9 @@ Kept: `employeeUid`, `startDate`, `endDate`, `leaveType`, `duration`, `reason`, 
 
 ### `leavePolicies/{policyId}`: header kept, versions added
 
-The existing flat fields stay on the header. Legacy readers keep working, and the normaliser treats them as the implicit `v1` when no versions exist. The header adds `activeVersion?` and `createdBy?`.
+The existing flat fields stay on the header. Legacy readers keep working, and the normaliser treats them as the implicit `v1` when no versions exist. The header adds `latestVersion?` (id of the newest version, which may be future-dated) and `createdBy?`.
 
-`leavePolicies/{policyId}/versions/v{n}` (new, **immutable**) uses the existing field names: `monthlyLeaveCredit`, `allowedLateCount`, `lateDeduction`, `carryForwardEnabled`, `maximumCarryForward?`, plus `excludeHolidaysFromLeave` (default `true`), `effectiveFrom` (first of a month, never inside a closed month), `createdBy`, `createdAt`. A migration script (dry-run by default) materialises `v1` from each header.
+`leavePolicies/{policyId}/versions/v{n}` (new, **immutable**) uses the existing field names: `monthlyLeaveCredit`, `allowedLateCount`, `lateDeduction`, `carryForwardEnabled`, `maximumCarryForward?`, plus `excludeHolidaysFromLeave` (default `true`), `effectiveFrom` (first of a month, never inside a closed month), `createdBy`, `createdAt`. `scripts/admin/migrate-v2.mjs` (dry-run by default) materialises `v1` from each header and sets `latestVersion`.
 
 ### `leaveTransactions/{id}`: first real writer (append-only)
 
@@ -160,21 +160,21 @@ Kept: `action`, `actorUid`, `targetEmployeeUid`, `before`, `after`, `timestamp`.
 
 ### `counters/employeeId`: new
 
-`next` (int). Changed only together with an employee profile create.
+`next` (int): the number the next generated id takes. Moves by exactly +1, in the same transaction as the profile that uses it. The migration creates it at `max(existing TA-n) + 1` when profiles already use that format.
 
 ---
 
 ## 3. Brief name → kept name
 
-| Brief target | v2 uses (existing) |
-|---|---|
-| `users.active` (bool) | `users.accountStatus == 'active'` |
-| `users.role` `superAdmin` | `super_admin` |
-| `employmentType` `trainee` / `permanent` | `Trainee` / `Permanent` |
-| claim `role: superAdmin` / `admin` | `admin: true` + `role: 'super_admin'` / `'admin'` |
-| `officeSettings/main` | `officeSettings/active` |
-| `attendance.uid` / `dateKey` / `clockIn` / `clockOut` | `employeeUid` / `attendanceDate` / `clockInAt` / `clockOutAt` |
-| `leaveRecords.uid` / `type` (`full`, `half`, `multi`) / `days` | `employeeUid` / `leaveType` (`Full Day`, `Half Day`, `Multiple Days`) / `duration` |
+| Brief target                                                                                | v2 uses (existing)                                                                                          |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `users.active` (bool)                                                                       | `users.accountStatus == 'active'`                                                                           |
+| `users.role` `superAdmin`                                                                   | `super_admin`                                                                                               |
+| `employmentType` `trainee` / `permanent`                                                    | `Trainee` / `Permanent`                                                                                     |
+| claim `role: superAdmin` / `admin`                                                          | `admin: true` + `role: 'super_admin'` / `'admin'`                                                           |
+| `officeSettings/main`                                                                       | `officeSettings/active`                                                                                     |
+| `attendance.uid` / `dateKey` / `clockIn` / `clockOut`                                       | `employeeUid` / `attendanceDate` / `clockInAt` / `clockOutAt`                                               |
+| `leaveRecords.uid` / `type` (`full`, `half`, `multi`) / `days`                              | `employeeUid` / `leaveType` (`Full Day`, `Half Day`, `Multiple Days`) / `duration`                          |
 | version `monthlyEntitlement` / `freeLates` / `lateDeductionDays` / `carryForward{mode,cap}` | `monthlyLeaveCredit` / `allowedLateCount` / `lateDeduction` / `carryForwardEnabled` + `maximumCarryForward` |
-| `leaveDays.uid`, `leaveTransactions.uid`, `monthlySummaries` uid | `employeeUid` |
-| `auditLogs.targetUid` / `createdAt` | `targetEmployeeUid` / `timestamp` |
+| `leaveDays.uid`, `leaveTransactions.uid`, `monthlySummaries` uid                            | `employeeUid`                                                                                               |
+| `auditLogs.targetUid` / `createdAt`                                                         | `targetEmployeeUid` / `timestamp`                                                                           |

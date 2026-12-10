@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { formatDate } from '@/utils/date';
 import { LeaveForm } from '../components/LeaveForm';
@@ -14,6 +15,7 @@ import { sortByStartDesc } from '../services/leaveRecordService';
 
 export default function RecordLeavePage() {
   const { profile } = useSession();
+  const { config } = useOfficeConfig();
   const today = useOfficeToday();
   const { data, error } = useMyLeave(profile?.uid);
   const recent = sortByStartDesc(data).slice(0, 5);
@@ -27,7 +29,12 @@ export default function RecordLeavePage() {
       />
       {error && <Alert tone="error">{error}</Alert>}
       <div className="content-grid">
-        {profile && <LeaveForm uid={profile.uid} today={today} />}
+        {profile && config.employeesCanRecordOwnLeave && <LeaveForm profile={profile} today={today} />}
+        {!config.employeesCanRecordOwnLeave && (
+          <Card title="Leave is recorded by your administrator" className="leave-form-card">
+            <EmptyState text="Contact your administrator to add or change leave. Your entries appear here and in leave history." />
+          </Card>
+        )}
         <Card title="Recent leave" subtitle="Your latest recorded entries" className="activity-card">
           {recent.length ? (
             <div className="activity-list">
@@ -43,7 +50,9 @@ export default function RecordLeavePage() {
                     </b>
                     <small>{r.reason || r.leaveType}</small>
                   </span>
-                  <Badge tone="purple">{r.duration}d</Badge>
+                  <Badge tone={r.status === 'cancelled' ? 'grey' : 'purple'}>
+                    {r.status === 'cancelled' ? 'Cancelled' : `${r.duration}d`}
+                  </Badge>
                 </div>
               ))}
             </div>

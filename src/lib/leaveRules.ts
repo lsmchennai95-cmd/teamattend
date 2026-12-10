@@ -1,0 +1,94 @@
+import type { LeaveType } from '@/types';
+import { dayType, type HolidayMap } from './attendanceRules';
+import type { OfficeConfig } from './officeSettings';
+import { daysInclusive, eachDateKey, isDateKey, monthOfKey } from './time';
+
+/** Longest calendar span one leave record may cover (keeps the write batch within rules limits). */
+export const MAX_LEAVE_SPAN_DAYS = 31;
+export const REASON_MAX = 300;
+/** Admin entries and corrections need a real explanation. */
+export const ADMIN_REASON_MIN = 10;
+
+export class LeaveRuleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LeaveRuleError';
+  }
+}
+
+export interface LeaveRequest {
+  type: LeaveType;
+  startDate: string;
+  /** Ignored for Full Day and Half Day (single date). */
+  endDate?: string;
+  /** Policy flag: skip configured holidays when counting days (default true). Sundays are always skipped. */
+  excludeHolidays: boolean;
+}
+
+export interface LeaveDay {
+  date: string;
+  portion: 1 | 0.5;
+}
+
+export interface LeavePlan {
+  /** First and last leave day (a multi-day range is trimmed to its working days). */
+  startDate: string;
+  endDate: string;
+  days: LeaveDay[];
+  duration: number;
+}
+
+/**
+ * Turns a leave request into the dates it uses (brief §6.6): Full = 1, Half = 0.5 on one date,
+ * Multiple = working days from start to end inclusive. Rejects end before start, spans over the limit
+ * and requests that use zero days.
+ */
+export function planLeave(req: LeaveRequest, config: OfficeConfig, holidays: HolidayMap): LeavePlan {
+  if (!isDateKey(req.startDate)) throw new LeaveRuleError('Choose a valid start date.');
+  const single = req.type !== 'Multiple Days';
+  const end = single ? req.startDate : req.endDate;
+  if (!end || !isDateKey(end)) throw new LeaveRuleError('Choose a valid end date.');
+  if (end < req.startDate) throw new LeaveRuleError('End date must be on or after the start date.');
+  if (daysInclusive(req.startDate, end) > MAX_LEAVE_SPAN_DAYS)
+    throw new LeaveRuleError(`One leave entry can cover at most ${MAX_LEAVE_SPAN_DAYS} calendar days.`);
+
+  const counts = (date: string): boolean => {
+    const t = dayType(date, config, holidays);
+    return t.kind === 'working' || (t.reason === 'holiday' && !req.excludeHolidays);
+  };
+  const portion: 1 | 0.5 = req.type === 'Half Day' ? 0.5 : 1;
+  const days = eachDateKey(req.startDate, end)
+    .filter(counts)
+    .map((date) => ({ date, portion }));
+
+  if (!days.length)
+    throw new LeaveRuleError(
+      single ? 'That date is a Sunday or a holiday, so no leave is needed.' : 'The range contains no working days.',
+    );
+  return {
+    startDate: days[0].date,
+    endDate: days[days.length - 1].date,
+    days,
+    duration: days.reduce((sum, d) => sum + d.portion, 0),
+  };
+}
+
+/** Dates in the plan that already have a leave marker (duplicate or overlapping leave). */
+export const findLeaveConflicts = (plan: LeavePlan, takenDates: ReadonlySet<string>): string[] =>
+  plan.days.map((d) => d.date).filter((d) => takenDates.has(d));
+
+/** Leave cannot be added to, or removed from, a month that is already closed into the ledger. */
+export function assertOpenMonth(date: string, lastClosedMonth: string): void {
+  if (lastClosedMonth && monthOfKey(date) <= lastClosedMonth)
+    throw new LeaveRuleError(`${monthOfKey(date)} is closed. Fix closed months with a balance adjustment instead.`);
+}
+
+/** Validates the reason: optional for employees, at least ADMIN_REASON_MIN characters for admins. */
+export function validateLeaveReason(reason: string, byAdmin: boolean): string | null {
+  const text = reason.trim();
+  if (text.length > REASON_MAX) return `Reason must be ${REASON_MAX} characters or fewer.`;
+  if (byAdmin && text.length < ADMIN_REASON_MIN) return `Give a reason of at least ${ADMIN_REASON_MIN} characters.`;
+  return null;
+}
+
+export const leaveDayId = (employeeUid: string, date: string): string => `${employeeUid}_${date}`;

@@ -65,10 +65,19 @@ export default function EmployeeDashboardPage() {
             <button
               className="btn primary"
               onClick={() => (clockedIn ? clock.clockOut(today) : clock.clockIn())}
-              disabled={clock.busy || clockedOut || todayRow.loading}
+              disabled={clock.busy || clockedOut || todayRow.loading || (!clockedIn && clock.blockedReason !== null)}
+              title={!clockedIn && clock.blockedReason ? clock.blockedReason : undefined}
             >
               <Clock3 size={16} />
-              {clock.busy ? 'Updating…' : clockedOut ? 'Day complete' : clockedIn ? 'Clock out' : 'Clock in'}
+              {clock.busy
+                ? 'Updating…'
+                : clockedOut
+                  ? 'Day complete'
+                  : clockedIn
+                    ? 'Clock out'
+                    : clock.blockedReason
+                      ? 'Holiday'
+                      : 'Clock in'}
               <ArrowRight size={15} />
             </button>
           </>

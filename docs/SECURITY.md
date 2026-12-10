@@ -1,43 +1,104 @@
-# Security model
+# Security model (v2)
 
-## Authentication
+`firestore.rules` is the enforcement point. Route guards, hidden navigation and disabled buttons are conveniences that mirror it. Tests: `tests/security/firestore.rules.test.ts` (the pre-v2 suite, kept passing) and `tests/security/v2.rules.test.ts`. Run them with `npm run test:emulator`.
 
-- Firebase Authentication with email and password. The "Remember me" checkbox chooses local persistence (default) or session persistence.
-- Sign-up (`/register`) creates an Auth account and a `registrationRequests/{uid}` document with `status: 'pending'`, then signs the user out. **It grants no access.**
+## 1. Rules before v2 (summary, from the Phase 1 audit)
 
-## Authorization
+- Default deny; admin authority from the `admin` custom claim only; employees through `auth.uid` plus `users/{uid}.accountStatus == 'active'`.
+- Attendance: employees created their own record with `clockInAt == request.time` and a deterministic id, and clocked out once. But the date was chosen by the client (any day could be backfilled), derived values (`status`, `isLate`, `lateMinutes`, `workingMinutes`) were written by the client, and clock-out had no day limit.
+- Leave records: employees created their own with any `duration`, unchecked dates and overlaps allowed.
+- Settings, policies, holidays, ledger and summaries: no client writes at all, so the required admin features could not exist.
+- Audit logs: any admin could read; entries had no `reason`.
+- Every rule sat on one or two very long lines (up to 768 characters), so every rule error pointed at the same line. See [DEPLOY.md §4](DEPLOY.md#4-diagnosing-the-http-400-on-rules-deploy).
 
-- **Firestore Security Rules (`firestore.rules`) are the enforcement point.** UI guards (`RequireRole`) and hidden navigation items are conveniences, not security.
-- Admin rights come from the Auth **custom claim `admin == true`**. The `users/{uid}.role` field selects which UI is shown. Both must be set for an administrator. The UI explains when the claim is missing.
-- Employee access requires `users/{uid}.accountStatus == 'active'`. Inactive users are blocked by the rules and by the UI.
-- Rules summary:
-  - Default deny for everything.
-  - Users can never write `users`, policies, settings, holidays, leave transactions, monthly summaries or audit logs.
-  - Employees can create their own attendance (deterministic id `uid_date`, server timestamps, exact key set) and update it once to clock out. They can create leave records with a constrained shape.
-  - Nobody can delete attendance or leave records from the client.
+## 2. Identity and authority
 
-## Admin provisioning
+| Concept            | Source                                             | Trusted by rules |
+| ------------------ | -------------------------------------------------- | ---------------- |
+| Identity           | Firebase Auth uid                                  | yes              |
+| Any administrator  | custom claim `admin == true`                       | **yes**          |
+| Super Admin        | claims `admin == true` and `role == 'super_admin'` | **yes**          |
+| Admin permissions  | claim `perms` (list), e.g. `'policies'`            | **yes**          |
+| Employee access    | `users/{uid}.accountStatus == 'active'`            | yes              |
+| `users/{uid}.role` | display mirror for the UI area                     | **never**        |
 
-- **Super admin:** created only by `scripts/admin/bootstrap-super-admin.mjs`, which uses the Firebase Admin SDK with a service-account key kept outside the repository.
-  - It sets custom claims `{admin: true, role: "super_admin"}` and writes `users/{uid}` with `role: "super_admin"` and `accountStatus: "active"`.
-  - It refuses to create a second super admin and never sets passwords; new accounts get a one-time password-setup link.
-  - Exact steps: [FIREBASE_SETUP.md](FIREBASE_SETUP.md#6-admin-sdk-credentials-trusted-machine-only).
-  - Before touching a live project, the script requires `--yes`, refuses `demo-*` project ids, and refuses a key file located inside the repo.
-- **Other administrators:** promote with Admin SDK code in the same way (claims plus profile). The browser can never create or promote an admin, because the rules only allow `role == 'employee'` profile writes.
-- **Employees** (Admin → Employees, Spark-compatible, no Cloud Functions):
-  1. The browser creates the Auth account on a separate in-memory Firebase app instance, so the admin stays signed in. The password is random and never shown.
-  2. As that new account, it files a pending `registrationRequests/{uid}`, then emails a "set your password" link and signs the new account out.
-  3. In one batch, the admin writes the `users/{uid}` profile (always `role: 'employee'`), approves the request, and appends an `auditLogs` entry. The rules validate every field.
-  4. If the profile write fails, the pending request remains and can be approved later. No orphaned accounts.
-- **Self-registration** (`/register`) creates only a pending request. An admin verifies the person out of band and clicks **Approve**, which creates an employee profile. Registration can never produce an admin.
-- **Deactivation:** admins set `accountStatus: 'inactive'`. The rules then deny that employee's data access, and the UI blocks the workspace. The Auth account itself remains; disable it in the console if required.
-- Policy, office-settings and holiday changes, attendance corrections and ledger entries remain Admin SDK only.
+Claims are written only by Admin SDK scripts run by a person on a trusted machine:
 
-## Known limitations
+- `scripts/admin/bootstrap-super-admin.mjs` creates the one Super Admin.
+- `scripts/admin/set-role.mjs` promotes, sets `perms` and demotes admins. It never touches the Super Admin and rolls the claims back if the Firestore write fails.
 
-- **Client-computed attendance values.** Lateness (`isLate`, `lateMinutes`) uses the client clock against the default 10:15 IST cutoff, and `workingMinutes` is computed on the client at clock-out. The rules enforce server timestamps and the document id but cannot verify these derived values. A modified client could misreport them. The fix is a trusted Cloud Function (Blaze) or Admin SDK job that recomputes them from `clockInAt` / `clockOutAt`.
-- **Attendance date.** The client chooses the `attendanceDate` in the id. The rules tie the id to the date but don't check that it is today.
-- **Leave records.** The rules don't validate `startDate`/`endDate` format, that `duration` matches the range, or the `reason` length. The client enforces these.
-- **Leave balance.** Balance, late deductions and carry-forward are not computed in the browser. `services/leave/leaveCalculation.ts` implements the calculation for a trusted writer to persist into `monthlySummaries` / `leaveTransactions`.
-- **Rules tests need Java.** `tests/security/firestore.rules.test.ts` and `tests/integration/adminBootstrap.test.ts` run with `npm run test:emulator`, which requires Java 11+ for the Firestore emulator.
-- **Employee IDs.** Uniqueness of `employeeId` is checked by the app, not enforced by the rules.
+After a claim change the person signs out and back in. `loadSessionDetails(user, true)` forces a token refresh.
+
+An Auth account with no active profile reads nothing at all, configuration included.
+
+## 3. Helper functions
+
+`isSignedIn()`, `isOwner(uid)`, `isAdmin()`, `isSuperAdmin()`, `hasPerm(p)` and `isActiveUser()` / `isActiveOwner(uid)` (one `get` on the caller's profile, cached per request).
+
+Date helpers:
+
+- `istToday()` and `istMonth()` compute today as `request.time + 330 min`.
+- `isSunday(dateKey)` uses `dayOfWeek() == 7`.
+- `isHoliday(dateKey)` checks for an active doc at `holidays/{date}`.
+- `calendarDays(a, b)`.
+
+`auditedInSameBatch(targetUid)`: the written document names a new `auditLogs` id in `lastAuditId`. That log must not exist before the request, must exist after it, and must be written by the caller about `targetUid`.
+
+`settingsValue(key, fallback)` reads `officeSettings/active` and falls back when the doc is missing.
+
+## 4. Rules by collection, with reasons
+
+| Collection                         | Read                                                      | Write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Why                                                                                                                                                                |
+| ---------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `users/{uid}`                      | owner (even if inactive, so the app can explain) or admin | admin creates/updates `role == 'employee'` profiles with an exact field set. `role`, `uid`, `email` and `employeeId` are immutable. `TA-n` ids must take the counter from n to n+1 in the same request. No deletes.                                                                                                                                                                                                                                                                                                               | Privilege never comes from the profile; generated ids are unique.                                                                                                  |
+| `registrationRequests/{uid}`       | owner or admin                                            | owner creates `pending`; admin may change **only** `status` to `approved` or `rejected`; admin delete                                                                                                                                                                                                                                                                                                                                                                                                                             | Closes the unvalidated admin update (R10).                                                                                                                         |
+| `attendance/{uid}_{date}`          | admin or active owner                                     | **clock-in:** own record, `attendanceDate == istToday()`, not Sunday, not an active holiday, `clockInAt == createdAt == request.time`, exact field set, `employeeId` equals the profile's. **Clock-out:** owner, once, `attendanceDate == istToday()` (same IST day), `clockOutAt == request.time`. **Correction:** admin changes only the times, appends one entry with a 10–300 character reason (earlier entries untouched), audit in the same batch; may also create a missing past day the same way. No deletes.             | R1 backfilling, R3 late clock-out, §8.2 corrections. Duplicate clock-in fails because the existing doc turns the write into an update that matches no update rule. |
+| `leaveRecords/{id}`                | admin or active owner                                     | create: exact shape, valid dates, not starting or ending on a Sunday, open month, type-specific duration (Full 1, Half 0.5, Multiple: whole days ≤ calendar span ≤ 31). The first and last `leaveDays` markers and the `{id}_used` ledger entry (amount = −duration) are in the same batch. **Employee path** only when `employeesCanRecordOwnLeave` (default true). **Admin path** needs a 10+ character reason and an audit log. Update: admin cancels only (reason, reversal entry, first marker released, audit, open month). | R4. Overlap prevention on both paths.                                                                                                                              |
+| `leaveDays/{uid}_{date}`           | admin or active owner                                     | create only with a **new** record covering that date for the same employee, open month, not Sunday. **Never updated**, which is what blocks duplicates. Admin delete only when the record is cancelled in the same batch.                                                                                                                                                                                                                                                                                                         | One marker per person-day makes overlapping leave impossible.                                                                                                      |
+| `leaveTransactions/{id}`           | admin or active owner                                     | create only (append-only), exact shape, `createdAt == request.time`, `createdBy == auth.uid`. Per type: `leave_used` = `{record}_used`, created with the record, amount = −duration. `reversal` = `{record}_reversal`, record cancelled, amount = −used. `accrual` = `{uid}_{month}_accrual` ≥ 0. `late_deduction` = `{uid}_{month}_late` ≤ 0. `adjustment` needs a 10+ character reason. Employees may only write `leave_used` for their own new record.                                                                         | Brief §5; deterministic ids make month close idempotent.                                                                                                           |
+| `monthlySummaries/{uid}_{month}`   | admin or active owner                                     | admin create only, past months only, exact shape                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Frozen once written.                                                                                                                                               |
+| `holidays/{date}`                  | admin or active user                                      | admin create/update, id = date, exact shape; no delete (retire with `active: false`)                                                                                                                                                                                                                                                                                                                                                                                                                                              | One holiday per date; the clock-in rule finds it by id.                                                                                                            |
+| `officeSettings/active`            | admin or active user                                      | **Super Admin** writes the validated full document (Sunday stays off, `lastClosedMonth` unchanged), audited. **Any admin** moves only `lastClosedMonth`, forward, never into the current month, audited (month close).                                                                                                                                                                                                                                                                                                            | Brief §7: settings are Super Admin; month close is admin.                                                                                                          |
+| `leavePolicies/{id}`               | admin or active user                                      | Super Admin or admin with `perms` containing `'policies'`: header create/update (name, status, `latestVersion`), audited.                                                                                                                                                                                                                                                                                                                                                                                                         | Brief §7.                                                                                                                                                          |
+| `leavePolicies/{id}/versions/{vN}` | admin or active user                                      | same permission; create only as the header's new `latestVersion` in the same audited batch; `effectiveFrom` is the 1st of an open month; **never updated or deleted**                                                                                                                                                                                                                                                                                                                                                             | Policy history is immutable; closed months cannot change.                                                                                                          |
+| `auditLogs/{id}`                   | **Super Admin**                                           | admin create as themselves, `timestamp == request.time`, optional `reason`; never updated or deleted                                                                                                                                                                                                                                                                                                                                                                                                                              | Brief §7 and §8.8 (R5, R11).                                                                                                                                       |
+| `counters/employeeId`              | admin                                                     | admin create at `next == 2`, update by exactly +1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Allocates `TA-0001…`.                                                                                                                                              |
+| anything else                      | —                                                         | denied                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Default deny.                                                                                                                                                      |
+
+Compatibility: clients from before v2 still send `status`, `isLate`, `lateMinutes`, `workingMinutes` and `updatedAt` at clock-in and clock-out. These are accepted with type checks, so open browser tabs keep working during rollout, and ignored on read: the app recomputes them with `src/lib/attendanceRules.ts`. Old-client leave entry does **not** keep working, because it writes no markers. See DEPLOY.md.
+
+## 5. Change log (v1 → v2)
+
+| Change                                                                                        | Reason                                                                                        |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Rewritten as commented, multi-line rules                                                      | Readability; rule errors now point at a meaningful line (supports diagnosing the deploy 400). |
+| Clock-in must be today's IST date, not Sunday, not an active holiday                          | R1; user requirement 2 (rules, not only UI).                                                  |
+| Clock-out only on the same IST day                                                            | R3; user requirement 2.                                                                       |
+| Attendance stores raw facts; legacy derived fields accepted but ignored                       | R2; brief §3.                                                                                 |
+| Admin attendance corrections with reason + audit in the same batch                            | Brief §8.2.                                                                                   |
+| `leaveDays` markers + ledger entry required with every leave record; both entry paths         | R4; user requirement 1.                                                                       |
+| `employeesCanRecordOwnLeave` (default **true**) gates the employee path                       | User requirement 1.                                                                           |
+| Ledger, monthly summaries, holidays, settings, policies, versions, counters writable as above | R6, R7; brief §4–§5.                                                                          |
+| Super Admin vs Admin; `perms`                                                                 | R5; brief §7.                                                                                 |
+| Audit logs: Super Admin read, optional `reason`                                               | R5, R11.                                                                                      |
+| Registration requests: admin may change only `status`                                         | R10.                                                                                          |
+| Config reads need an active profile (was any signed-in user)                                  | Brief §3: no active profile, no access.                                                       |
+
+## 6. Known limitations (Spark plan, no Cloud Functions)
+
+1. **Month-close amounts are computed in the admin's browser.** The rules restrict who writes ledger entries, their ids, signs and shape, but not the arithmetic. Admins are trusted for this, every close is audited, and the inputs (attendance, markers) are immutable to employees. A scheduled Cloud Function (Blaze) could recompute instead.
+2. **Rules cannot loop over the days of a leave range.** They check the first and last markers, the duration bounds and the ledger amount. A modified employee client could omit middle-day markers or under-count holidays. That gains nothing: an unmarked day simply shows as Absent to admins, and absence carries no deduction, which is the same as not recording leave at all.
+3. **Holidays are found by document id.** Legacy holiday docs whose id is not the date are visible to the app but not to the clock-in rule. The seed file had none. New holidays always use the date as id.
+4. **Hand-typed employee ids** (any format other than `TA-n`) are checked for uniqueness by the app only. Generated ids are rule-enforced. The migration seeds the counter above any existing `TA-n`.
+5. **Correction timestamps:** `corrections[].at` is the admin's client time (`serverTimestamp()` is not allowed inside arrays). The trusted time of each correction is the document's `updatedAt` (`== request.time`) and the audit log's `timestamp`.
+6. **Office settings `schedule`** is validated shallowly in the rules (keys `0`–`6`, Sunday off). Field-level checks happen in the app (`validateOfficeConfig`). Only the Super Admin can write it.
+7. **Rules access-call budget:** a 14-day leave batch (record, 14 markers, ledger entry) passes in the emulator. Leave is capped at 31 calendar days per record.
+8. **Absent days and Half Days are not deducted** (the brief defines deductions for lates only).
+
+## 7. Admin provisioning
+
+- **Super Admin:** `npm run admin:bootstrap` (see [FIREBASE_SETUP.md](FIREBASE_SETUP.md)). Requires `--yes` against a live project, refuses `demo-*` ids, and refuses a key file inside the repo.
+- **Admins:** `npm run admin:set-role -- --project <id> --email <email> --role admin [--perms policies] --yes`. Demote with `--role employee`.
+- **Employees** (Admin → Employees, Spark-compatible): a secondary in-memory app creates the Auth account, so the admin stays signed in. The account files a pending registration request, and a transaction writes the profile (`role: 'employee'`), approves the request, allocates a `TA-n` id when the field is blank, and writes the audit entry.
+- **Self-registration** creates only a pending request. It can never produce an admin.
+- **Deactivation:** `accountStatus: 'inactive'` cuts all data access at the rules.

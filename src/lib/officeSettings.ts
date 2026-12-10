@@ -1,0 +1,133 @@
+import { isHHmm, isMonthKey, OFFICE_TIMEZONE, parseHHmm } from './time';
+
+/**
+ * Office settings: the single source of working hours and thresholds (doc `officeSettings/active`).
+ * Read through `normalizeOfficeSettings`, which fills defaults for missing fields and for the legacy
+ * `{timezone, lateAfter}` document, so no component ever hardcodes hours.
+ */
+
+export interface DaySchedule {
+  working: boolean;
+  /** `HH:mm`, IST. */
+  start: string;
+  /** `HH:mm`, IST. */
+  end: string;
+  /** Unpaid break deducted from long days (see `breakDeductAfterHours`). */
+  breakMinutes: number;
+  /** Minutes after `start` that still count as on time. */
+  graceMinutes: number;
+}
+
+export interface OfficeConfig {
+  timezone: typeof OFFICE_TIMEZONE;
+  /** Index 0 = Sunday … 6 = Saturday. Sunday is always a weekly holiday. */
+  schedule: DaySchedule[];
+  /** Net hours below this make a Half Day; `null` disables Half Day. */
+  halfDayMaxHours: number | null;
+  /** The break is deducted only when the clock-in to clock-out span is at least this many hours. */
+  breakDeductAfterHours: number;
+  /** When true, employees record their own leave (no approval). Admins can always record leave. */
+  employeesCanRecordOwnLeave: boolean;
+  /** When true, the joining month's accrual is prorated by remaining calendar days. */
+  prorateFirstMonth: boolean;
+  /** Last month closed into the ledger (`YYYY-MM`), or `''` when none. */
+  lastClosedMonth: string;
+}
+
+const WEEKDAY: DaySchedule = { working: true, start: '10:00', end: '19:00', breakMinutes: 60, graceMinutes: 15 };
+const SATURDAY: DaySchedule = { working: true, start: '10:00', end: '15:00', breakMinutes: 0, graceMinutes: 15 };
+const SUNDAY: DaySchedule = { working: false, start: '10:00', end: '10:00', breakMinutes: 0, graceMinutes: 0 };
+
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export const DEFAULT_OFFICE_CONFIG: OfficeConfig = Object.freeze({
+  timezone: OFFICE_TIMEZONE,
+  schedule: [SUNDAY, WEEKDAY, WEEKDAY, WEEKDAY, WEEKDAY, WEEKDAY, SATURDAY],
+  halfDayMaxHours: 4,
+  breakDeductAfterHours: 5,
+  employeesCanRecordOwnLeave: true,
+  prorateFirstMonth: false,
+  lastClosedMonth: '',
+}) as OfficeConfig;
+
+type Raw = Record<string, unknown>;
+
+const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+
+function normalizeDay(raw: unknown, fallback: DaySchedule): DaySchedule {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const r = raw as Raw;
+  return {
+    working: bool(r.working, fallback.working),
+    start: isHHmm(r.start) ? r.start : fallback.start,
+    end: isHHmm(r.end) ? r.end : fallback.end,
+    breakMinutes: num(r.breakMinutes, fallback.breakMinutes),
+    graceMinutes: num(r.graceMinutes, fallback.graceMinutes),
+  };
+}
+
+/** Builds a complete config from `officeSettings/active` (or `null` when the doc does not exist). */
+export function normalizeOfficeSettings(raw: Raw | null | undefined): OfficeConfig {
+  const r = raw ?? {};
+  const defaults = DEFAULT_OFFICE_CONFIG.schedule;
+  const rawSchedule = r.schedule && typeof r.schedule === 'object' ? (r.schedule as Raw) : null;
+
+  let schedule = defaults.map((d, i) => normalizeDay(rawSchedule?.[String(i)], d));
+  // Legacy doc: only `lateAfter` exists. Keep its cutoff by deriving the grace from each working day's start.
+  if (!rawSchedule && isHHmm(r.lateAfter)) {
+    const cutoff = parseHHmm(r.lateAfter);
+    schedule = schedule.map((d) => (d.working ? { ...d, graceMinutes: Math.max(0, cutoff - parseHHmm(d.start)) } : d));
+  }
+  schedule[0] = { ...SUNDAY }; // Sunday is always the weekly holiday (business decision, also enforced by rules).
+
+  const halfDay =
+    r.halfDayMaxHours === null ? null : num(r.halfDayMaxHours, DEFAULT_OFFICE_CONFIG.halfDayMaxHours ?? 4);
+  return {
+    timezone: OFFICE_TIMEZONE,
+    schedule,
+    halfDayMaxHours: halfDay,
+    breakDeductAfterHours: num(r.breakDeductAfterHours, DEFAULT_OFFICE_CONFIG.breakDeductAfterHours),
+    employeesCanRecordOwnLeave: bool(r.employeesCanRecordOwnLeave, DEFAULT_OFFICE_CONFIG.employeesCanRecordOwnLeave),
+    prorateFirstMonth: bool(r.prorateFirstMonth, DEFAULT_OFFICE_CONFIG.prorateFirstMonth),
+    lastClosedMonth: isMonthKey(r.lastClosedMonth) ? r.lastClosedMonth : '',
+  };
+}
+
+/** Firestore shape of a config (schedule as a map keyed "0"–"6", the format the rules validate). */
+export function officeConfigToFirestore(config: OfficeConfig): Raw {
+  return {
+    timezone: OFFICE_TIMEZONE,
+    schedule: Object.fromEntries(config.schedule.map((d, i) => [String(i), { ...d }])),
+    halfDayMaxHours: config.halfDayMaxHours,
+    breakDeductAfterHours: config.breakDeductAfterHours,
+    employeesCanRecordOwnLeave: config.employeesCanRecordOwnLeave,
+    prorateFirstMonth: config.prorateFirstMonth,
+    lastClosedMonth: config.lastClosedMonth,
+  };
+}
+
+/** Returns problems with a config an admin is about to save; empty when valid. */
+export function validateOfficeConfig(config: OfficeConfig): string[] {
+  const errors: string[] = [];
+  config.schedule.forEach((d, i) => {
+    if (i === 0) {
+      if (d.working) errors.push('Sunday is always the weekly holiday.');
+      return;
+    }
+    const name = WEEKDAY_NAMES[i];
+    // Monday–Saturday are fixed working days (brief §1); the rules only exempt Sunday and holidays.
+    if (!d.working) return void errors.push(`${name} must remain a working day; add holidays instead.`);
+    if (!isHHmm(d.start) || !isHHmm(d.end)) return void errors.push(`${name}: use HH:mm times.`);
+    if (parseHHmm(d.end) <= parseHHmm(d.start)) errors.push(`${name}: end must be after start.`);
+    if (!Number.isInteger(d.graceMinutes) || d.graceMinutes < 0 || d.graceMinutes > 120)
+      errors.push(`${name}: grace must be 0–120 minutes.`);
+    if (!Number.isInteger(d.breakMinutes) || d.breakMinutes < 0 || d.breakMinutes > 180)
+      errors.push(`${name}: break must be 0–180 minutes.`);
+  });
+  if (config.halfDayMaxHours !== null && !(config.halfDayMaxHours > 0 && config.halfDayMaxHours <= 12))
+    errors.push('Half-day threshold must be between 0 and 12 hours, or disabled.');
+  if (!(config.breakDeductAfterHours >= 0 && config.breakDeductAfterHours <= 24))
+    errors.push('Break rule hours must be between 0 and 24.');
+  return errors;
+}

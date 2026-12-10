@@ -2,6 +2,7 @@ import type { AccountStatus, EmploymentType } from '@/types';
 
 /** Fields an admin provides when creating or approving an employee. */
 export interface EmployeeInput {
+  /** Blank = allocate the next generated ID (TA-0001, TA-0002, …) from counters/employeeId. */
   employeeId: string;
   name: string;
   email: string;
@@ -29,9 +30,9 @@ export function normalizeEmployeeInput(input: EmployeeInput): EmployeeInput {
 export function validateEmployeeInput(raw: EmployeeInput, existingEmployeeIds: Iterable<string> = []): string[] {
   const input = normalizeEmployeeInput(raw);
   const errors: string[] = [];
-  if (!input.employeeId) errors.push('Employee ID is required.');
-  else if (input.employeeId.length > 40) errors.push('Employee ID must be 40 characters or fewer.');
-  else if ([...existingEmployeeIds].some((id) => id.toUpperCase() === input.employeeId))
+  // Blank = generate the next TA-0001-style ID when saving.
+  if (input.employeeId && input.employeeId.length > 40) errors.push('Employee ID must be 40 characters or fewer.');
+  else if (input.employeeId && [...existingEmployeeIds].some((id) => id.toUpperCase() === input.employeeId))
     errors.push(`Employee ID ${input.employeeId} is already in use.`);
   if (!input.name) errors.push('Name is required.');
   else if (input.name.length > 100) errors.push('Name must be 100 characters or fewer.');

@@ -56,3 +56,11 @@ export async function hasAdminClaim(user: User): Promise<boolean> {
   const token = await user.getIdTokenResult();
   return token.claims.admin === true;
 }
+
+/**
+ * All custom claims of the signed-in user. Pass `forceRefresh` after an Admin SDK script changed the
+ * user's claims (scripts/admin/set-role.mjs), otherwise the cached ID token keeps the old ones for up to an hour.
+ */
+export async function readClaims(user: User, forceRefresh = false): Promise<Record<string, unknown>> {
+  return (await user.getIdTokenResult(forceRefresh)).claims as Record<string, unknown>;
+}

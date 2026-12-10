@@ -15,6 +15,7 @@ export {
   signOut,
   subscribeToAuth,
   hasAdminClaim,
+  readClaims,
 } from './auth';
 export {
   db,

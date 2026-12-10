@@ -1,4 +1,4 @@
-import { query, runTransaction, serverTimestamp, where, type Timestamp } from 'firebase/firestore';
+import { getDoc, query, where } from 'firebase/firestore';
 import {
   COLLECTIONS,
   collectionRef,
@@ -9,9 +9,11 @@ import {
   type Unsubscribe,
   type WithId,
 } from '@/lib/firebase';
-import { DEFAULT_LATE_CUTOFF } from '@/lib/constants';
-import { attendanceDocId, classifyClockIn, workingMinutesBetween } from '@/services/attendance/lateness';
-import { officeNow, timeToMinutes } from '@/utils/date';
+import { dayType, type HolidayMap } from '@/lib/attendanceRules';
+import { attendanceCorrectionOps, clockInOps, clockOutOps, commitOps } from '@/lib/firestoreWrites';
+import type { OfficeConfig } from '@/lib/officeSettings';
+import { istDateKey } from '@/lib/time';
+import { attendanceDocId } from '@/services/attendance/lateness';
 import type { Attendance, UserProfile } from '@/types';
 
 type Rows = WithId<Attendance>[];
@@ -58,45 +60,71 @@ export function subscribeTeamAttendanceRange(
   return subscribeToQuery<Attendance>(q, onData, onError);
 }
 
-/**
- * Clock in for today (office timezone). A transaction on the deterministic
- * `{uid}_{date}` id prevents duplicates; the field set matches firestore.rules exactly.
- */
-export async function clockIn(profile: UserProfile): Promise<void> {
-  const now = officeNow();
-  const date = now.format('YYYY-MM-DD');
-  const { isLate, lateMinutes } = classifyClockIn(now.hour() * 60 + now.minute(), timeToMinutes(DEFAULT_LATE_CUTOFF));
-  const ref = docRef(COLLECTIONS.attendance, attendanceDocId(profile.uid, date));
-  await runTransaction(requireDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (snap.exists()) throw new Error('You already clocked in today.');
-    tx.set(ref, {
-      employeeUid: profile.uid,
-      employeeId: profile.employeeId,
-      attendanceDate: date,
-      clockInAt: serverTimestamp(),
-      status: isLate ? 'Late' : 'Present',
-      isLate,
-      lateMinutes,
-      workingMinutes: 0,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  });
+/** Why clock-in is unavailable today, or null when it is allowed. Mirrors the rules (Sunday, holidays). */
+export function clockInBlockedReason(today: string, config: OfficeConfig, holidays: HolidayMap): string | null {
+  const t = dayType(today, config, holidays);
+  return t.kind === 'holiday' ? `${t.name}: no clock-in today.` : null;
 }
 
-/** Clock out of the record for `attendanceDate` (normally today). */
+/**
+ * Clock in for today (IST). Only raw facts are written; the rules require the server time, today's IST
+ * date, a working day and a fresh document, so a modified client cannot backdate or double clock-in.
+ */
+export async function clockIn(
+  profile: Pick<UserProfile, 'uid' | 'employeeId'>,
+  config: OfficeConfig,
+  holidays: HolidayMap,
+): Promise<void> {
+  const today = istDateKey(new Date());
+  const blocked = clockInBlockedReason(today, config, holidays);
+  if (blocked) throw new Error(blocked);
+  const snap = await getDoc(docRef(COLLECTIONS.attendance, attendanceDocId(profile.uid, today)));
+  if (snap.exists()) throw new Error('You already clocked in today.');
+  await commitOps(requireDb(), clockInOps(profile, today));
+}
+
+/** Clock out of today's record. Allowed once, and only on the same IST day as the clock-in. */
 export async function clockOut(uid: string, attendanceDate: string): Promise<void> {
-  const ref = docRef(COLLECTIONS.attendance, attendanceDocId(uid, attendanceDate));
-  await runTransaction(requireDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    const row = snap.data() as Attendance | undefined;
-    if (!row?.clockInAt) throw new Error('Clock in before clocking out.');
-    if (row.clockOutAt) throw new Error('You already clocked out today.');
-    tx.update(ref, {
-      clockOutAt: serverTimestamp(),
-      workingMinutes: workingMinutesBetween((row.clockInAt as Timestamp).toDate(), new Date()),
-      updatedAt: serverTimestamp(),
-    });
-  });
+  if (attendanceDate !== istDateKey(new Date()))
+    throw new Error('Clock-out closes only today’s record. Ask an administrator to correct an earlier day.');
+  const snap = await getDoc(docRef(COLLECTIONS.attendance, attendanceDocId(uid, attendanceDate)));
+  const row = snap.data() as Attendance | undefined;
+  if (!row?.clockInAt) throw new Error('Clock in before clocking out.');
+  if (row.clockOutAt) throw new Error('You already clocked out today.');
+  await commitOps(requireDb(), clockOutOps(uid, attendanceDate));
+}
+
+export interface CorrectionRequest {
+  employee: Pick<UserProfile, 'uid' | 'employeeId'>;
+  attendanceDate: string;
+  clockInAt: Date;
+  clockOutAt: Date | null;
+  reason: string;
+}
+
+/** Admin correction (rules: admin claim, reason ≥ 10 characters, audit log in the same batch). */
+export async function correctAttendance(req: CorrectionRequest, actorUid: string): Promise<void> {
+  if (req.reason.trim().length < 10) throw new Error('Give a reason of at least 10 characters.');
+  if (req.clockOutAt && req.clockOutAt <= req.clockInAt) throw new Error('Clock-out must be after clock-in.');
+  const snap = await getDoc(docRef(COLLECTIONS.attendance, attendanceDocId(req.employee.uid, req.attendanceDate)));
+  const existing = snap.exists() ? (snap.data() as Attendance) : null;
+  await commitOps(
+    requireDb(),
+    attendanceCorrectionOps({
+      employeeUid: req.employee.uid,
+      employeeId: req.employee.employeeId,
+      attendanceDate: req.attendanceDate,
+      existing: existing
+        ? {
+            clockInAt: existing.clockInAt ?? null,
+            clockOutAt: existing.clockOutAt ?? null,
+            corrections: existing.corrections ?? [],
+          }
+        : null,
+      clockInAt: req.clockInAt,
+      clockOutAt: req.clockOutAt,
+      actorUid,
+      reason: req.reason,
+    }),
+  );
 }
