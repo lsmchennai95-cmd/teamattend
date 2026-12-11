@@ -15,19 +15,22 @@ Requires Node.js 22 LTS (`.nvmrc`); any version ≥ 20.19 works.
 
 ```sh
 npm ci
-cp .env.example .env.local     # PowerShell: Copy-Item .env.example .env.local
-# fill in the VITE_FIREBASE_* values from your Firebase web app
-npm run dev                    # http://localhost:5173
+npm run dev                    # Starts local Auth + Firestore emulators, seeds demo data, and opens Vite
 ```
 
-To initialise an empty Firebase project (rules, super admin, configuration), follow [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md).
+For local development, `npm run dev` (and `npm run dev:emulator`) default to the Firebase emulators (`demo-teamattend`) and seed test accounts automatically. Attempting to start Vite directly against the live Firebase project (`teamattend-d5487`) is refused unless you explicitly opt in with `ALLOW_LIVE_DEV=true` (PowerShell: `$env:ALLOW_LIVE_DEV='true'`).
+
+To initialise an empty Firebase project (rules, super admin, configuration), follow [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md). For v2 deployment steps, see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Scripts
 
 | Command                                   | Purpose                                                 |
 | ----------------------------------------- | ------------------------------------------------------- |
-| `npm run dev`                             | Start the Vite dev server                               |
-| `npm run build`                           | Type-check (`tsc -b`) and build to `dist/`              |
+| `npm run dev`                             | Start local emulators, seed demo data, and run Vite (`--mode emulator`) |
+| `npm run dev:emulator`                    | Explicitly start Auth + Firestore emulators, seed, and launch Vite      |
+| `npm run dev:seed`                        | Reset and seed local Auth + Firestore emulators with test accounts      |
+| `npm run dev:live`                        | Start Vite against configured `.env` (refused unless `ALLOW_LIVE_DEV=true`) |
+| `npm run build`                           | Type-check (`tsc -b`) and build to `dist/`                              |
 | `npm run preview`                         | Serve the production build locally                      |
 | `npm run typecheck`                       | TypeScript project check without emitting               |
 | `npm run lint`                            | ESLint                                                  |

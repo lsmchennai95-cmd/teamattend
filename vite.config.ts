@@ -1,7 +1,8 @@
 /// <reference types="vitest/config" />
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+import { assertSafeDevTarget } from './scripts/dev/dev-guard.mjs';
 
 /**
  * `vite --mode emulator` (npm run dev:emulator) runs the app against the local Firebase emulators with a
@@ -16,8 +17,17 @@ const EMULATOR_ENV = {
   VITE_FIREBASE_USE_EMULATORS: 'true',
 };
 
-export default defineConfig(({ mode }) => {
-  if (mode === 'emulator') Object.assign(process.env, EMULATOR_ENV);
+export default defineConfig(({ mode, command }) => {
+  if (mode === 'emulator') {
+    Object.assign(process.env, EMULATOR_ENV);
+  } else {
+    const fileEnv = loadEnv(mode, process.cwd(), '');
+    assertSafeDevTarget({
+      mode,
+      command,
+      env: { ...fileEnv, ...process.env },
+    });
+  }
   return {
     envDir: mode === 'emulator' ? fileURLToPath(new URL('./tests/emulator-env', import.meta.url)) : undefined,
     plugins: [react()],

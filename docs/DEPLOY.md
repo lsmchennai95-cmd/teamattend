@@ -4,6 +4,12 @@ These commands are for **you** to run. None were run against production while bu
 
 ## 1. Before you start
 
+### Local development safety (emulators by default)
+
+- `npm run dev` defaults to the local Firebase Emulator Suite (`demo-teamattend`): it starts Auth (`9099`) and Firestore (`8080`), runs `npm run dev:seed`, and starts Vite in `--mode emulator`.
+- `npm run dev:emulator` runs that same emulator + seed + Vite workflow explicitly.
+- Vite and `npm run dev -- --live` / `npm run dev:live` **refuse to start** against the live project (`teamattend-d5487`) unless you explicitly set `ALLOW_LIVE_DEV=true` (PowerShell: `$env:ALLOW_LIVE_DEV='true'`). Production builds (`npm run build`) continue to work normally without setting `ALLOW_LIVE_DEV`.
+
 1. **Check which rules are live.** The last rules deploy (2026-12-09) failed with HTTP 400 (see §4), so production may still run older or default rules. Open Firebase console → Firestore → Rules and note the date of the active release.
 2. Use the Firebase CLI from this repo (`npx firebase --version`), signed in to the right account (`npx firebase login:list`) and targeting the right project (`npx firebase use`).
 3. Keep the Admin SDK service-account key **outside** this folder and point `GOOGLE_APPLICATION_CREDENTIALS` at it (scripts refuse a key inside the repo).

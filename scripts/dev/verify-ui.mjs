@@ -140,8 +140,8 @@ async function signIn(page, email, expectedPath) {
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
-  console.log('Seeding local emulators via npm run dev:seed...');
-  const seed = spawnSync('npm', ['run', 'dev:seed'], { stdio: 'inherit', shell: true });
+  console.log('Seeding local emulators via seed-emulator.mjs...');
+  const seed = spawnSync(process.execPath, [path.resolve('scripts/dev/seed-emulator.mjs')], { stdio: 'inherit' });
   if (seed.status !== 0) {
     throw new Error(`npm run dev:seed failed with code ${seed.status}`);
   }

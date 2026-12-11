@@ -1,5 +1,8 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface DialogProps {
   open: boolean;
@@ -33,15 +36,42 @@ export function Dialog({
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      const first = d.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (first && !d.contains(document.activeElement)) {
+        first.focus();
+      }
+    }
     if (!open && d.open) d.close();
   }, [open]);
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
+    if (e.key !== 'Tab' || !ref.current) return;
+    const focusables = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+      (el) => el.offsetParent !== null || el === document.activeElement,
+    );
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey) {
+      if (!active || active === first || !ref.current.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !ref.current.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   return (
     <dialog
       ref={ref}
       className={`dialog ${variant === 'drawer' ? 'drawer' : ''} ${wide ? 'wide' : ''}`.trim()}
       aria-labelledby={titleId}
+      onKeyDown={handleKeyDown}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}

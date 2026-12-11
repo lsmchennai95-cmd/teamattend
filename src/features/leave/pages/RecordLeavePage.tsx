@@ -51,7 +51,7 @@ export default function RecordLeavePage() {
                   <div className="activity-icon">
                     <Leaf size={15} />
                   </div>
-                  <span>
+                  <span className="activity-copy">
                     <b>
                       {formatDate(r.startDate, 'MMM D, YYYY')}
                       {r.endDate !== r.startDate ? ` – ${formatDate(r.endDate, 'MMM D')}` : ''}
