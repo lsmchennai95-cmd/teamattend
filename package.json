@@ -29,6 +29,7 @@
     "walkthrough": "node scripts/dev/walkthrough.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "dayjs": "^1.11.13",
     "firebase": "^11.0.2",
     "lucide-react": "^0.468.0",
