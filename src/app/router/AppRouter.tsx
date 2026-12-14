@@ -12,6 +12,9 @@ const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage'));
 const RegisterPage = lazy(() => import('@/features/auth/pages/RegisterPage'));
 const ForgotPasswordPage = lazy(() => import('@/features/auth/pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('@/features/auth/pages/ResetPasswordPage'));
+const SetPasswordPage = lazy(() => import('@/features/auth/pages/SetPasswordPage'));
+const AuthCallbackPage = lazy(() => import('@/features/auth/pages/AuthCallbackPage'));
+const AuthErrorPage = lazy(() => import('@/features/auth/pages/AuthErrorPage'));
 
 const EmployeeDashboardPage = lazy(() => import('@/features/dashboard/employee/EmployeeDashboardPage'));
 const MyAttendancePage = lazy(() => import('@/features/attendance/pages/MyAttendancePage'));
@@ -43,6 +46,12 @@ export function AppRouter() {
         </Route>
         {/* Kept outside PublicOnlyRoute: sign-up briefly signs in, and recovery/invite links create a temporary session before password setup. */}
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        <Route path="/auth/accept-invite" element={<AuthCallbackPage defaultNext="/auth/set-password" />} />
+        <Route path="/auth/set-password" element={<SetPasswordPage />} />
+        <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/auth/error" element={<AuthErrorPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>

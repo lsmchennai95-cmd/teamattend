@@ -73,7 +73,7 @@ export default function LoginPage() {
           <label className="check-label">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember me
           </label>
-          <Link to="/forgot-password">Forgot password?</Link>
+          <Link to="/auth/forgot-password">Forgot password?</Link>
         </div>
         <button className="btn primary full" disabled={busy}>
           {busy ? 'Please wait…' : 'Sign in'}
