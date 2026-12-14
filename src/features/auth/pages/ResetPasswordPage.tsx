@@ -10,6 +10,7 @@ import {
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
+import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
 
 const SESSION_WAIT_MS = 1800;
 
@@ -20,7 +21,11 @@ export default function ResetPasswordPage() {
 
   const [checking, setChecking] = useState(true);
   const [hasSession, setHasSession] = useState(false);
-  const [linkProblem, setLinkProblem] = useState('This link is invalid or has expired');
+  const [linkProblem, setLinkProblem] = useState(
+    isInvite
+      ? 'Your invitation link has expired. Please contact your administrator to receive a new invitation.'
+      : 'Your password reset link has expired or has already been used.',
+  );
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [touched, setTouched] = useState(false);
@@ -34,8 +39,10 @@ export default function ResetPasswordPage() {
     const errDesc = searchParams.get('error_description') ?? hashParams.get('error_description') ?? '';
     const hasUrlError = Boolean(searchParams.get('error') || hashParams.get('error') || errDesc);
     if (hasUrlError) {
-      if (errCode === 'otp_expired' || /expired|invalid|already/i.test(errDesc)) {
-        setLinkProblem('This link is invalid, expired, or has already been used.');
+      if (isInvite) {
+        setLinkProblem('Your invitation link has expired. Please contact your administrator to receive a new invitation.');
+      } else if (errCode === 'otp_expired' || /expired|invalid|already/i.test(errDesc)) {
+        setLinkProblem('Your password reset link has expired or has already been used.');
       }
       setHasSession(false);
       setChecking(false);
@@ -62,16 +69,16 @@ export default function ResetPasswordPage() {
       unsubscribe();
       window.clearTimeout(timer);
     };
-  }, [searchParams]);
+  }, [searchParams, isInvite]);
 
   useEffect(() => {
     if (!success) return;
     const timer = window.setTimeout(() => {
       navigate('/login', {
         replace: true,
-        state: { notice: 'Password updated, please sign in' },
+        state: { notice: 'Password updated, please sign in.' },
       });
-    }, 2000);
+    }, 1800);
     return () => window.clearTimeout(timer);
   }, [success, navigate]);
 
@@ -102,7 +109,7 @@ export default function ResetPasswordPage() {
 
     setBusy(true);
     try {
-      await updatePassword(newPassword);
+      await updatePassword(newPassword, isInvite);
       await signOut();
       setSuccess('Password updated. Redirecting you to sign in…');
     } catch (err) {
@@ -122,23 +129,22 @@ export default function ResetPasswordPage() {
       subtitle={subtitle}
       footer={
         <p className="auth-switch">
-          <Link to="/login">Back to sign in</Link>
+          <Link to="/login">Back to login</Link>
         </p>
       }
     >
       {checking ? (
-        <div aria-live="polite">
-          <p className="auth-sub">Verifying your secure link…</p>
+        <div className="loading-inline" aria-live="polite">
+          <div className="spinner" aria-hidden="true" />
+          <span>Verifying your secure link…</span>
         </div>
       ) : !hasSession ? (
-        <div aria-live="polite">
+        <div aria-live="polite" className="leave-form">
           <Alert tone="error">{linkProblem}</Alert>
-          <div style={{ marginTop: 14 }}>
-            <Link className="btn primary full" to="/forgot-password">
-              Request a new reset link
-              <ArrowRight size={16} />
-            </Link>
-          </div>
+          <Link className="btn primary full" to={isInvite ? '/login' : '/auth/forgot-password'}>
+            {isInvite ? 'Back to login' : 'Request a New Reset Link'}
+            <ArrowRight size={16} />
+          </Link>
         </div>
       ) : (
         <form onSubmit={submit} noValidate>
@@ -154,6 +160,7 @@ export default function ResetPasswordPage() {
             placeholder="At least 8 characters"
             autoComplete="new-password"
           />
+          <PasswordStrengthMeter password={newPassword} />
           <AuthField
             label="Confirm password"
             icon={<LockKeyhole size={16} />}

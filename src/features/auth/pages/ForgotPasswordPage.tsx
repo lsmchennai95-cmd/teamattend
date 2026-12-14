@@ -24,7 +24,7 @@ export default function ForgotPasswordPage() {
       setResult({ tone: 'success', text: NEUTRAL_SUCCESS });
     } catch (err) {
       const msg = toErrorMessage(err, 'Unable to send reset link. Try again.');
-      if (err instanceof SupabaseNotConfiguredError || /rate limit|too many|network|invalid/i.test(msg)) {
+      if (err instanceof SupabaseNotConfiguredError || /rate limit|too many|network|invalid|VITE_SITE_URL|configured/i.test(msg)) {
         setResult({ tone: 'error', text: msg });
       } else {
         setResult({ tone: 'success', text: NEUTRAL_SUCCESS });
@@ -40,7 +40,7 @@ export default function ForgotPasswordPage() {
       subtitle="Enter your work email and we’ll send you a reset link."
       footer={
         <p className="auth-switch">
-          <Link to="/login">Back to sign in</Link>
+          <Link to="/login">Back to login</Link>
         </p>
       }
     >

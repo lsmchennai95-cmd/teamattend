@@ -230,15 +230,36 @@ export async function setEmployeeStatus(
   if (error) throw toServiceError(error, 'Could not update employee status.');
 }
 
-export async function fetchPendingInviteUserIds(): Promise<Set<string>> {
+export interface PendingInviteInfo {
+  invitedAt: string;
+  sentAt: string | null;
+}
+
+export async function fetchPendingInviteStatuses(): Promise<{
+  pendingUserIds: Set<string>;
+  pendingInvites: Record<string, PendingInviteInfo>;
+}> {
   const client = requireSupabase();
   const { data, error } = await client.functions.invoke('admin-provision', {
     body: { action: 'list_invite_statuses' },
   });
-  if (error) return new Set();
-  const ids = (data as { pendingUserIds?: unknown } | null)?.pendingUserIds;
-  if (!Array.isArray(ids)) return new Set();
-  return new Set(ids.filter((id): id is string => typeof id === 'string'));
+  if (error) return { pendingUserIds: new Set(), pendingInvites: {} };
+  const res = data as {
+    pendingUserIds?: unknown;
+    pendingInvites?: Record<string, PendingInviteInfo>;
+  } | null;
+  const ids = Array.isArray(res?.pendingUserIds)
+    ? res.pendingUserIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  return {
+    pendingUserIds: new Set(ids),
+    pendingInvites: res?.pendingInvites && typeof res.pendingInvites === 'object' ? res.pendingInvites : {},
+  };
+}
+
+export async function fetchPendingInviteUserIds(): Promise<Set<string>> {
+  const { pendingUserIds } = await fetchPendingInviteStatuses();
+  return pendingUserIds;
 }
 
 export async function resendEmployeeInvite(targetUserId: string): Promise<void> {
@@ -258,6 +279,17 @@ export async function removeEmployeeAccess(targetUserId: string): Promise<void> 
     body: { action: 'remove_employee_access', targetUserId },
   });
   if (error) throw toServiceError(error, 'Could not remove employee access.');
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    throw new Error(String((data as { error: unknown }).error));
+  }
+}
+
+export async function permanentlyDeleteEmployee(targetUserId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke('admin-delete-employee', {
+    body: { targetUserId },
+  });
+  if (error) throw toServiceError(error, 'Could not permanently delete employee.');
   if (data && typeof data === 'object' && 'error' in data && data.error) {
     throw new Error(String((data as { error: unknown }).error));
   }

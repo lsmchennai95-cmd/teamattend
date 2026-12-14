@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Plus, Send, ShieldAlert, UserCheck, UserX, Users } from 'lucide-react';
+import { Mail, Plus, Send, ShieldAlert, Trash2, UserCheck, UserX, Users } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
@@ -13,10 +13,11 @@ import { roleLabel } from '@/features/auth/roleHome';
 import {
   approveRegistrationRequest,
   createEmployee,
-  fetchPendingInviteUserIds,
-  removeEmployeeAccess,
+  fetchPendingInviteStatuses,
+  permanentlyDeleteEmployee,
   resendEmployeeInvite,
   setEmployeeStatus,
+  type PendingInviteInfo,
 } from '@/services/supabase/employees.service';
 import type { WithId } from '@/services/supabase/realtime';
 import type { RegistrationRequest, UserProfile } from '@/types';
@@ -39,16 +40,19 @@ export default function EmployeesPage() {
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [roleEditing, setRoleEditing] = useState<UserProfile | null>(null);
-  const [removing, setRemoving] = useState<UserProfile | null>(null);
-  const [removingBusy, setRemovingBusy] = useState(false);
+  const [deleting, setDeleting] = useState<UserProfile | null>(null);
+  const [confirmDeleteText, setConfirmDeleteText] = useState('');
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [pendingInviteUids, setPendingInviteUids] = useState<Set<string>>(new Set());
+  const [pendingInvites, setPendingInvites] = useState<Record<string, PendingInviteInfo>>({});
   const [roleFilter, setRoleFilter] = useState('');
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
 
   const loadInviteStatuses = useCallback(async () => {
-    const ids = await fetchPendingInviteUserIds();
-    setPendingInviteUids(ids);
+    const res = await fetchPendingInviteStatuses();
+    setPendingInviteUids(res.pendingUserIds);
+    setPendingInvites(res.pendingInvites);
   }, []);
 
   useEffect(() => {
@@ -110,19 +114,20 @@ export default function EmployeesPage() {
     }
   };
 
-  const confirmRemoveAccess = async () => {
-    if (!removing) return;
-    setRemovingBusy(true);
+  const handlePermanentDelete = async () => {
+    if (!deleting || confirmDeleteText.trim() !== 'DELETE') return;
+    setDeletingBusy(true);
     try {
-      await removeEmployeeAccess(removing.uid);
-      notify(`Access removed for ${removing.name}. Historical records remain preserved.`);
-      setRemoving(null);
+      await permanentlyDeleteEmployee(deleting.uid);
+      notify(`${deleting.name} (${deleting.employeeId}) has been permanently deleted.`);
+      setDeleting(null);
+      setConfirmDeleteText('');
       users.retry();
       await loadInviteStatuses();
     } catch (error) {
-      notify(toErrorMessage(error, 'Could not remove employee access.'), 'error');
+      notify(toErrorMessage(error, 'Could not permanently delete employee.'), 'error');
     } finally {
-      setRemovingBusy(false);
+      setDeletingBusy(false);
     }
   };
 
@@ -186,7 +191,18 @@ export default function EmployeesPage() {
       header: 'Account Status',
       render: (r) => {
         if (r.accountStatus === 'active' && pendingInviteUids.has(r.uid)) {
-          return <Badge tone="orange">Invited</Badge>;
+          const inviteInfo = pendingInvites[r.uid];
+          const sentLabel = inviteInfo?.sentAt ? formatDate(inviteInfo.sentAt, 'MMM D, YYYY') : null;
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Badge tone="orange">Pending invite</Badge>
+              {sentLabel && (
+                <small className="table-note" title="Invitation links are single-use and expire after the configured email validity window.">
+                  Sent {sentLabel}
+                </small>
+              )}
+            </div>
+          );
         }
         return <Badge tone={r.accountStatus === 'active' ? 'green' : 'grey'}>{r.accountStatus}</Badge>;
       },
@@ -206,13 +222,13 @@ export default function EmployeesPage() {
               <button type="button" className="btn subtle table-action" onClick={() => setEditing(r)}>
                 Edit
               </button>
-              {r.accountStatus === 'active' && pendingInviteUids.has(r.uid) && (
+              {canManageAdmins && r.accountStatus === 'active' && pendingInviteUids.has(r.uid) && (
                 <button
                   type="button"
                   className="btn subtle table-action"
                   disabled={busyUid === r.uid}
                   onClick={() => void handleResendInvite(r)}
-                  title="Resend invitation email"
+                  title="Resend invitation email (Super Admin only)"
                 >
                   <Send size={13} aria-hidden="true" /> Resend invite
                 </button>
@@ -232,15 +248,18 @@ export default function EmployeesPage() {
               Role
             </button>
           )}
-          {canManageAdmins && r.uid !== actorUid && r.role !== 'super_admin' && r.accountStatus === 'active' && (
+          {canManageAdmins && r.uid !== actorUid && r.role !== 'super_admin' && (
             <button
               type="button"
               className="btn danger table-action"
               disabled={busyUid === r.uid}
-              onClick={() => setRemoving(r)}
-              title="Remove employee access"
+              onClick={() => {
+                setConfirmDeleteText('');
+                setDeleting(r);
+              }}
+              title="Permanently delete employee"
             >
-              Remove
+              <Trash2 size={13} aria-hidden="true" /> Delete Permanently
             </button>
           )}
         </div>
@@ -269,7 +288,7 @@ export default function EmployeesPage() {
       notify(`${input.name} can now sign in.`);
     } else {
       await createEmployee(input, actorUid);
-      notify(`Employee created. ${input.email} has been emailed a link to set their password.`);
+      notify(`Employee created. ${input.email} has been emailed an invitation link.`);
     }
     setForm(null);
     await loadInviteStatuses();
@@ -282,9 +301,11 @@ export default function EmployeesPage() {
         title="Employees"
         description="Manage employee profiles, access and employment information."
         actions={
-          <button type="button" className="btn primary" onClick={() => setForm({ mode: 'create' })}>
-            <Plus size={16} aria-hidden="true" /> Add Employee
-          </button>
+          canManageAdmins ? (
+            <button type="button" className="btn primary" onClick={() => setForm({ mode: 'create' })}>
+              <Plus size={16} aria-hidden="true" /> Add Employee
+            </button>
+          ) : undefined
         }
       />
 
@@ -307,7 +328,7 @@ export default function EmployeesPage() {
           icon={<UserX size={22} />}
           label="Inactive employees"
           value={users.error ? '—' : String(stats.inactive)}
-          note="Archived or deactivated"
+          note="Deactivated accounts"
           tone="danger"
         />
         <StatCard
@@ -330,29 +351,61 @@ export default function EmployeesPage() {
       )}
       {editing && <EditEmployeeDialog employee={editing} actorUid={actorUid} onClose={() => setEditing(null)} />}
       {roleEditing && <RoleDialog user={roleEditing} onClose={() => setRoleEditing(null)} />}
-      {removing && (
+      {deleting && (
         <Dialog
           open
-          title="Remove Employee Access?"
-          description="This employee will no longer be able to access TeamAttend. Historical attendance and leave records will be preserved."
-          onClose={() => !removingBusy && setRemoving(null)}
+          title="Permanently Delete Employee?"
+          description="This action will permanently remove this employee's account and associated personal data. This operation cannot be undone."
+          onClose={() => {
+            if (!deletingBusy) {
+              setDeleting(null);
+              setConfirmDeleteText('');
+            }
+          }}
           footer={
             <>
-              <button type="button" className="btn ghost" disabled={removingBusy} onClick={() => setRemoving(null)}>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={deletingBusy}
+                onClick={() => {
+                  setDeleting(null);
+                  setConfirmDeleteText('');
+                }}
+              >
                 Cancel
               </button>
-              <button type="button" className="btn danger" disabled={removingBusy} onClick={() => void confirmRemoveAccess()}>
-                {removingBusy ? 'Removing…' : 'Confirm Removal'}
+              <button
+                type="button"
+                className="btn danger"
+                disabled={deletingBusy || confirmDeleteText.trim() !== 'DELETE'}
+                onClick={() => void handlePermanentDelete()}
+              >
+                {deletingBusy ? 'Deleting…' : 'Permanently Delete'}
               </button>
             </>
           }
         >
-          <div className="data-note" style={{ marginTop: 0 }}>
-            <ShieldAlert size={16} aria-hidden="true" />
-            <span>
-              <strong>{removing.name}</strong> ({removing.employeeId} · {removing.email}) will immediately lose access to
-              TeamAttend.
-            </span>
+          <div className="leave-form">
+            <div className="data-note" style={{ marginTop: 0 }}>
+              <ShieldAlert size={16} aria-hidden="true" />
+              <div>
+                <div>
+                  <strong>{deleting.name}</strong> ({deleting.employeeId})
+                </div>
+                <div style={{ fontSize: 12 }}>{deleting.email}</div>
+              </div>
+            </div>
+            <label>
+              Type DELETE to confirm permanent deletion
+              <input
+                type="text"
+                value={confirmDeleteText}
+                onChange={(e) => setConfirmDeleteText(e.target.value)}
+                placeholder="DELETE"
+                autoComplete="off"
+              />
+            </label>
           </div>
         </Dialog>
       )}
@@ -395,7 +448,7 @@ export default function EmployeesPage() {
                 <option value="">All</option>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
-                <option value="invited">Invited (Pending)</option>
+                <option value="invited">Pending Invite</option>
               </select>
             </label>
           </div>

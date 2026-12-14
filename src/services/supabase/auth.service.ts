@@ -1,8 +1,9 @@
-import type { User } from '@supabase/supabase-js';
+import type { EmailOtpType, User } from '@supabase/supabase-js';
 import { claimsFromToken, type Claims } from '@/lib/permissions';
 import type { Role, UserProfile } from '@/types';
 import { requireSupabase, supabase } from './client';
 import { logSupabaseReadError, toServiceError, type Unsubscribe } from './realtime';
+import { resolveFrontendSiteUrl } from './siteUrl';
 
 export async function login(email: string, password: string, _remember: boolean): Promise<void> {
   void _remember;
@@ -22,10 +23,14 @@ export async function requestAccess(name: string, email: string, password: strin
   const client = requireSupabase();
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = name.trim();
+  const siteUrl = resolveFrontendSiteUrl();
   const { data, error } = await client.auth.signUp({
     email: cleanEmail,
     password,
-    options: { data: { full_name: cleanName } },
+    options: {
+      data: { full_name: cleanName },
+      emailRedirectTo: `${siteUrl}/auth/callback?next=/login`,
+    },
   });
   if (error) throw toServiceError(error, 'Could not submit registration request.');
   if (!data.user) throw new Error('Account created, please confirm your email before signing in.');
@@ -45,15 +50,29 @@ export async function requestAccess(name: string, email: string, password: strin
 
 export async function resetPassword(email: string): Promise<void> {
   const client = requireSupabase();
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined;
+  const siteUrl = resolveFrontendSiteUrl();
+  const redirectTo = `${siteUrl}/auth/callback?next=/auth/reset-password`;
   const { error } = await client.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo });
   if (error) throw toServiceError(error, 'Could not send password reset email.');
 }
 
-export async function updatePassword(password: string): Promise<void> {
+export async function updatePassword(password: string, markOnboardingCompleted = false): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client.auth.updateUser({ password });
+  const attrs = markOnboardingCompleted
+    ? { password, data: { onboarding_completed: true } }
+    : { password };
+  const { error } = await client.auth.updateUser(attrs);
   if (error) throw toServiceError(error, 'Could not update password.');
+}
+
+export async function exchangeAuthCode(code: string) {
+  const client = requireSupabase();
+  return client.auth.exchangeCodeForSession(code);
+}
+
+export async function verifyAuthOtpToken(tokenHash: string, type: EmailOtpType) {
+  const client = requireSupabase();
+  return client.auth.verifyOtp({ token_hash: tokenHash, type });
 }
 
 export function subscribePasswordRecoverySession(

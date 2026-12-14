@@ -83,6 +83,7 @@ export const AUDIT_ACTIONS = [
   'employee.approve_request',
   'employee.resend_invite',
   'employee.remove_access',
+  'employee.delete_permanent',
   'employee.update',
   'employee.activate',
   'employee.deactivate',

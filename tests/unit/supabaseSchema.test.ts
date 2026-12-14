@@ -162,16 +162,17 @@ describe('PostgreSQL schema & SQL migrations (Phase 2 & 3)', () => {
 
   it('sets search_path on set_updated_at() and restricts admin-provision CORS via ALLOWED_ORIGIN', () => {
     const fnCode = readFileSync('supabase/functions/admin-provision/index.ts', 'utf8');
+    const sharedCode = readFileSync('supabase/functions/_shared/adminCors.ts', 'utf8');
     const configToml = readFileSync('supabase/config.toml', 'utf8');
     const seedSqlLocal = readFileSync('supabase/seed.sql', 'utf8');
 
     expect(schemaSql).toMatch(/CREATE OR REPLACE FUNCTION public\.set_updated_at\(\)[\s\S]*?SET search_path = public/);
-    expect(fnCode).not.toContain("'Access-Control-Allow-Origin': '*'");
-    expect(fnCode).toContain("Deno.env.get('ALLOWED_ORIGIN')");
-    expect(fnCode).toContain("Deno.env.get('SITE_URL')");
-    expect(fnCode).toContain('${siteUrl}/reset-password?type=invite');
+    expect(sharedCode).not.toContain("'Access-Control-Allow-Origin': '*'");
+    expect(sharedCode).toContain("Deno.env.get('ALLOWED_ORIGIN')");
+    expect(sharedCode).toContain("Deno.env.get('SITE_URL')");
+    expect(fnCode).toContain('${siteUrl}/auth/callback?next=/auth/set-password');
     expect(fnCode).toContain('Origin not allowed.');
-    expect(fnCode).toContain('Access-Control-Allow-Origin');
+    expect(sharedCode).toContain('Access-Control-Allow-Origin');
     expect(fnCode).toContain("req.method === 'OPTIONS'");
     expect(configToml).toContain('project_id = "teamattend-local"');
     expect(seedSqlLocal).toContain('superadmin@teamattend.local');
@@ -180,6 +181,12 @@ describe('PostgreSQL schema & SQL migrations (Phase 2 & 3)', () => {
     const redirects = readFileSync('public/_redirects', 'utf8');
     expect(redirects.trim()).toBe('/*  /index.html  200');
     const routerCode = readFileSync('src/app/router/AppRouter.tsx', 'utf8');
+    expect(routerCode).toContain('path="/auth/callback"');
+    expect(routerCode).toContain('path="/auth/accept-invite"');
+    expect(routerCode).toContain('path="/auth/set-password"');
+    expect(routerCode).toContain('path="/auth/forgot-password"');
+    expect(routerCode).toContain('path="/auth/reset-password"');
+    expect(routerCode).toContain('path="/auth/error"');
     expect(routerCode).toContain('path="/reset-password"');
     expect(routerCode).toContain('path="/forgot-password"');
   });

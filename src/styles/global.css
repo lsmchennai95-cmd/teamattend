@@ -2262,6 +2262,96 @@ a {
   color: var(--ta-muted);
 }
 
+.loading-inline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px 0;
+  color: var(--ta-muted);
+  font-size: 14px;
+}
+
+.pw-strength {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ta-bg);
+  border: 1px solid var(--ta-border);
+}
+
+.pw-strength-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ta-muted);
+}
+
+.pw-label.danger {
+  color: var(--ta-danger-fg);
+}
+.pw-label.orange {
+  color: var(--ta-late-fg);
+}
+.pw-label.blue {
+  color: var(--ta-info-fg);
+}
+.pw-label.green {
+  color: var(--ta-present-fg);
+}
+
+.pw-bar {
+  height: 6px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--ta-border);
+  overflow: hidden;
+}
+
+.pw-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width var(--ta-transition);
+}
+
+.pw-fill.danger {
+  background: var(--ta-danger);
+}
+.pw-fill.orange {
+  background: var(--ta-warning);
+}
+.pw-fill.blue {
+  background: var(--ta-primary);
+}
+.pw-fill.green {
+  background: var(--ta-success);
+}
+
+.pw-checks {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--ta-muted);
+}
+
+.pw-checks li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pw-checks li.ok {
+  color: var(--ta-present-fg);
+  font-weight: 500;
+}
+
 /* ---------- Desktop Collapsible Sidebar Styles ---------- */
 .sidebar.collapsed {
   width: 76px;

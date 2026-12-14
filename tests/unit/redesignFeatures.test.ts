@@ -24,6 +24,7 @@ vi.mock('@/services/supabase/client', () => ({
 
 import {
   fetchPendingInviteUserIds,
+  permanentlyDeleteEmployee,
   removeEmployeeAccess,
   resendEmployeeInvite,
 } from '@/services/supabase/employees.service';
@@ -80,6 +81,12 @@ describe('Phase 1-14 Redesign UI, Employees & Attendance Features', () => {
     expect(functionsInvokeMock).toHaveBeenCalledWith('admin-provision', {
       body: { action: 'remove_employee_access', targetUserId: 'u-emp-3' },
     });
+
+    functionsInvokeMock.mockResolvedValueOnce({ data: { ok: true }, error: null });
+    await permanentlyDeleteEmployee('u-emp-4');
+    expect(functionsInvokeMock).toHaveBeenCalledWith('admin-delete-employee', {
+      body: { targetUserId: 'u-emp-4' },
+    });
   });
 
   it('removes the legacy sidebar help card and exposes structured admin navigation groups', () => {
@@ -95,13 +102,13 @@ describe('Phase 1-14 Redesign UI, Employees & Attendance Features', () => {
     expect(paths).toContain('/admin/audit-logs');
   });
 
-  it('enforces Super Admin authorization and record preservation in admin-provision remove_employee_access', () => {
+  it('enforces Super Admin authorization and /auth/callback redirect in admin-provision and admin-delete-employee', () => {
     const fnCode = readFileSync(path.resolve('supabase/functions/admin-provision/index.ts'), 'utf8');
     expect(fnCode).toContain("if (payload.action === 'remove_employee_access')");
-    expect(fnCode).toContain("if (!callerIsSuperAdmin) return json(403, { error: 'Only Super Admin can remove employee access.' });");
+    expect(fnCode).toContain("if (!isSuperAdmin) return json(403, { error: 'Only Super Admin can remove employee access.' });");
     expect(fnCode).toContain("ban_duration: '876000h'");
     expect(fnCode).toContain("action: 'employee.remove_access'");
     expect(fnCode).toContain("if (payload.action === 'resend_invite')");
-    expect(fnCode).toContain("redirectTo: `${siteUrl}/reset-password?type=invite`");
+    expect(fnCode).toContain('`${siteUrl}/auth/callback?next=/auth/set-password`');
   });
 });

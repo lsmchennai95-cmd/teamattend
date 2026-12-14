@@ -33,8 +33,23 @@ api_url = "http://127.0.0.1"
 
 [auth]
 enabled = true
-site_url = "http://127.0.0.1:5174"
-additional_redirect_urls = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174"]
+site_url = "http://localhost:3000"
+additional_redirect_urls = [
+  "http://localhost:3000",
+  "http://localhost:3000/auth/callback",
+  "http://localhost:3000/auth/accept-invite",
+  "http://localhost:3000/auth/set-password",
+  "http://localhost:3000/auth/reset-password",
+  "http://localhost:5173",
+  "http://localhost:5173/auth/callback",
+  "http://127.0.0.1:5173",
+  "http://localhost:5174",
+  "https://teamattend.pages.dev",
+  "https://teamattend.pages.dev/auth/callback",
+  "https://teamattend.pages.dev/auth/accept-invite",
+  "https://teamattend.pages.dev/auth/set-password",
+  "https://teamattend.pages.dev/auth/reset-password"
+]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 enable_signup = true
@@ -45,4 +60,7 @@ double_confirm_changes = true
 enable_confirmations = false
 
 [functions.admin-provision]
+verify_jwt = true
+
+[functions.admin-delete-employee]
 verify_jwt = true
