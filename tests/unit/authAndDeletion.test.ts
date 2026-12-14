@@ -1,31 +1,48 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js';
 import { evaluatePasswordStrength, mapAuthCallbackError } from '@/features/auth/utils/authHelpers';
+import { EdgeFunctionCallError } from '@/services/supabase/edgeFunctions';
 import { resolveFrontendSiteUrl, safeAuthNextPath } from '@/services/supabase/siteUrl';
 
-const { authMock, functionsInvokeMock } = vi.hoisted(() => ({
-  authMock: {
-    resetPasswordForEmail: vi.fn(),
-    updateUser: vi.fn(),
-    exchangeCodeForSession: vi.fn(),
-    verifyOtp: vi.fn(),
-    signUp: vi.fn(),
-    signOut: vi.fn(),
-  },
-  functionsInvokeMock: vi.fn(),
-}));
+const { authMock, functionsInvokeMock, clientAuthHolder } = vi.hoisted(() => {
+  const holder: { getSession?: ReturnType<typeof vi.fn> } = {};
+  return {
+    clientAuthHolder: holder,
+    authMock: {
+      resetPasswordForEmail: vi.fn(),
+      updateUser: vi.fn(),
+      exchangeCodeForSession: vi.fn(),
+      verifyOtp: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+      getSession: (...args: unknown[]) => (holder.getSession ? holder.getSession(...args) : undefined),
+    },
+    functionsInvokeMock: vi.fn(),
+  };
+});
 
 vi.mock('@/services/supabase/client', () => ({
   supabaseReady: true,
   supabaseConfigError: null,
   SupabaseNotConfiguredError: class extends Error {},
   supabase: {
-    auth: authMock,
+    auth: {
+      ...authMock,
+      get getSession() {
+        return clientAuthHolder.getSession;
+      },
+    },
     functions: { invoke: functionsInvokeMock },
   },
   requireSupabase: () => ({
-    auth: authMock,
+    auth: {
+      ...authMock,
+      get getSession() {
+        return clientAuthHolder.getSession;
+      },
+    },
     functions: { invoke: functionsInvokeMock },
   }),
 }));
@@ -36,6 +53,7 @@ import { permanentlyDeleteEmployee } from '@/services/supabase/employees.service
 describe('Authentication Redirects, Callback Mapping & Permanent Deletion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clientAuthHolder.getSession = undefined;
   });
 
   afterEach(() => {
@@ -128,10 +146,13 @@ describe('Authentication Redirects, Callback Mapping & Permanent Deletion', () =
     expect(deleteFnCode).toContain("Cannot delete the last active Super Admin.");
     expect(deleteFnCode).toContain("adminClient.rpc('admin_purge_employee_data'");
     expect(deleteFnCode).toContain('adminClient.auth.admin.deleteUser(targetUserId)');
+    expect(deleteFnCode).toContain('corsPreflightResponse(cors.headers)');
+    expect(deleteFnCode).not.toContain('employees(account_status)');
 
     const sharedCorsCode = readFileSync(path.resolve('supabase/functions/_shared/adminCors.ts'), 'utf8');
     expect(sharedCorsCode).not.toContain('corsOrigin ??');
     expect(sharedCorsCode).toContain('SITE_URL must be a public HTTPS URL');
+    expect(sharedCorsCode).toContain('x-region, x-supabase-api-version');
 
     const migrationSql = readFileSync(
       path.resolve('supabase/migrations/202612140001_employee_permanent_delete.sql'),
@@ -146,5 +167,57 @@ describe('Authentication Redirects, Callback Mapping & Permanent Deletion', () =
     expect(migrationSql).toContain("'employee.delete_permanent'");
     expect(migrationSql).toContain('REVOKE ALL ON FUNCTION public.admin_purge_employee_data(UUID, UUID) FROM PUBLIC, anon, authenticated');
     expect(migrationSql).toContain('GRANT EXECUTE ON FUNCTION public.admin_purge_employee_data(UUID, UUID) TO service_role');
+  });
+
+  it('maps Edge Function network/CORS, unauthorized, forbidden, not-found, constraint, and 500 errors cleanly', async () => {
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: null,
+      error: new FunctionsFetchError(new TypeError('Failed to fetch')),
+    });
+    await expect(permanentlyDeleteEmployee('emp-1')).rejects.toThrow(/Network or CORS error calling "admin-delete-employee"/i);
+
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: null,
+      error: new FunctionsRelayError(new Response(JSON.stringify({ error: 'Relay timeout' }), { status: 502 })),
+    });
+    await expect(permanentlyDeleteEmployee('emp-1')).rejects.toThrow(/Relay timeout/i);
+
+    const httpCases: Array<{ status: number; body: Record<string, string>; expected: RegExp }> = [
+      { status: 401, body: { code: 'UNAUTHORIZED', error: 'Invalid or expired session.' }, expected: /Invalid or expired session/i },
+      { status: 403, body: { code: 'FORBIDDEN', error: 'Only Super Admin can permanently delete employees.' }, expected: /Only Super Admin can permanently delete employees/i },
+      { status: 404, body: { code: 'EMPLOYEE_NOT_FOUND', error: 'Employee not found.' }, expected: /Employee not found/i },
+      { status: 409, body: { code: 'DATABASE_CONSTRAINT', error: 'FK blocked delete' }, expected: /FK blocked delete/i },
+      { status: 500, body: { code: 'INTERNAL_ERROR', error: 'Database offline' }, expected: /Edge Function internal error \(500\): Database offline/i },
+    ];
+
+    for (const c of httpCases) {
+      functionsInvokeMock.mockResolvedValueOnce({
+        data: null,
+        error: new FunctionsHttpError(new Response(JSON.stringify(c.body), { status: c.status })),
+      });
+      await expect(permanentlyDeleteEmployee('emp-1')).rejects.toThrow(c.expected);
+    }
+
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: null,
+      error: new FunctionsHttpError(new Response(JSON.stringify({ code: 'FORBIDDEN' }), { status: 403 })),
+    });
+    await expect(permanentlyDeleteEmployee('emp-1')).rejects.toBeInstanceOf(EdgeFunctionCallError);
+  });
+
+  it('attaches the active user Bearer token when invoking admin-delete-employee and blocks expired sessions', async () => {
+    clientAuthHolder.getSession = vi.fn().mockResolvedValueOnce({ data: { session: null }, error: null });
+    await expect(permanentlyDeleteEmployee('emp-1')).rejects.toThrow(/Unauthorized request: no active session/i);
+    expect(functionsInvokeMock).not.toHaveBeenCalled();
+
+    clientAuthHolder.getSession = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { session: { access_token: 'jwt-super-123' } }, error: null });
+    functionsInvokeMock.mockResolvedValueOnce({ data: { ok: true }, error: null });
+    await permanentlyDeleteEmployee('emp-1');
+    expect(functionsInvokeMock).toHaveBeenCalledWith('admin-delete-employee', {
+      body: { targetUserId: 'emp-1' },
+      headers: { Authorization: 'Bearer jwt-super-123' },
+    });
   });
 });
