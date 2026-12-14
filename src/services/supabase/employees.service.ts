@@ -229,3 +229,36 @@ export async function setEmployeeStatus(
   });
   if (error) throw toServiceError(error, 'Could not update employee status.');
 }
+
+export async function fetchPendingInviteUserIds(): Promise<Set<string>> {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke('admin-provision', {
+    body: { action: 'list_invite_statuses' },
+  });
+  if (error) return new Set();
+  const ids = (data as { pendingUserIds?: unknown } | null)?.pendingUserIds;
+  if (!Array.isArray(ids)) return new Set();
+  return new Set(ids.filter((id): id is string => typeof id === 'string'));
+}
+
+export async function resendEmployeeInvite(targetUserId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke('admin-provision', {
+    body: { action: 'resend_invite', targetUserId },
+  });
+  if (error) throw toServiceError(error, 'Could not resend invitation.');
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    throw new Error(String((data as { error: unknown }).error));
+  }
+}
+
+export async function removeEmployeeAccess(targetUserId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke('admin-provision', {
+    body: { action: 'remove_employee_access', targetUserId },
+  });
+  if (error) throw toServiceError(error, 'Could not remove employee access.');
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    throw new Error(String((data as { error: unknown }).error));
+  }
+}

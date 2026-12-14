@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
-import { Bell, LogOut } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { Bell, LogOut, Menu } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Drawer } from '@/components/ui/Dialog';
 import { officeNow } from '@/utils/date';
@@ -8,6 +8,16 @@ import { BottomTabs } from './BottomTabs';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import type { NavItem, NavSection } from './types';
+
+const COLLAPSE_STORAGE_KEY = 'ta.sidebarCollapsed';
+
+function readCollapsedPreference(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(COLLAPSE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function AppShell({
   sections,
@@ -30,17 +40,38 @@ export function AppShell({
   noticeText?: string;
   children: ReactNode;
 }) {
+  const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsedPreference);
   const [moreOpen, setMoreOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const firstName = userName?.trim().split(' ')[0] || 'there';
   const allItems = sections.flatMap((s) => s.items);
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setMoreOpen(false);
+  }, [pathname]);
+
+  const toggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage?.setItem(COLLAPSE_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage quota or restricted context
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="app-shell">
       <Sidebar
         sections={sections}
         open={menuOpen}
+        collapsed={collapsed}
+        onToggleCollapse={toggleCollapse}
         onClose={() => setMenuOpen(false)}
         userName={userName}
         userCaption={userCaption}
@@ -51,9 +82,20 @@ export function AppShell({
 
         <header className={`mobile-header ${isMobileHome ? 'home' : 'compact'}`}>
           <div className="mobile-header-top">
-            <div>
-              <span className="mobile-date">{officeNow().format('ddd, D MMM YYYY')} · IST</span>
-              <div className="mobile-greeting">{isMobileHome ? `Hello, ${firstName}` : title}</div>
+            <div className="mobile-header-left">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                aria-label="Open navigation menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(true)}
+              >
+                <Menu size={20} aria-hidden="true" />
+              </button>
+              <div>
+                <span className="mobile-date">{officeNow().format('ddd, D MMM YYYY')} · IST</span>
+                <div className="mobile-greeting">{isMobileHome ? `Hello, ${firstName}` : title}</div>
+              </div>
             </div>
             <div className="mobile-header-actions">
               <button

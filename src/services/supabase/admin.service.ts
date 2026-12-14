@@ -81,6 +81,8 @@ export async function updateUserRole(targetUserId: string, role: Role, permissio
 export const AUDIT_ACTIONS = [
   'employee.create',
   'employee.approve_request',
+  'employee.resend_invite',
+  'employee.remove_access',
   'employee.update',
   'employee.activate',
   'employee.deactivate',

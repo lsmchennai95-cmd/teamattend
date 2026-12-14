@@ -1,29 +1,33 @@
-/* Single source of truth for TeamAttend v2 design tokens (mirrored in tailwind.config.js). */
 :root {
-  /* Palette */
-  --ta-navy: #0b1f5c;
-  --ta-navy-card: #132a72;
-  --ta-sidebar-text: #c9d3f5;
-  --ta-sidebar-muted: #aebbe8;
+  /* Core palette (Phase 4 Enterprise SaaS Tokens, WCAG AA verified) */
+  --ta-navy: #10265b;
+  --ta-navy-card: #183476;
+  --ta-sidebar-text: #d7e0fa;
+  --ta-sidebar-muted: #b4c2ea;
   --ta-sidebar-heading: #ffffff;
 
-  --ta-primary: #2347d5;
-  --ta-primary-hover: #1b3aae;
+  --ta-primary: #3157d5;
+  --ta-primary-hover: #2447be;
   --ta-violet: #6d4ae0;
   --ta-hero-gradient: linear-gradient(120deg, var(--ta-primary), var(--ta-violet));
   --ta-mobile-gradient: linear-gradient(135deg, var(--ta-primary), var(--ta-violet));
 
-  --ta-bg: #f4f7fd;
+  --ta-bg: #f5f7fc;
   --ta-card: #ffffff;
-  --ta-border: #e6ebf5;
-  --ta-shadow: 0 6px 24px rgba(15, 27, 61, 0.06);
+  --ta-border: #e5eaf2;
+  --ta-shadow: 0 6px 24px rgba(16, 38, 91, 0.06);
 
-  --ta-text: #0f1b3d;
-  --ta-muted: #5b6784;
+  --ta-text: #17233f;
+  --ta-muted: #5b6a82;
+  --ta-slate: #64748b;
 
-  /* Semantic / status tones (every text+bg pair passes WCAG AA >= 4.5:1) */
+  /* Semantic tokens */
+  --ta-success: #16a36a;
+  --ta-warning: #e9a23b;
+  --ta-danger: #dc4545;
+
   --ta-present-bg: #e7f6ee;
-  --ta-present-fg: #14724a;
+  --ta-present-fg: #116f48;
   --ta-present-cal-bg: #cdeedc;
   --ta-present-cal-fg: #0b4d31;
 
@@ -31,7 +35,7 @@
   --ta-late-fg: #9a5200;
   --ta-late-cal-bg: #ffe0b8;
   --ta-late-cal-fg: #6b3800;
-  --ta-late-bar: #e08a1e;
+  --ta-late-bar: #e9a23b;
 
   --ta-leave-bg: #efeafe;
   --ta-leave-fg: #5b3bc4;
@@ -44,19 +48,17 @@
 
   --ta-danger-bg: #feecec;
   --ta-danger-fg: #b42318;
-  --ta-danger-solid: #b42318;
+  --ta-danger-solid: #c93434;
 
-  /* Radii */
+  /* Radii & typography */
   --ta-radius-card: 18px;
   --ta-radius-hero: 20px;
   --ta-radius-control: 12px;
   --ta-radius-tile: 16px;
   --ta-radius-pill: 9999px;
-
-  /* Typography */
   --ta-font: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-  /* Spacing (4px grid) */
+  /* Spacing & motion */
   --ta-space-1: 4px;
   --ta-space-2: 8px;
   --ta-space-3: 12px;
@@ -64,7 +66,5 @@
   --ta-space-5: 20px;
   --ta-space-6: 24px;
   --ta-space-8: 32px;
-
-  /* Motion */
   --ta-transition: 175ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }

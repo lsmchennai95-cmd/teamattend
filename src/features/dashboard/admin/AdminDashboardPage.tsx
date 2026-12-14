@@ -1,6 +1,18 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlarmClock, ArrowRight, CheckCircle2, Leaf, Plus, ShieldCheck, UserX } from 'lucide-react';
+import {
+  AlarmClock,
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  Leaf,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  UserX,
+  Users,
+} from 'lucide-react';
+import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
@@ -11,38 +23,50 @@ import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useTeamAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useUsers } from '@/features/employees/hooks/useEmployees';
-import { useLeaveOn } from '@/features/leave/hooks/useLeave';
+import { useAllLeave, useLeaveOn } from '@/features/leave/hooks/useLeave';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { dayType } from '@/lib/attendanceRules';
 import { attendanceStats } from '@/services/reports/monthlyReport';
 import { formatDate, monthBounds, officeNow } from '@/utils/date';
-import type { TrendPoint } from './components/AdminTrendChart';
+import type { DistributionSlice, EmployeeBreakdownPoint, TrendPoint } from './components/AdminTrendChart';
 
 const AdminTrendChart = lazy(() => import('./components/AdminTrendChart'));
+const LeaveDistributionChart = lazy(() =>
+  import('./components/AdminTrendChart').then((m) => ({ default: m.LeaveDistributionChart })),
+);
+const EmployeeBreakdownChart = lazy(() =>
+  import('./components/AdminTrendChart').then((m) => ({ default: m.EmployeeBreakdownChart })),
+);
 
 export default function AdminDashboardPage() {
   const today = useOfficeToday();
-  const { first } = monthBounds(officeNow());
+  const [month, setMonth] = useState(officeNow);
+  const { first, last } = monthBounds(month);
+  const currentMonthKey = today.slice(0, 7);
+  const selectedMonthKey = month.format('YYYY-MM');
+  const queryLast = selectedMonthKey === currentMonthKey && last > today ? today : last;
   const { config, holidays } = useOfficeConfig();
 
   const users = useUsers();
-  const monthAttendance = useTeamAttendance(first, today);
+  const monthAttendance = useTeamAttendance(first, queryLast);
+  const todayAttendance = useTeamAttendance(today, today);
   const onLeave = useLeaveOn(today);
+  const allLeave = useAllLeave();
 
   const employees = useMemo(
     () => users.data.filter((u) => u.role === 'employee' && u.accountStatus === 'active'),
     [users.data],
   );
+  const inactiveCount = useMemo(
+    () => users.data.filter((u) => u.role === 'employee' && u.accountStatus === 'inactive').length,
+    [users.data],
+  );
   const byUid = useMemo(() => new Map(users.data.map((u) => [u.uid || u.id, u])), [users.data]);
 
-  const todayRows = useMemo(
-    () => monthAttendance.data.filter((a) => a.attendanceDate === today),
-    [monthAttendance.data, today],
-  );
-  const statsToday = useMemo(() => attendanceStats(todayRows), [todayRows]);
+  const statsToday = useMemo(() => attendanceStats(todayAttendance.data), [todayAttendance.data]);
   const onLeaveUids = useMemo(() => new Set(onLeave.data.map((l) => l.employeeUid)), [onLeave.data]);
-  const presentUids = useMemo(() => new Set(todayRows.map((a) => a.employeeUid)), [todayRows]);
+  const presentUids = useMemo(() => new Set(todayAttendance.data.map((a) => a.employeeUid)), [todayAttendance.data]);
 
   const isHolidayToday = dayType(today, config, holidays).kind === 'holiday';
   const absentToday = useMemo(() => {
@@ -50,7 +74,12 @@ export default function AdminDashboardPage() {
     return employees.filter((e) => !presentUids.has(e.uid) && !onLeaveUids.has(e.uid)).length;
   }, [employees, presentUids, onLeaveUids, isHolidayToday]);
 
-  const trendData = useMemo<TrendPoint[]>(() => {
+  const pendingLeaveCount = useMemo(
+    () => allLeave.data.filter((l) => l.status === 'pending').length,
+    [allLeave.data],
+  );
+
+  const monthTrendData = useMemo<TrendPoint[]>(() => {
     const byDate = new Map<string, { present: number; late: number }>();
     for (const row of monthAttendance.data) {
       const cur = byDate.get(row.attendanceDate) ?? { present: 0, late: 0 };
@@ -60,9 +89,58 @@ export default function AdminDashboardPage() {
     }
     return [...byDate.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-14)
       .map(([date, counts]) => ({ day: date.slice(8), ...counts }));
   }, [monthAttendance.data]);
+
+  const weeklyTrendData = useMemo<TrendPoint[]>(() => monthTrendData.slice(-7), [monthTrendData]);
+
+  const monthLateTotal = useMemo(
+    () => monthAttendance.data.filter((r) => r.isLate).length,
+    [monthAttendance.data],
+  );
+
+  const leaveDistribution = useMemo<DistributionSlice[]>(() => {
+    const scoped = allLeave.data.filter((l) => l.endDate >= first && l.startDate <= last);
+    const counts = { approved: 0, pending: 0, rejected: 0, cancelled: 0 };
+    for (const r of scoped) {
+      if (r.status === 'approved' || r.status === 'recorded') counts.approved += 1;
+      else if (r.status === 'pending') counts.pending += 1;
+      else if (r.status === 'rejected') counts.rejected += 1;
+      else if (r.status === 'cancelled') counts.cancelled += 1;
+    }
+    return [
+      { name: 'Approved', value: counts.approved, color: '#16A36A' },
+      { name: 'Pending', value: counts.pending, color: '#3157D5' },
+      { name: 'Rejected', value: counts.rejected, color: '#DC4545' },
+      { name: 'Cancelled', value: counts.cancelled, color: '#94A3B8' },
+    ].filter((s) => s.value > 0);
+  }, [allLeave.data, first, last]);
+
+  const employeeBreakdown = useMemo<EmployeeBreakdownPoint[]>(() => {
+    const byEmp = new Map<string, { onTime: number; late: number; leaveDays: number }>();
+    for (const emp of employees) {
+      byEmp.set(emp.uid, { onTime: 0, late: 0, leaveDays: 0 });
+    }
+    for (const row of monthAttendance.data) {
+      const cur = byEmp.get(row.employeeUid);
+      if (!cur) continue;
+      if (row.isLate) cur.late += 1;
+      else if (row.status === 'Present' || row.status === 'Half Day') cur.onTime += 1;
+    }
+    for (const lv of allLeave.data) {
+      if (lv.status !== 'approved' && lv.status !== 'recorded') continue;
+      if (lv.endDate < first || lv.startDate > last) continue;
+      const cur = byEmp.get(lv.employeeUid);
+      if (cur) cur.leaveDays += lv.duration || 0;
+    }
+    return [...byEmp.entries()]
+      .map(([uid, counts]) => ({
+        name: (byUid.get(uid)?.name ?? 'Employee').split(' ')[0],
+        ...counts,
+      }))
+      .filter((r) => r.onTime + r.late + r.leaveDays > 0)
+      .slice(0, 10);
+  }, [employees, monthAttendance.data, allLeave.data, first, last, byUid]);
 
   const lateLeaderboard = useMemo(() => {
     const counts = new Map<string, { count: number; minutes: number }>();
@@ -91,57 +169,89 @@ export default function AdminDashboardPage() {
     [onLeave.data, byUid],
   );
 
+  const refreshAll = () => {
+    users.retry();
+    monthAttendance.retry();
+    todayAttendance.retry();
+    onLeave.retry();
+    allLeave.retry();
+  };
+
   return (
     <>
       <PageHeader
         compact={false}
-        eyebrow="ADMINISTRATION"
-        title="Team overview"
-        description="Live attendance, late arrivals, and leave across your team today."
+        eyebrow="WORKSPACE"
+        title="Dashboard"
+        description="Overview of your organization's attendance and workforce activity."
         actions={
-          <Link className="btn primary" to="/admin/employees">
-            <Plus size={16} aria-hidden="true" />
-            <span>Add employee</span>
-          </Link>
+          <div className="action-row" style={{ flexWrap: 'wrap' }}>
+            <MonthPicker month={month} onChange={setMonth} />
+            <button type="button" className="btn ghost" onClick={refreshAll} title="Refresh dashboard data">
+              <RefreshCw size={15} aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
+            <Link className="btn primary" to="/admin/employees">
+              <Plus size={16} aria-hidden="true" />
+              <span>Add employee</span>
+            </Link>
+          </div>
         }
       />
 
-      <div className="stats-grid">
+      <div className="stats-grid stats-grid-6">
+        <StatCard
+          icon={<Users size={22} />}
+          label="Total employees"
+          value={users.error ? '—' : String(employees.length)}
+          note={users.error ? 'Could not load' : `${inactiveCount} inactive · active roster`}
+          tone="blue"
+        />
         <StatCard
           icon={<CheckCircle2 size={22} />}
           label="Present today"
-          value={monthAttendance.error ? '—' : String(statsToday.presentDays)}
-          note={monthAttendance.error ? 'Could not load' : `${employees.length} active employees`}
+          value={todayAttendance.error ? '—' : String(statsToday.presentDays)}
+          note={
+            todayAttendance.error
+              ? 'Could not load'
+              : `${employees.length ? Math.round((statsToday.presentDays / employees.length) * 100) : 0}% of active team`
+          }
           tone="green"
         />
         <StatCard
           icon={<UserX size={22} />}
-          label="Absent"
-          value={monthAttendance.error || users.error ? '—' : String(absentToday)}
+          label="Absent today"
+          value={todayAttendance.error || users.error ? '—' : String(absentToday)}
           note={isHolidayToday ? 'Holiday / Sunday' : 'Not clocked in'}
           tone="danger"
-        />
-        <StatCard
-          icon={<AlarmClock size={22} />}
-          label="Late"
-          value={monthAttendance.error ? '—' : String(statsToday.lateDays)}
-          note={monthAttendance.error ? 'Could not load' : 'Today'}
-          tone="orange"
         />
         <StatCard
           icon={<Leaf size={22} />}
           label="On leave"
           value={onLeave.error ? '—' : String(onLeaveUids.size)}
-          note={onLeave.error ? 'Could not load' : 'Today'}
+          note={onLeave.error ? 'Could not load' : formatDate(today, 'D MMM YYYY')}
           tone="purple"
+        />
+        <StatCard
+          icon={<AlarmClock size={22} />}
+          label="Late arrivals"
+          value={todayAttendance.error ? '—' : String(statsToday.lateDays)}
+          note={monthAttendance.error ? 'Could not load' : `${monthLateTotal} in ${month.format('MMM YYYY')}`}
+          tone="orange"
+        />
+        <StatCard
+          icon={<CalendarClock size={22} />}
+          label="Pending leave requests"
+          value={allLeave.error ? '—' : String(pendingLeaveCount)}
+          note={allLeave.error ? 'Could not load' : 'Awaiting review'}
+          tone="blue"
         />
       </div>
 
-      <div className="admin-lower-grid">
+      <div className="dashboard-charts-grid">
         <Card
-          title="Attendance trend"
-          subtitle="Daily on-time vs. late arrivals this month"
-          className="admin-trend-card"
+          title="Weekly attendance trends"
+          subtitle="Most recent 7 recorded days (on-time vs. late)"
           action={
             <Link className="inline-link" to="/admin/attendance">
               View records <ArrowRight size={14} aria-hidden="true" />
@@ -152,32 +262,98 @@ export default function AdminDashboardPage() {
             <InlineError message={monthAttendance.error} onRetry={monthAttendance.retry} />
           ) : monthAttendance.loading ? (
             <SkeletonRows rows={4} />
-          ) : trendData.length ? (
-            <>
-              <div className="cal-legend" style={{ marginBottom: 12 }}>
-                <span>
-                  <i className="dot present" aria-hidden="true" /> On time
-                </span>
-                <span>
-                  <i className="dot late" aria-hidden="true" /> Late
-                </span>
-              </div>
-              <Suspense fallback={<SkeletonRows rows={3} />}>
-                <AdminTrendChart data={trendData} />
-              </Suspense>
-            </>
+          ) : weeklyTrendData.length ? (
+            <Suspense fallback={<SkeletonRows rows={3} />}>
+              <AdminTrendChart data={weeklyTrendData} />
+            </Suspense>
           ) : (
-            <EmptyState
-              text="Attendance trends will appear as your team clocks in."
-              action={
-                <Link className="btn subtle" to="/admin/reports">
-                  Open reports
-                </Link>
-              }
-            />
+            <EmptyState text="Weekly attendance trends will appear as employees clock in." />
           )}
         </Card>
 
+        <Card
+          title="Monthly attendance overview"
+          subtitle={`${month.format('MMMM YYYY')} daily on-time vs. late arrivals`}
+          action={
+            <Link className="inline-link" to="/admin/reports">
+              Reports <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          }
+        >
+          {monthAttendance.error ? (
+            <InlineError message={monthAttendance.error} onRetry={monthAttendance.retry} />
+          ) : monthAttendance.loading ? (
+            <SkeletonRows rows={4} />
+          ) : monthTrendData.length ? (
+            <Suspense fallback={<SkeletonRows rows={3} />}>
+              <AdminTrendChart data={monthTrendData} />
+            </Suspense>
+          ) : (
+            <EmptyState text="No attendance recorded for the selected month yet." />
+          )}
+        </Card>
+
+        <Card
+          title="Leave distribution"
+          subtitle={`Requests overlapping ${month.format('MMMM YYYY')}`}
+          action={
+            <Link className="inline-link" to="/admin/leave-records">
+              Manage leave <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          }
+        >
+          {allLeave.error ? (
+            <InlineError message={allLeave.error} onRetry={allLeave.retry} />
+          ) : allLeave.loading ? (
+            <SkeletonRows rows={4} />
+          ) : leaveDistribution.length ? (
+            <>
+              <div className="cal-legend" style={{ marginBottom: 8 }}>
+                {leaveDistribution.map((s) => (
+                  <span key={s.name}>
+                    <i className="dot" style={{ background: s.color }} aria-hidden="true" /> {s.name} ({s.value})
+                  </span>
+                ))}
+              </div>
+              <Suspense fallback={<SkeletonRows rows={3} />}>
+                <LeaveDistributionChart data={leaveDistribution} />
+              </Suspense>
+            </>
+          ) : (
+            <EmptyState text="No leave requests recorded in this period." />
+          )}
+        </Card>
+
+        <Card
+          title="Employee attendance breakdown"
+          subtitle={`On-time, late & leave days per employee (${month.format('MMM YYYY')})`}
+          action={
+            <Link className="inline-link" to="/admin/employees">
+              Directory <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          }
+        >
+          {monthAttendance.error || users.error ? (
+            <InlineError
+              message={monthAttendance.error ?? users.error ?? 'Could not load'}
+              onRetry={() => {
+                monthAttendance.retry();
+                users.retry();
+              }}
+            />
+          ) : monthAttendance.loading || users.loading ? (
+            <SkeletonRows rows={4} />
+          ) : employeeBreakdown.length ? (
+            <Suspense fallback={<SkeletonRows rows={3} />}>
+              <EmployeeBreakdownChart data={employeeBreakdown} />
+            </Suspense>
+          ) : (
+            <EmptyState text="Employee attendance breakdown will appear as records are logged." />
+          )}
+        </Card>
+      </div>
+
+      <div className="admin-lower-grid">
         <Card
           title="Late arrivals this month"
           subtitle="Employees with the most late clock-ins"

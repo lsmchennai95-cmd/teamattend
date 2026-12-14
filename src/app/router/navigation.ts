@@ -38,11 +38,16 @@ export const ADMIN_NAV: NavSection[] = [
     ],
   },
   {
-    label: 'MANAGE',
+    label: 'MANAGEMENT',
     items: [
       { label: 'Leave Policy', path: '/admin/leave-policies', icon: ShieldCheck },
+      { label: 'Holiday Management', path: '/admin/holidays', icon: CalendarHeart },
       { label: 'Month Close', path: '/admin/month-close', icon: CalendarCheck, cap: 'closeMonth' },
-      { label: 'Holidays', path: '/admin/holidays', icon: CalendarHeart },
+    ],
+  },
+  {
+    label: 'ADMINISTRATION',
+    items: [
       { label: 'Office Settings', path: '/admin/office-settings', icon: Settings2 },
       { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileClock, cap: 'viewAuditLogs' },
     ],
