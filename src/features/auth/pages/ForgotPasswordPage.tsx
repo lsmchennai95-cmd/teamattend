@@ -2,10 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Mail } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
+import { resetPassword } from '@/services/supabase/auth.service';
+import { SupabaseNotConfiguredError } from '@/services/supabase/client';
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
-import { resetPassword } from '@/services/supabase/auth.service';
+
+const NEUTRAL_SUCCESS = 'If an account exists for this email, you will receive a reset link shortly.';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -18,9 +21,14 @@ export default function ForgotPasswordPage() {
     setBusy(true);
     try {
       await resetPassword(email);
-      setResult({ tone: 'success', text: 'If an account exists for this email, a reset link has been sent.' });
+      setResult({ tone: 'success', text: NEUTRAL_SUCCESS });
     } catch (err) {
-      setResult({ tone: 'error', text: toErrorMessage(err, 'Unable to send reset link. Try again.') });
+      const msg = toErrorMessage(err, 'Unable to send reset link. Try again.');
+      if (err instanceof SupabaseNotConfiguredError || /rate limit|too many|network|invalid/i.test(msg)) {
+        setResult({ tone: 'error', text: msg });
+      } else {
+        setResult({ tone: 'success', text: NEUTRAL_SUCCESS });
+      }
     } finally {
       setBusy(false);
     }
@@ -28,8 +36,8 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthCard
-      title="Reset your password"
-      subtitle="We’ll email you a secure reset link."
+      title="Forgot password"
+      subtitle="Enter your work email and we’ll send you a reset link."
       footer={
         <p className="auth-switch">
           <Link to="/login">Back to sign in</Link>
@@ -44,12 +52,15 @@ export default function ForgotPasswordPage() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
+          autoFocus
           placeholder="you@company.com"
           autoComplete="email"
         />
-        {result && <Alert tone={result.tone}>{result.text}</Alert>}
+        <div aria-live="polite">
+          {result && <Alert tone={result.tone}>{result.text}</Alert>}
+        </div>
         <button className="btn primary full" disabled={busy}>
-          {busy ? 'Please wait…' : 'Send reset link'}
+          {busy ? 'Sending…' : 'Send reset link'}
           <ArrowRight size={16} />
         </button>
       </form>

@@ -51,6 +51,7 @@ export default function LoginPage() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
+          autoFocus
           placeholder="you@company.com"
           autoComplete="email"
         />
@@ -65,7 +66,9 @@ export default function LoginPage() {
           placeholder="At least 8 characters"
           autoComplete="current-password"
         />
-        {error && <Alert tone="error">{error}</Alert>}
+        <div aria-live="polite">
+          {error && <Alert tone="error">{error}</Alert>}
+        </div>
         <div className="form-options">
           <label className="check-label">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember me

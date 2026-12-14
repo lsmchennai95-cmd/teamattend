@@ -45,9 +45,41 @@ export async function requestAccess(name: string, email: string, password: strin
 
 export async function resetPassword(email: string): Promise<void> {
   const client = requireSupabase();
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined;
+  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined;
   const { error } = await client.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo });
   if (error) throw toServiceError(error, 'Could not send password reset email.');
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.auth.updateUser({ password });
+  if (error) throw toServiceError(error, 'Could not update password.');
+}
+
+export function subscribePasswordRecoverySession(
+  onSession: (hasSession: boolean) => void,
+): Unsubscribe {
+  if (!supabase) {
+    onSession(false);
+    return () => undefined;
+  }
+
+  let active = true;
+  void supabase.auth.getSession().then(({ data }) => {
+    if (active && data.session?.user) onSession(true);
+  });
+
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (!active) return;
+    if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
+      onSession(true);
+    }
+  });
+
+  return () => {
+    active = false;
+    data.subscription.unsubscribe();
+  };
 }
 
 export async function signOut(): Promise<void> {

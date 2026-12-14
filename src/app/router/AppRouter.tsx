@@ -11,6 +11,7 @@ const NotFoundPage = lazy(() => import('./NotFoundPage'));
 const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage'));
 const RegisterPage = lazy(() => import('@/features/auth/pages/RegisterPage'));
 const ForgotPasswordPage = lazy(() => import('@/features/auth/pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('@/features/auth/pages/ResetPasswordPage'));
 
 const EmployeeDashboardPage = lazy(() => import('@/features/dashboard/employee/EmployeeDashboardPage'));
 const MyAttendancePage = lazy(() => import('@/features/attendance/pages/MyAttendancePage'));
@@ -39,10 +40,11 @@ export function AppRouter() {
       <Route element={<AuthLayout />}>
         <Route element={<PublicOnlyRoute />}>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Route>
-        {/* Not wrapped in PublicOnlyRoute: sign-up briefly signs the new account in. */}
+        {/* Kept outside PublicOnlyRoute: sign-up briefly signs in, and recovery/invite links create a temporary session before password setup. */}
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>
 
       <Route path="/employee" element={<RequireRole area="employee" />}>

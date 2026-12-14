@@ -13,6 +13,7 @@ const { rpcMock, functionsInvokeMock, fromMock, authMock, channelMock, removeCha
     signUp: vi.fn(),
     signOut: vi.fn(),
     resetPasswordForEmail: vi.fn(),
+    updateUser: vi.fn(),
     getSession: vi.fn(),
     onAuthStateChange: vi.fn(),
   },
@@ -64,7 +65,7 @@ function mockQuery(result: { data: unknown; error: unknown }) {
   return chain;
 }
 
-import { loadSessionDetails, login, requestAccess, resetPassword } from '@/services/supabase/auth.service';
+import { loadSessionDetails, login, requestAccess, resetPassword, updatePassword } from '@/services/supabase/auth.service';
 import { createEmployee, setEmployeeStatus, updateEmployee } from '@/services/supabase/employees.service';
 import { clockIn, clockInBlockedReason, clockOut, correctAttendance } from '@/services/supabase/attendance.service';
 import {
@@ -87,6 +88,7 @@ describe('Supabase domain services (Phases 4–6)', () => {
     authMock.signUp.mockResolvedValue({ data: { user: { id: 'u-new', email: 'new@team.test' } }, error: null });
     authMock.signOut.mockResolvedValue({ error: null });
     authMock.resetPasswordForEmail.mockResolvedValue({ error: null });
+    authMock.updateUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
   });
 
   it('handles Supabase login, password reset, registration request + signOut, and RBAC session details', async () => {
@@ -98,6 +100,9 @@ describe('Supabase domain services (Phases 4–6)', () => {
 
     await resetPassword(' ALICE@Team.Test ');
     expect(authMock.resetPasswordForEmail).toHaveBeenCalledWith('alice@team.test', expect.any(Object));
+
+    await updatePassword('NewStrongPassword1!');
+    expect(authMock.updateUser).toHaveBeenCalledWith({ password: 'NewStrongPassword1!' });
 
     fromMock.mockImplementation((table: string) => {
       if (table === 'registration_requests') return mockQuery({ data: null, error: null });
