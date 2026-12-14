@@ -13,7 +13,7 @@ export default defineConfig({
       output: {
         // Keep large, rarely-changing vendor code in separate cacheable chunks.
         manualChunks: {
-          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          supabase: ['@supabase/supabase-js'],
           charts: ['recharts'],
           react: ['react', 'react-dom', 'react-router-dom'],
         },

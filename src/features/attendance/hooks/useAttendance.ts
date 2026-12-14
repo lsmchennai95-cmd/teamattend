@@ -1,12 +1,29 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
-import type { WithId } from '@/lib/firebase';
+import { useOfficeToday } from '@/hooks/useOfficeToday';
+import type { WithId } from '@/services/supabase/realtime';
+import { attendanceView } from '@/lib/normalize';
 import type { Attendance } from '@/types';
 import {
   subscribeAttendanceDay,
   subscribeEmployeeAttendanceRange,
   subscribeTeamAttendanceRange,
-} from '../services/attendanceService';
+} from '@/services/supabase/attendance.service';
+
+/**
+ * Attendance hooks return VIEWS: status, isLate, lateMinutes and workingMinutes are recomputed from the
+ * raw clock times with the office settings and holidays in force (src/lib/attendanceRules.ts). Values a
+ * legacy client stored in the document are ignored.
+ */
+function useViews() {
+  const { config, holidays } = useOfficeConfig();
+  const today = useOfficeToday();
+  return useCallback(
+    <T extends Attendance>(row: T) => attendanceView(row, config, holidays, today),
+    [config, holidays, today],
+  );
+}
 
 export function useAttendanceDay(uid: string | undefined, date: string) {
   const subscribe = useCallback(
@@ -14,7 +31,10 @@ export function useAttendanceDay(uid: string | undefined, date: string) {
       subscribeAttendanceDay(uid!, date, onData, onError),
     [uid, date],
   );
-  return useLiveQuery(uid ? subscribe : null, null);
+  const state = useLiveQuery(uid ? subscribe : null, null);
+  const view = useViews();
+  const data = useMemo(() => (state.data ? view(state.data) : null), [state.data, view]);
+  return { ...state, data };
 }
 
 export function useEmployeeAttendance(uid: string | undefined, first: string, last: string) {
@@ -23,7 +43,10 @@ export function useEmployeeAttendance(uid: string | undefined, first: string, la
       subscribeEmployeeAttendanceRange(uid!, first, last, onData, onError),
     [uid, first, last],
   );
-  return useLiveQuery<WithId<Attendance>[]>(uid ? subscribe : null, []);
+  const state = useLiveQuery<WithId<Attendance>[]>(uid ? subscribe : null, []);
+  const view = useViews();
+  const data = useMemo(() => state.data.map(view), [state.data, view]);
+  return { ...state, data };
 }
 
 export function useTeamAttendance(first: string, last: string) {
@@ -32,5 +55,8 @@ export function useTeamAttendance(first: string, last: string) {
       subscribeTeamAttendanceRange(first, last, onData, onError),
     [first, last],
   );
-  return useLiveQuery<WithId<Attendance>[]>(subscribe, []);
+  const state = useLiveQuery<WithId<Attendance>[]>(subscribe, []);
+  const view = useViews();
+  const data = useMemo(() => state.data.map(view), [state.data, view]);
+  return { ...state, data };
 }

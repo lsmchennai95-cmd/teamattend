@@ -1,61 +1,52 @@
-import { Suspense } from 'react';
+import type { ReactNode } from 'react';
 import { Outlet } from 'react-router-dom';
-import { CalendarDays, Check, Clock3 } from 'lucide-react';
-import { InlineLoading } from '@/components/feedback/LoadingScreen';
+import { Check, CheckCircle2 } from 'lucide-react';
+import { officeNow } from '@/utils/date';
 
-export default function AuthLayout() {
+const HIGHLIGHTS = [
+  'One-tap clock-in and clock-out in office time (IST)',
+  'Live leave balance and free late-allowance tracking',
+  'Policy-driven monthly summaries and holiday calendar',
+];
+
+export function AuthLayout({ children }: { children?: ReactNode }) {
   return (
     <div className="auth-page">
-      <div className="auth-brand-panel">
-        <div className="brand auth-brand">
-          <div className="brand-icon">
-            <Check size={21} />
+      <aside className="auth-brand-panel" aria-label="TeamAttend overview">
+        <div className="auth-brand-top">
+          <div className="brand-icon" aria-hidden="true">
+            <Check size={22} strokeWidth={2.5} />
           </div>
-          <span>
-            TeamAttend<small>Attendance & Leave Tracker</small>
-          </span>
-        </div>
-        <div className="auth-illustration" aria-hidden="true">
-          <div className="art-orbit orbit-one" />
-          <div className="art-orbit orbit-two" />
-          <div className="calendar-art">
-            <CalendarDays size={48} />
-            <Check size={22} />
+          <div>
+            <b>TeamAttend</b>
+            <small>Attendance &amp; Leave</small>
           </div>
-          <div className="clock-art">
-            <Clock3 size={57} />
-          </div>
-          <div className="art-spark a1">✦</div>
-          <div className="art-spark a2">✧</div>
         </div>
-        <div className="auth-points">
-          <span>
-            <Check size={14} />
-            Clock in / Clock out
-          </span>
-          <span>
-            <Check size={14} />
-            Leave tracking
-          </span>
-          <span>
-            <Check size={14} />
-            Automatic attendance
-          </span>
+
+        <div className="auth-brand-copy">
+          <h2>Calm, transparent attendance and leave tracking.</h2>
+          <p>
+            Built for teams that want clear daily clock-in records, predictable leave balances, and policy-backed
+            monthly ledgers.
+          </p>
+          <ul className="auth-feature-list">
+            {HIGHLIGHTS.map((item) => (
+              <li key={item}>
+                <CheckCircle2 size={18} aria-hidden="true" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
         </div>
-        <div className="auth-tagline">
-          Your Time. Your Attendance.
-          <br />
-          <b>Your Balance.</b>
+
+        <div className="auth-brand-foot">
+          TeamAttend Workspace · {officeNow().year()}
         </div>
-      </div>
-      <div className="auth-main">
-        <Suspense fallback={<InlineLoading />}>
-          <Outlet />
-        </Suspense>
-        <div className="auth-copyright">
-          © {new Date().getFullYear()} TeamAttend <span>·</span> Built for better workdays
-        </div>
-      </div>
+      </aside>
+
+      <main className="auth-main">{children ?? <Outlet />}</main>
     </div>
   );
 }
+
+export default AuthLayout;

@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import type { RegistrationRequest, UserProfile } from '@/types';
-import { subscribePendingRequests, subscribeUsers } from '../services/employeeService';
+import { subscribePendingRequests, subscribeUsers } from '@/services/supabase/employees.service';
 
 export function useUsers() {
   return useLiveQuery<WithId<UserProfile>[]>(subscribeUsers, []);

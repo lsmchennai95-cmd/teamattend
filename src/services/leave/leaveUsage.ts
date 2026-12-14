@@ -1,3 +1,4 @@
+import { leaveDatesOf } from '@/lib/normalize';
 import type { LeaveRecord, LeaveType } from '@/types';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -15,7 +16,10 @@ export function eachDate(start: string, end: string): string[] {
   return out;
 }
 
-/** Leave duration in days for a new entry; throws when the range is invalid. */
+/**
+ * v1 duration (calendar days, Sundays included). Kept for existing callers and tests only; v2 entries use
+ * planLeave() in src/lib/leaveRules.ts, which counts working days.
+ */
 export function leaveDuration(type: LeaveType, start: string, end: string): number {
   if (type === 'Half Day') return 0.5;
   const days = eachDate(start, end).length;
@@ -23,16 +27,21 @@ export function leaveDuration(type: LeaveType, start: string, end: string): numb
   return days;
 }
 
-type LeaveSpan = Pick<LeaveRecord, 'startDate' | 'endDate' | 'leaveType' | 'duration'>;
+type LeaveSpan = Pick<LeaveRecord, 'startDate' | 'endDate' | 'leaveType' | 'duration'> & {
+  status?: LeaveRecord['status'];
+  dates?: string[];
+};
 
-/** Map of date → leave days (1 or 0.5) covered by the records. */
+/**
+ * Map of date → leave days (1 or 0.5) of the records. Cancelled records are skipped. v2 records use their
+ * exact `dates`; legacy records are expanded from their range without Sundays (see leaveDatesOf).
+ */
 export function leaveDaysByDate(records: LeaveSpan[]): Map<string, number> {
   const map = new Map<string, number>();
   for (const r of records) {
-    if (!ISO_DATE.test(r.startDate)) continue;
-    const end = ISO_DATE.test(r.endDate) ? r.endDate : r.startDate;
+    if (r.status === 'cancelled') continue;
     const perDay = r.leaveType === 'Half Day' ? 0.5 : 1;
-    for (const d of eachDate(r.startDate, end)) map.set(d, Math.min(1, (map.get(d) ?? 0) + perDay));
+    for (const d of leaveDatesOf(r)) map.set(d, Math.min(1, (map.get(d) ?? 0) + perDay));
   }
   return map;
 }

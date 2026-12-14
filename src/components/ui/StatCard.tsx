@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type Tone = 'green' | 'orange' | 'purple' | 'blue';
+export type Tone = 'green' | 'orange' | 'purple' | 'blue' | 'danger' | 'neutral';
 
 export function StatCard({
   icon,
@@ -17,14 +17,13 @@ export function StatCard({
 }) {
   return (
     <div className="metric">
-      <div className={`metric-icon ${tone}`}>{icon}</div>
-      <div className="metric-body">
-        <span>{label}</span>
-        <div className="metric-value">{value}</div>
-        <small>{note}</small>
+      <div className={`metric-icon ${tone}`} aria-hidden="true">
+        {icon}
       </div>
-      <div className="metric-spark" aria-hidden="true">
-        ↗
+      <div className="metric-body">
+        <span className="metric-label">{label}</span>
+        <div className="metric-value">{value}</div>
+        <small className="metric-note">{note}</small>
       </div>
     </div>
   );

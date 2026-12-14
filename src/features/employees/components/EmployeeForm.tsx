@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, ShieldCheck, Users, X } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Users } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
-import { Card } from '@/components/ui/Card';
+import { Drawer } from '@/components/ui/Dialog';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
-import type { WithId } from '@/lib/firebase';
-import { subscribePolicies } from '@/features/policies/services/policyService';
+import type { WithId } from '@/services/supabase/realtime';
+import { subscribePolicies } from '@/services/supabase/leave-policy.service';
 import { validateEmployeeInput, type EmployeeInput } from '@/services/employees/employeeValidation';
 import type { LeavePolicy, RegistrationRequest } from '@/types';
 import { officeToday } from '@/utils/date';
@@ -28,6 +28,7 @@ export function EmployeeForm({ request, existingEmployeeIds, onSubmit, onClose }
     joiningDate: officeToday(),
     assignedPolicyId: '',
     accountStatus: 'active',
+    department: '',
   });
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -52,19 +53,16 @@ export function EmployeeForm({ request, existingEmployeeIds, onSubmit, onClose }
   };
 
   return (
-    <Card
+    <Drawer
+      open
+      wide
       title={request ? 'Approve access request' : 'Add employee'}
-      subtitle={
+      description={
         request
           ? 'Link this signed-up account to a new employee profile.'
           : 'Creates the sign-in account and emails the employee a link to set their password.'
       }
-      className="leave-form-card employee-form-card"
-      action={
-        <button className="more-btn" onClick={onClose} aria-label="Close">
-          <X />
-        </button>
-      }
+      onClose={onClose}
     >
       <form className="leave-form" onSubmit={submit}>
         <div className="form-two">
@@ -90,7 +88,7 @@ export function EmployeeForm({ request, existingEmployeeIds, onSubmit, onClose }
               value={input.employeeId}
               onChange={(e) => set('employeeId', e.target.value)}
               maxLength={40}
-              required
+              placeholder="Leave blank to generate (TA-0001…)"
             />
           </label>
           <label>
@@ -129,17 +127,30 @@ export function EmployeeForm({ request, existingEmployeeIds, onSubmit, onClose }
             </select>
           </label>
         </div>
+        <label>
+          Department (optional)
+          <input
+            value={input.department ?? ''}
+            onChange={(e) => set('department', e.target.value)}
+            maxLength={80}
+          />
+        </label>
         {errors.length > 0 && <Alert tone="error">{errors.join(' ')}</Alert>}
-        <button className="btn primary" disabled={busy}>
-          <Users size={15} />
-          {busy ? 'Saving…' : request ? 'Approve and create profile' : 'Create employee'}
-          <ArrowRight size={15} />
-        </button>
+        <div className="action-row">
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn primary" disabled={busy}>
+            <Users size={15} />
+            {busy ? 'Saving…' : request ? 'Approve and create profile' : 'Create employee'}
+            <ArrowRight size={15} />
+          </button>
+        </div>
       </form>
-      <div className="leave-footnote">
+      <div className="leave-footnote" style={{ marginTop: 14 }}>
         <ShieldCheck size={14} /> Employees always get the employee role. Administrators are provisioned only with the
         Admin SDK scripts.
       </div>
-    </Card>
+    </Drawer>
   );
 }

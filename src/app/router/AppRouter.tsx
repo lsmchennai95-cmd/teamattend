@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PublicOnlyRoute, RequireRole, RoleHomeRedirect } from './ProtectedRoute';
+import { PublicOnlyRoute, RequireCapability, RequireRole, RoleHomeRedirect } from './ProtectedRoute';
 
 // Route-level code splitting keeps the initial bundle small.
 const AuthLayout = lazy(() => import('../layouts/AuthLayout'));
@@ -21,6 +21,9 @@ const MySummaryPage = lazy(() => import('@/features/reports/pages/MySummaryPage'
 
 const AdminDashboardPage = lazy(() => import('@/features/dashboard/admin/AdminDashboardPage'));
 const EmployeesPage = lazy(() => import('@/features/employees/pages/EmployeesPage'));
+const EmployeeProfilePage = lazy(() => import('@/features/employees/pages/EmployeeProfilePage'));
+const HolidaysPage = lazy(() => import('@/features/calendar/pages/HolidaysPage'));
+const MonthClosePage = lazy(() => import('@/features/ledger/pages/MonthClosePage'));
 const AdminAttendancePage = lazy(() => import('@/features/attendance/pages/AdminAttendancePage'));
 const AdminLeaveRecordsPage = lazy(() => import('@/features/leave/pages/AdminLeaveRecordsPage'));
 const LeavePoliciesPage = lazy(() => import('@/features/policies/pages/LeavePoliciesPage'));
@@ -60,12 +63,19 @@ export function AppRouter() {
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboardPage />} />
           <Route path="employees" element={<EmployeesPage />} />
+          <Route path="employees/:uid" element={<EmployeeProfilePage />} />
           <Route path="attendance" element={<AdminAttendancePage />} />
           <Route path="leave-records" element={<AdminLeaveRecordsPage />} />
           <Route path="leave-policies" element={<LeavePoliciesPage />} />
           <Route path="office-settings" element={<OfficeSettingsPage />} />
+          <Route path="holidays" element={<HolidaysPage />} />
+          <Route element={<RequireCapability cap="closeMonth" />}>
+            <Route path="month-close" element={<MonthClosePage />} />
+          </Route>
           <Route path="reports" element={<ReportsPage />} />
-          <Route path="audit-logs" element={<AuditLogsPage />} />
+          <Route element={<RequireCapability cap="viewAuditLogs" />}>
+            <Route path="audit-logs" element={<AuditLogsPage />} />
+          </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

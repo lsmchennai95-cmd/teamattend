@@ -1,5 +1,7 @@
 # Deployment
 
+> **v2 upgrade:** follow [DEPLOY.md](DEPLOY.md) for the deployment order, the data migration and how to diagnose the rules-deploy HTTP 400. This page keeps the general build and hosting notes.
+
 ## Prerequisites
 
 - Node.js 22 LTS (see `.nvmrc`; any version ≥ 20.19 works).

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Alert } from '@/components/feedback/Alert';
+import { InlineError } from '@/components/feedback/InlineError';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card } from '@/components/ui/Card';
@@ -8,12 +8,12 @@ import { useSession } from '@/features/auth/hooks/useSession';
 import { useMyLeave } from '@/features/leave/hooks/useLeave';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Holiday } from '@/types';
 import { monthBounds, officeNow } from '@/utils/date';
 import { MonthCalendar } from '../components/MonthCalendar';
-import { subscribeHolidays } from '../services/holidayService';
+import { subscribeHolidays } from '@/services/supabase/office-settings.service';
 
 export default function CalendarPage() {
   const { profile } = useSession();
@@ -30,7 +30,6 @@ export default function CalendarPage() {
   );
   const holidays = useLiveQuery<WithId<Holiday>[]>(holidaysSub, []);
   const leaveByDate = useMemo(() => leaveDaysByDate(leave.data), [leave.data]);
-  const error = attendance.error ?? leave.error ?? holidays.error;
 
   return (
     <>
@@ -40,20 +39,22 @@ export default function CalendarPage() {
         description="Your attendance, leave and company holidays by month."
         actions={<MonthPicker month={month} onChange={setMonth} />}
       />
-      {error && <Alert tone="error">{error}</Alert>}
       <Card className="calendar-card">
-        <div className="chart-legend">
+        {attendance.error && <InlineError message={attendance.error} onRetry={attendance.retry} />}
+        {leave.error && <InlineError message={leave.error} onRetry={leave.retry} />}
+        {holidays.error && <InlineError message={holidays.error} onRetry={holidays.retry} />}
+        <div className="cal-legend" style={{ marginBottom: 14 }}>
           <span>
-            <i className="legend-green" /> Present
+            <i className="dot present" aria-hidden="true" /> Present
           </span>
           <span>
-            <i className="legend-orange" /> Late
+            <i className="dot late" aria-hidden="true" /> Late
           </span>
           <span>
-            <i className="legend-purple" /> Leave
+            <i className="dot leave" aria-hidden="true" /> Leave
           </span>
           <span>
-            <i className="legend-blue" /> Holiday
+            <i className="dot holiday" aria-hidden="true" /> Holiday / Sun
           </span>
         </div>
         <MonthCalendar

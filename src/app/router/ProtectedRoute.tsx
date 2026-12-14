@@ -2,8 +2,9 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { LoadingScreen } from '@/components/feedback/LoadingScreen';
 import { StatusScreen } from '@/components/feedback/StatusScreen';
 import { useSession } from '@/features/auth/hooks/useSession';
-import { signOut } from '@/features/auth/services/authService';
+import { signOut } from '@/services/supabase/auth.service';
 import { areaForRole, roleHome, safeRedirect, type Area } from '@/features/auth/roleHome';
+import { can, type Capability } from '@/lib/permissions';
 
 const SignOutButton = () => (
   <button className="btn ghost" onClick={() => void signOut()}>
@@ -13,7 +14,7 @@ const SignOutButton = () => (
 
 /**
  * Authentication + role guard for a route subtree. This only controls navigation;
- * Firestore Security Rules are the actual access control.
+ * PostgreSQL Row Level Security (RLS) is the actual access control.
  */
 export function RequireRole({ area }: { area: Area }) {
   const { user, profile, isAdminClaim, loading, error } = useSession();
@@ -44,10 +45,17 @@ export function RequireRole({ area }: { area: Area }) {
   if (area === 'admin' && !isAdminClaim)
     return (
       <StatusScreen title="Admin access not yet active" action={<SignOutButton />}>
-        Your profile has the admin role, but your sign-in token lacks the <code>admin</code> custom claim that Firestore
-        rules require. Run the provisioning script (docs/FIREBASE_SETUP.md), then sign out and back in.
+        Your profile has the admin role, but your active Supabase role record does not grant admin privileges. Contact a
+        Super Admin or sign out and back in.
       </StatusScreen>
     );
+  return <Outlet />;
+}
+
+/** Capability guard inside an area (e.g. Audit Logs needs the Super Admin claim). */
+export function RequireCapability({ cap }: { cap: Capability }) {
+  const { claims, profile } = useSession();
+  if (!can(claims, cap)) return <Navigate to={profile ? roleHome(profile.role) : '/'} replace />;
   return <Outlet />;
 }
 

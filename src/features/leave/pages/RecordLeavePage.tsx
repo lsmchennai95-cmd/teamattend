@@ -1,49 +1,85 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Leaf, ShieldCheck } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
+import { ArrowRight, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { formatDate } from '@/utils/date';
+import { BalanceFigures } from '@/features/ledger/components/BalanceFigures';
+import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { LeaveForm } from '../components/LeaveForm';
 import { useMyLeave } from '../hooks/useLeave';
-import { sortByStartDesc } from '../services/leaveRecordService';
+import { sortByStartDesc } from '@/services/supabase/leave.service';
 
 export default function RecordLeavePage() {
   const { profile } = useSession();
+  const { config } = useOfficeConfig();
   const today = useOfficeToday();
-  const { data, error } = useMyLeave(profile?.uid);
+  const { data, error, retry } = useMyLeave(profile?.uid);
   const recent = sortByStartDesc(data).slice(0, 5);
+  const balance = useLeaveBalance(profile);
 
   return (
     <>
       <PageHeader
         eyebrow="PERSONAL SPACE"
-        title="Record leave"
-        description="Add your time off directly. Entries are recorded without an approval step."
+        title="Request leave"
+        description={
+          config.employeesCanRecordOwnLeave
+            ? 'Submit a leave request for admin review and approval.'
+            : 'Your leave balance and recent leave. Your administrator records leave for you.'
+        }
       />
-      {error && <Alert tone="error">{error}</Alert>}
       <div className="content-grid">
-        {profile && <LeaveForm uid={profile.uid} today={today} />}
+        {profile && config.employeesCanRecordOwnLeave && <LeaveForm profile={profile} today={today} />}
+        {!config.employeesCanRecordOwnLeave && (
+          <Card title="Leave is recorded by your administrator" className="leave-form-card">
+            <EmptyState text="Contact your administrator to add or change leave. Your entries appear here and in leave history." />
+          </Card>
+        )}
         <Card title="Recent leave" subtitle="Your latest recorded entries" className="activity-card">
-          {recent.length ? (
+          {error ? (
+            <InlineError message={error} onRetry={retry} />
+          ) : recent.length ? (
             <div className="activity-list">
               {recent.map((r) => (
                 <div className="activity-row" key={r.id}>
                   <div className="activity-icon">
                     <Leaf size={15} />
                   </div>
-                  <span>
+                  <span className="activity-copy">
                     <b>
                       {formatDate(r.startDate, 'MMM D, YYYY')}
                       {r.endDate !== r.startDate ? ` – ${formatDate(r.endDate, 'MMM D')}` : ''}
                     </b>
-                    <small>{r.reason || r.leaveType}</small>
+                    <small>
+                      {r.leaveTypeName ? `${r.leaveTypeName} · ` : ''}
+                      {r.reason || r.leaveType}
+                    </small>
                   </span>
-                  <Badge tone="purple">{r.duration}d</Badge>
+                  <Badge
+                    tone={
+                      r.status === 'pending'
+                        ? 'orange'
+                        : r.status === 'rejected'
+                          ? 'danger'
+                          : r.status === 'cancelled'
+                            ? 'grey'
+                            : 'purple'
+                    }
+                  >
+                    {r.status === 'pending'
+                      ? `Pending (${r.duration}d)`
+                      : r.status === 'rejected'
+                        ? 'Rejected'
+                        : r.status === 'cancelled'
+                          ? 'Cancelled'
+                          : `${r.duration}d`}
+                  </Badge>
                 </div>
               ))}
             </div>
@@ -55,10 +91,15 @@ export default function RecordLeavePage() {
           </Link>
         </Card>
       </div>
-      <div className="data-note">
-        <ShieldCheck size={15} /> Balances are shown once the administrator configures and publishes the leave
-        calculation ledger.
-      </div>
+      <Card title="Leave balance" subtitle="From the leave ledger, plus this month's projected figures">
+        <BalanceFigures
+          balance={balance.balance}
+          loading={balance.loading}
+          error={balance.error}
+          noPolicyAssigned={balance.noPolicyAssigned}
+          onRetry={balance.retry}
+        />
+      </Card>
     </>
   );
 }

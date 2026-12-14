@@ -1,57 +1,74 @@
-import type { Timestamp } from 'firebase/firestore';
-
-/** super_admin and admin both use the admin area; authority comes from the `admin` custom claim. */
 export type Role = 'super_admin' | 'admin' | 'employee';
 export type EmploymentType = 'Trainee' | 'Permanent';
 export type AccountStatus = 'active' | 'inactive';
 
-/**
- * `users/{firebaseUid}`. Admin/super_admin profiles: Admin SDK only (scripts/admin).
- * Employee profiles: created/updated by an admin under firestore.rules validation.
- */
+export type TimestampValue = string | Date | { toDate(): Date };
+
 export interface UserProfile {
   uid: string;
+  /** Database row UUID in `public.employees` (equals `uid` in legacy Firebase test fixtures). */
+  employeeRecordId?: string;
   employeeId: string;
   name: string;
   email: string;
   role: Role;
+  perms?: string[];
   employmentType: EmploymentType;
   joiningDate: string;
   assignedPolicyId: string;
   accountStatus: AccountStatus;
-  createdAt?: Timestamp;
+  leavePolicyAssignments?: { policyId: string; effectiveFrom: string }[];
+  department?: string;
+  createdAt?: TimestampValue;
   createdBy?: string;
-  updatedAt?: Timestamp;
+  updatedAt?: TimestampValue;
   updatedBy?: string;
 }
 
-/** `registrationRequests/{uid}` — created by the signed-up user, reviewed by an admin. */
 export interface RegistrationRequest {
   uid: string;
+  id?: string;
   name: string;
   email: string;
   status: 'pending' | 'approved' | 'rejected';
-  createdAt?: Timestamp;
+  createdAt?: TimestampValue;
 }
 
-export type AttendanceStatus = 'Present' | 'Late' | 'Half Day' | 'Absent' | 'On Leave' | 'Holiday' | 'Incomplete';
+export type AttendanceStatus =
+  | 'Present'
+  | 'Late'
+  | 'Half Day'
+  | 'Absent'
+  | 'On Leave'
+  | 'Holiday'
+  | 'Incomplete'
+  | 'In Progress';
 
-/** `attendance/{uid}_{YYYY-MM-DD}` */
+export interface AttendanceCorrection {
+  at: TimestampValue;
+  by: string;
+  reason: string;
+  before: { clockInAt: TimestampValue | null; clockOutAt: TimestampValue | null };
+  after: { clockInAt: TimestampValue | null; clockOutAt: TimestampValue | null };
+}
+
 export interface Attendance {
   employeeUid: string;
   employeeId?: string;
   attendanceDate: string;
-  clockInAt?: Timestamp;
-  clockOutAt?: Timestamp;
+  clockInAt?: TimestampValue;
+  clockOutAt?: TimestampValue | null;
   status: AttendanceStatus;
   isLate: boolean;
   lateMinutes: number;
   workingMinutes: number;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  corrections?: AttendanceCorrection[];
+  lastAuditId?: string;
+  createdAt?: TimestampValue;
+  updatedAt?: TimestampValue;
+  updatedBy?: string;
 }
 
-/** `leavePolicies/{policyId}` */
 export interface LeavePolicy {
   name: string;
   employmentType: EmploymentType;
@@ -59,43 +76,103 @@ export interface LeavePolicy {
   allowedLateCount: number;
   lateDeduction: number;
   carryForwardEnabled: boolean;
-  /** Days; omitted = no cap. */
   maximumCarryForward?: number;
   effectiveFrom: string;
   effectiveUntil?: string;
   status: 'active' | 'inactive';
 }
 
+export interface LeaveTypeOption {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  countsTowardBalance: boolean;
+  allowHalfDay: boolean;
+  isActive: boolean;
+}
+
 export type LeaveType = 'Full Day' | 'Half Day' | 'Multiple Days';
 
-/** `leaveRecords/{leaveId}` */
+export type LeaveRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'recorded';
+
 export interface LeaveRecord {
   employeeUid: string;
   startDate: string;
   endDate: string;
   leaveType: LeaveType;
+  leaveTypeId?: string;
+  leaveTypeName?: string;
   duration: number;
   reason: string;
-  status: 'recorded';
-  createdAt?: Timestamp;
+  status: LeaveRequestStatus;
+  session?: 'am' | 'pm';
+  dates?: string[];
+  reviewedBy?: string | null;
+  reviewedAt?: TimestampValue | null;
+  reviewNote?: string | null;
+  createdBy?: string;
+  createdAt?: TimestampValue;
+  cancelReason?: string;
+  updatedAt?: TimestampValue;
+  updatedBy?: string;
+  lastAuditId?: string;
 }
 
-/** `holidays/{id}` */
+export interface LeaveCalendar {
+  employeeUid: string;
+  days: Record<string, string>;
+  lastRecordId: string;
+}
+
+export interface LedgerTransaction {
+  employeeUid: string;
+  month: string;
+  type: 'accrual' | 'leave_used' | 'late_deduction' | 'adjustment' | 'reversal';
+  amount: number;
+  policyId?: string;
+  version?: string;
+  refId?: string;
+  reason?: string;
+  createdBy: string;
+  createdAt?: TimestampValue;
+}
+
+export interface MonthlySummary {
+  employeeUid: string;
+  month: string;
+  present: number;
+  late: number;
+  absent: number;
+  halfDay: number;
+  leaveUsed: number;
+  lateDeduction: number;
+  accrual: number;
+  openingBalance: number;
+  closingBalance: number;
+  policyId: string;
+  version: string;
+  closedBy: string;
+  closedAt?: TimestampValue;
+}
+
 export interface Holiday {
   name: string;
   date: string;
   type?: string;
+  active?: boolean;
+  updatedBy?: string;
+  updatedAt?: TimestampValue;
 }
 
-/** `auditLogs/{id}` — append-only; written by Admin SDK scripts or by an admin as themselves. */
 export interface AuditLog {
   action: string;
   actorUid?: string;
   targetEmployeeUid?: string;
   before?: unknown;
   after?: unknown;
-  timestamp?: Timestamp;
+  reason?: string;
+  timestamp?: TimestampValue;
 }
 
-/** `officeSettings/{id}` — free-form until a trusted settings writer exists. */
 export type OfficeSettings = Record<string, unknown>;

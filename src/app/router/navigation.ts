@@ -1,5 +1,7 @@
 import {
+  CalendarCheck,
   CalendarDays,
+  CalendarHeart,
   FileClock,
   FileText,
   Fingerprint,
@@ -39,8 +41,10 @@ export const ADMIN_NAV: NavSection[] = [
     label: 'MANAGE',
     items: [
       { label: 'Leave Policy', path: '/admin/leave-policies', icon: ShieldCheck },
+      { label: 'Month Close', path: '/admin/month-close', icon: CalendarCheck, cap: 'closeMonth' },
+      { label: 'Holidays', path: '/admin/holidays', icon: CalendarHeart },
       { label: 'Office Settings', path: '/admin/office-settings', icon: Settings2 },
-      { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileClock },
+      { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileClock, cap: 'viewAuditLogs' },
     ],
   },
 ];

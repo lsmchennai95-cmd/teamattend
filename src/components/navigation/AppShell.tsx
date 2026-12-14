@@ -1,0 +1,118 @@
+import { useState, type ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
+import { Bell, LogOut } from 'lucide-react';
+import { Avatar } from '@/components/ui/Avatar';
+import { Drawer } from '@/components/ui/Dialog';
+import { officeNow } from '@/utils/date';
+import { BottomTabs } from './BottomTabs';
+import { Sidebar } from './Sidebar';
+import { Topbar } from './Topbar';
+import type { NavItem, NavSection } from './types';
+
+export function AppShell({
+  sections,
+  title,
+  userName,
+  userCaption,
+  onSignOut,
+  bottomTabs,
+  isMobileHome = false,
+  noticeText,
+  children,
+}: {
+  sections: NavSection[];
+  title: string;
+  userName?: string;
+  userCaption?: string;
+  onSignOut: () => void;
+  bottomTabs: Array<NavItem & { shortLabel?: string }>;
+  isMobileHome?: boolean;
+  noticeText?: string;
+  children: ReactNode;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const firstName = userName?.trim().split(' ')[0] || 'there';
+  const allItems = sections.flatMap((s) => s.items);
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        sections={sections}
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        userName={userName}
+        userCaption={userCaption}
+        onSignOut={onSignOut}
+      />
+      <main className="main">
+        <Topbar title={title} userName={userName} onMenu={() => setMenuOpen((o) => !o)} noticeText={noticeText} />
+
+        <header className={`mobile-header ${isMobileHome ? 'home' : 'compact'}`}>
+          <div className="mobile-header-top">
+            <div>
+              <span className="mobile-date">{officeNow().format('ddd, D MMM YYYY')} · IST</span>
+              <div className="mobile-greeting">{isMobileHome ? `Hello, ${firstName}` : title}</div>
+            </div>
+            <div className="mobile-header-actions">
+              <button
+                type="button"
+                className="bell-btn mobile"
+                aria-label="Notifications"
+                aria-expanded={bellOpen}
+                onClick={() => setBellOpen((o) => !o)}
+              >
+                <Bell size={18} aria-hidden="true" />
+              </button>
+              <Avatar name={userName} size={40} />
+            </div>
+          </div>
+          {bellOpen && (
+            <div className="mobile-notice" role="region" aria-label="Workspace notifications">
+              {noticeText ?? 'All workspace systems are up to date.'}
+            </div>
+          )}
+        </header>
+
+        <div className={`page ${isMobileHome ? 'mobile-home-page' : ''}`}>{children}</div>
+      </main>
+
+      <BottomTabs tabs={bottomTabs} onMore={() => setMoreOpen(true)} moreActive={moreOpen} />
+
+      <Drawer
+        open={moreOpen}
+        title="Navigation"
+        description={userName ? `${userName} · ${userCaption ?? ''}` : undefined}
+        onClose={() => setMoreOpen(false)}
+      >
+        <nav className="mobile-more-nav" aria-label="All workspace pages">
+          {allItems.map(({ path, label, icon: Icon }) => (
+            <NavLink
+              key={path}
+              to={path}
+              onClick={() => setMoreOpen(false)}
+              className={({ isActive }) => `mobile-more-link ${isActive ? 'active' : ''}`}
+            >
+              <Icon size={18} aria-hidden="true" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="mobile-more-footer">
+          <button
+            type="button"
+            className="btn ghost full"
+            onClick={() => {
+              setMoreOpen(false);
+              onSignOut();
+            }}
+          >
+            <LogOut size={16} aria-hidden="true" />
+            Sign out
+          </button>
+        </div>
+      </Drawer>
+    </div>
+  );
+}

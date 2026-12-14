@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Creates the configuration collections (officeSettings, leavePolicies, holidays) from seed-config.json.
 //
 //   npm run admin:seed -- --project <projectId> --yes [--overwrite]

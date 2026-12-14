@@ -5,7 +5,7 @@ import { Alert } from '@/components/feedback/Alert';
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
-import { requestAccess } from '../services/authService';
+import { requestAccess } from '@/services/supabase/auth.service';
 
 export default function RegisterPage() {
   const navigate = useNavigate();

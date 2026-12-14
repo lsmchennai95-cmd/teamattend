@@ -14,3 +14,8 @@ firebase-debug.log
 firestore-debug.log
 
 teamattend-admin.json
+# Local JSON backups written by scripts/admin/migrate-v2.mjs (may contain employee data)
+backups/
+# Generated test copy of firestore.rules (npm run rules:test-copy)
+tests/security/.generated/
+walkthrough-output/

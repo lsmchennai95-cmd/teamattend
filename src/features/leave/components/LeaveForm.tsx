@@ -1,31 +1,85 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ArrowRight, Leaf, ShieldCheck } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { Card } from '@/components/ui/Card';
-import type { LeaveType } from '@/types';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
+import { useActiveLeaveTypes } from '../hooks/useLeave';
+import type { LeaveType, UserProfile } from '@/types';
+import { monthOfKey } from '@/lib/time';
 import { toErrorMessage } from '@/utils/errors';
-import { recordLeave } from '../services/leaveRecordService';
+import { previewLeave, submitLeaveRequest } from '@/services/supabase/leave.service';
 
 const LEAVE_TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
 
-export function LeaveForm({ uid, today }: { uid: string; today: string }) {
+/** Employee leave request form. Counts working days only (Sundays and, per policy, holidays are skipped). */
+export function LeaveForm({ profile, today }: { profile: UserProfile; today: string }) {
+  const { config, holidays } = useOfficeConfig();
+  const leaveTypes = useActiveLeaveTypes();
+  const [leaveTypeId, setLeaveTypeId] = useState('');
   const [type, setType] = useState<LeaveType>('Full Day');
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
+  const [session, setSession] = useState<'am' | 'pm'>('am');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const policy = useEmployeePolicy(profile, monthOfKey(start || today));
+  const excludeHolidays = policy.resolved?.version.excludeHolidaysFromLeave ?? true;
+  const ctx = { config, holidays, excludeHolidays };
+
+  useEffect(() => {
+    if (!leaveTypeId && leaveTypes.data.length > 0) {
+      const def = leaveTypes.data.find((t) => t.code === 'annual') ?? leaveTypes.data[0];
+      if (def) setLeaveTypeId(def.id);
+    }
+  }, [leaveTypeId, leaveTypes.data]);
+
+  const selectedCategory = leaveTypes.data.find((t) => t.id === leaveTypeId);
+  const availableModes = useMemo(
+    () => (selectedCategory?.allowHalfDay === false ? LEAVE_TYPES.filter((m) => m !== 'Half Day') : LEAVE_TYPES),
+    [selectedCategory],
+  );
+  useEffect(() => {
+    if (!availableModes.includes(type)) setType('Full Day');
+  }, [availableModes, type]);
+
+  const preview = useMemo(() => {
+    try {
+      const plan = previewLeave(
+        { type, startDate: start, endDate: end, reason },
+        { config, holidays, excludeHolidays },
+      );
+      return { text: `${plan.duration} day${plan.duration === 1 ? '' : 's'} of leave`, error: null };
+    } catch (err) {
+      return { text: null, error: toErrorMessage(err) };
+    }
+  }, [type, start, end, reason, config, holidays, excludeHolidays]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
-    if (type === 'Multiple Days' && end < start)
-      return setMessage({ tone: 'error', text: 'End date must be on or after start date.' });
     setBusy(true);
     try {
-      await recordLeave(uid, { type, startDate: start, endDate: end, reason });
+      await submitLeaveRequest(
+        {
+          employeeUid: profile.uid,
+          employeeRecordId: profile.employeeRecordId,
+          actorUid: profile.uid,
+          byAdmin: false,
+          input: {
+            type,
+            leaveTypeId: leaveTypeId || undefined,
+            startDate: start,
+            endDate: end,
+            reason,
+            session: type === 'Half Day' ? session : undefined,
+          },
+        },
+        ctx,
+      );
       setReason('');
-      setMessage({ tone: 'success', text: 'Leave recorded. Your entry is available in leave history.' });
+      setMessage({ tone: 'success', text: 'Leave request submitted for admin approval.' });
     } catch (err) {
       setMessage({ tone: 'error', text: toErrorMessage(err, 'Could not record leave.') });
     } finally {
@@ -46,10 +100,23 @@ export function LeaveForm({ uid, today }: { uid: string; today: string }) {
     >
       <form className="leave-form" onSubmit={submit}>
         <div className="form-two">
+          {leaveTypes.data.length > 0 && (
+            <label>
+              Leave category
+              <select value={leaveTypeId} onChange={(e) => setLeaveTypeId(e.target.value)}>
+                {leaveTypes.data.map((lt) => (
+                  <option key={lt.id} value={lt.id}>
+                    {lt.name}
+                    {lt.countsTowardBalance ? '' : ' (Unpaid)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
-            Leave type
+            Duration
             <select value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
-              {LEAVE_TYPES.map((t) => (
+              {availableModes.map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>
@@ -73,6 +140,15 @@ export function LeaveForm({ uid, today }: { uid: string; today: string }) {
             <input type="date" min={start} value={end} onChange={(e) => setEnd(e.target.value)} required />
           </label>
         )}
+        {type === 'Half Day' && (
+          <label>
+            Session
+            <select value={session} onChange={(e) => setSession(e.target.value as 'am' | 'pm')}>
+              <option value="am">Morning</option>
+              <option value="pm">Afternoon</option>
+            </select>
+          </label>
+        )}
         <label>
           Reason
           <textarea
@@ -83,14 +159,18 @@ export function LeaveForm({ uid, today }: { uid: string; today: string }) {
             placeholder="Add a brief note (optional)"
           />
         </label>
+        <p className="leave-footnote" aria-live="polite">
+          {preview.text ?? preview.error}
+        </p>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
-        <button className="btn primary" disabled={busy}>
-          {busy ? 'Saving…' : 'Record leave'}
+        <button className="btn primary" disabled={busy || preview.error !== null}>
+          {busy ? 'Submitting…' : 'Submit leave request'}
           <ArrowRight size={15} />
         </button>
       </form>
       <div className="leave-footnote">
-        <ShieldCheck size={14} /> Your leave record is visible to you and authorized admins.
+        <ShieldCheck size={14} /> Sundays{excludeHolidays ? ' and holidays' : ''} are not counted. Your leave record is
+        visible to you and authorized admins.
       </div>
     </Card>
   );

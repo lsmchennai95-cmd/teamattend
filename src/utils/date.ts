@@ -1,8 +1,8 @@
 import dayjs, { type Dayjs } from 'dayjs';
 import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
-import type { Timestamp } from 'firebase/firestore';
 import { DATE_FORMAT, OFFICE_TIMEZONE } from '@/lib/constants';
+import type { TimestampValue } from '@/types';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -30,14 +30,29 @@ export function timeToMinutes(hhmm: string): number {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-export const formatTime = (ts?: Timestamp | null): string =>
-  ts ? dayjs(ts.toDate()).tz(OFFICE_TIMEZONE).format('hh:mm A') : '—';
+export function toJsDate(ts?: TimestampValue | null): Date | null {
+  if (!ts) return null;
+  if (ts instanceof Date) return ts;
+  if (typeof ts === 'string') {
+    const d = new Date(ts);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof ts === 'object' && typeof ts.toDate === 'function') return ts.toDate();
+  return null;
+}
+
+export const formatTime = (ts?: TimestampValue | null): string => {
+  const d = toJsDate(ts);
+  return d ? dayjs(d).tz(OFFICE_TIMEZONE).format('hh:mm A') : '—';
+};
 
 export const formatDate = (isoDate?: string, pattern = 'ddd, MMM D, YYYY'): string =>
   isoDate ? dayjs(isoDate).format(pattern) : '—';
 
-export const formatDateTime = (ts?: Timestamp | null): string =>
-  ts ? dayjs(ts.toDate()).tz(OFFICE_TIMEZONE).format('MMM D, YYYY hh:mm A') : '—';
+export const formatDateTime = (ts?: TimestampValue | null): string => {
+  const d = toJsDate(ts);
+  return d ? dayjs(d).tz(OFFICE_TIMEZONE).format('MMM D, YYYY hh:mm A') : '—';
+};
 
 export function formatDuration(minutes?: number): string {
   if (!minutes) return '—';

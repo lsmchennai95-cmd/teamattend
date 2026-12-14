@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Check, ShieldCheck } from 'lucide-react';
-import { firebaseConfigError } from '@/lib/firebase';
+import { supabaseConfigError } from '@/services/supabase/client';
 import { Alert } from '@/components/feedback/Alert';
 
 export function AuthCard({
@@ -25,9 +25,9 @@ export function AuthCard({
       <div className="eyebrow">TEAMATTEND WORKSPACE</div>
       <h1>{title}</h1>
       <p className="auth-sub">{subtitle}</p>
-      {firebaseConfigError && (
+      {supabaseConfigError && (
         <div className="auth-config-error">
-          <Alert tone="error">{firebaseConfigError}</Alert>
+          <Alert tone="error">{supabaseConfigError}</Alert>
         </div>
       )}
       {children}
