@@ -11,7 +11,7 @@ import { formatHHmm, parseHHmm } from '@/lib/time';
 import { validateOfficeConfig, WEEKDAY_NAMES, type OfficeConfig } from '@/lib/officeSettings';
 import { toErrorMessage } from '@/utils/errors';
 import { useOfficeConfig } from '../officeConfigContext';
-import { saveOfficeSettings } from '../services/settingsService';
+import { saveOfficeSettings } from '@/services/supabase/office-settings.service';
 
 /** Working hours and attendance rules. Super Admin edits (audited); everyone else reads. */
 export default function OfficeSettingsPage() {
@@ -129,7 +129,7 @@ function SettingsEditor({
     if (problems.length) return;
     setBusy(true);
     try {
-      await saveOfficeSettings(c, raw, user?.uid ?? '');
+      await saveOfficeSettings(c, raw, user?.id ?? '');
       notify('Office settings saved. Open months now use the new rules; closed months are unchanged.');
       onDone();
     } catch (e) {

@@ -6,26 +6,30 @@ import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
 import { useToast } from '@/contexts/toastContext';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { useCan } from '@/features/auth/hooks/useCan';
 import { roleLabel } from '@/features/auth/roleHome';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import type { RegistrationRequest, UserProfile } from '@/types';
 import { formatDate, formatDateTime } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
 import { EditEmployeeDialog } from '../components/EditEmployeeDialog';
 import { EmployeeForm } from '../components/EmployeeForm';
+import { RoleDialog } from '../components/RoleDialog';
 import { usePendingRequests, useUsers } from '../hooks/useEmployees';
-import { approveRegistrationRequest, createEmployee, setEmployeeStatus } from '../services/employeeService';
+import { approveRegistrationRequest, createEmployee, setEmployeeStatus } from '@/services/supabase/employees.service';
 
 type FormState = { mode: 'create' } | { mode: 'approve'; request: RegistrationRequest } | null;
 
 export default function EmployeesPage() {
   const { user } = useSession();
+  const canManageAdmins = useCan('manageAdmins');
   const { notify } = useToast();
   const users = useUsers();
   const requests = usePendingRequests();
   const [form, setForm] = useState<FormState>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserProfile | null>(null);
+  const [roleEditing, setRoleEditing] = useState<UserProfile | null>(null);
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
 
@@ -37,7 +41,7 @@ export default function EmployeesPage() {
     [users.data, type, status],
   );
   const employeeIds = useMemo(() => users.data.map((u) => u.employeeId).filter(Boolean), [users.data]);
-  const actorUid = user?.uid ?? '';
+  const actorUid = user?.id ?? '';
 
   const toggleStatus = async (employee: UserProfile) => {
     const next = employee.accountStatus === 'active' ? 'inactive' : 'active';
@@ -80,21 +84,29 @@ export default function EmployeesPage() {
     {
       key: 'actions',
       header: '',
-      render: (r) =>
-        r.role === 'employee' ? (
-          <div className="action-row">
-            <button className="btn subtle table-action" onClick={() => setEditing(r)}>
-              Edit
+      render: (r) => (
+        <div className="action-row">
+          {r.role === 'employee' && (
+            <>
+              <button className="btn subtle table-action" onClick={() => setEditing(r)}>
+                Edit
+              </button>
+              <button
+                className="btn subtle table-action"
+                disabled={busyUid === r.uid}
+                onClick={() => void toggleStatus(r)}
+              >
+                {r.accountStatus === 'active' ? 'Deactivate' : 'Activate'}
+              </button>
+            </>
+          )}
+          {canManageAdmins && r.uid !== actorUid && (
+            <button className="btn subtle table-action" onClick={() => setRoleEditing(r)}>
+              Role
             </button>
-            <button
-              className="btn subtle table-action"
-              disabled={busyUid === r.uid}
-              onClick={() => void toggleStatus(r)}
-            >
-              {r.accountStatus === 'active' ? 'Deactivate' : 'Activate'}
-            </button>
-          </div>
-        ) : null,
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -146,6 +158,7 @@ export default function EmployeesPage() {
         />
       )}
       {editing && <EditEmployeeDialog employee={editing} actorUid={actorUid} onClose={() => setEditing(null)} />}
+      {roleEditing && <RoleDialog user={roleEditing} onClose={() => setRoleEditing(null)} />}
       <DataTable
         rows={rows}
         columns={employeeColumns}

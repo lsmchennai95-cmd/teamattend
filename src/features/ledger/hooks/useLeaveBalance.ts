@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { subscribeEmployeeAttendanceRange } from '@/features/attendance/services/attendanceService';
+import { subscribeEmployeeAttendanceRange } from '@/services/supabase/attendance.service';
 import { useMyLeave } from '@/features/leave/hooks/useLeave';
-import { loadAllPolicies } from '@/features/policies/services/policyService';
+import { loadAllPolicies } from '@/services/supabase/leave-policy.service';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { computeBalance, type BalanceView } from '@/lib/balance';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import { addMonths, monthFirst, monthOfKey } from '@/lib/time';
 import { attendanceFacts, policyAssignments } from '@/lib/normalize';
 import type { Policy } from '@/lib/policies';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Attendance, LedgerTransaction, UserProfile } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
-import { subscribeLedger } from '../services/ledgerService';
+import { subscribeLedger } from '@/services/supabase/leave.service';
 
 /** Every leave policy with its versions, loaded once per mount. */
 export function usePolicies() {

@@ -5,7 +5,7 @@ import { useToast } from '@/contexts/toastContext';
 import { monthOfKey } from '@/lib/time';
 import { officeToday } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { addAdjustment } from '../services/ledgerService';
+import { addAdjustment } from '@/services/supabase/leave.service';
 
 /** Signed balance adjustment with a mandatory reason (the way to fix a closed month). */
 export function AdjustmentDialog({

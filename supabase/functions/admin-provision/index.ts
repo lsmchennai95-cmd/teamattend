@@ -19,13 +19,76 @@ interface ProvisionPayload {
   permissions?: string[];
 }
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+const CORS_ALLOW_HEADERS = 'authorization, x-client-info, apikey, content-type';
+const CORS_ALLOW_METHODS = 'POST, OPTIONS';
+
+/**
+ * Parses explicit allowed frontend origins from `ALLOWED_ORIGIN` (comma-separated).
+ * Rejects wildcard `*` and invalid URLs; never reflects untrusted request origins.
+ */
+function parseAllowedOrigins(raw: string | undefined): Set<string> {
+  const allowed = new Set<string>();
+  for (const token of (raw ?? '').split(',')) {
+    const trimmed = token.trim();
+    if (!trimmed || trimmed === '*') continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        allowed.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin entries
+    }
+  }
+  return allowed;
+}
+
+function resolveCors(req: Request): { allowed: boolean; headers: Record<string, string> } {
+  const requestOrigin = req.headers.get('Origin')?.trim() ?? '';
+  const allowedOrigins = parseAllowedOrigins(Deno.env.get('ALLOWED_ORIGIN'));
+  const baseHeaders: Record<string, string> = { Vary: 'Origin' };
+
+  if (!requestOrigin) {
+    // Non-browser caller (no Origin header): disallow preflight, allow POST to proceed through JWT checks without AC-Allow-Origin
+    return { allowed: req.method !== 'OPTIONS', headers: baseHeaders };
+  }
+
+  let normalizedOrigin = '';
+  try {
+    normalizedOrigin = new URL(requestOrigin).origin;
+  } catch {
+    return { allowed: false, headers: baseHeaders };
+  }
+
+  if (!allowedOrigins.has(normalizedOrigin)) {
+    return { allowed: false, headers: baseHeaders };
+  }
+
+  return {
+    allowed: true,
+    headers: {
+      ...baseHeaders,
+      'Access-Control-Allow-Origin': normalizedOrigin,
+      'Access-Control-Allow-Headers': CORS_ALLOW_HEADERS,
+      'Access-Control-Allow-Methods': CORS_ALLOW_METHODS,
+    },
+  };
+}
 
 Deno.serve(async (req) => {
+  const cors = resolveCors(req);
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { ...cors.headers, 'Content-Type': 'application/json' },
+    });
+
+  if (!cors.allowed) {
+    return json(403, { error: 'Origin not allowed.' });
+  }
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: cors.headers });
+  }
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed' });
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');

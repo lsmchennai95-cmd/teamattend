@@ -10,12 +10,12 @@ import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import { isDateKey, weekdayOfKey } from '@/lib/time';
 import type { Holiday } from '@/types';
 import { formatDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { saveHoliday, subscribeAllHolidays } from '../services/holidayService';
+import { saveHoliday, subscribeAllHolidays } from '@/services/supabase/office-settings.service';
 
 /**
  * Office holidays (Super Admin and Admin). One holiday per date (the document id is the date). A holiday
@@ -45,7 +45,7 @@ export default function HolidaysPage() {
     setBusy(h.id);
     try {
       const active = h.active === false;
-      await saveHoliday({ date: h.date, name: h.name, active }, user?.uid ?? '');
+      await saveHoliday({ date: h.date, name: h.name, active }, user?.id ?? '');
       notify(`${h.name} ${active ? 'restored' : 'retired'}.`);
     } catch (e) {
       notify(toErrorMessage(e, 'Could not update the holiday.'), 'error');
@@ -116,7 +116,7 @@ export default function HolidaysPage() {
       {adding && (
         <AddHolidayDialog
           existing={new Set(holidays.data.map((h) => h.id))}
-          actorUid={user?.uid ?? ''}
+          actorUid={user?.id ?? ''}
           onClose={() => setAdding(false)}
         />
       )}

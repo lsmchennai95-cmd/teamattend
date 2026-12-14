@@ -9,18 +9,19 @@ import { useEmployeeDirectory } from '@/features/employees/hooks/useEmployees';
 import type { LeaveType } from '@/types';
 import { AdminLeaveDialog } from '../components/AdminLeaveDialog';
 import { CancelLeaveDialog } from '../components/CancelLeaveDialog';
+import { ReviewLeaveDialog } from '../components/ReviewLeaveDialog';
 import { LEAVE_COLUMNS, type LeaveRow } from '../components/leaveColumns';
 import { useAllLeave } from '../hooks/useLeave';
-import { sortByStartDesc } from '../services/leaveRecordService';
+import { sortByStartDesc } from '@/services/supabase/leave.service';
 
 type Row = LeaveRow & { employeeName: string };
 
 const TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
 
-/** All leave, filterable by employee, type, status and date; admins add, correct and cancel with a reason. */
+/** All leave, filterable by employee, type, status and date; admins approve, reject, add, correct and cancel with a reason. */
 export default function AdminLeaveRecordsPage() {
   const { user } = useSession();
-  const actorUid = user?.uid ?? '';
+  const actorUid = user?.id ?? '';
   const canManage = useCan('manageLeave');
   const leave = useAllLeave();
   const directory = useEmployeeDirectory();
@@ -40,6 +41,7 @@ export default function AdminLeaveRecordsPage() {
     setParams(next, { replace: true });
   };
   const [adding, setAdding] = useState(false);
+  const [reviewing, setReviewing] = useState<Row | null>(null);
   const [cancelling, setCancelling] = useState<Row | null>(null);
   const [correcting, setCorrecting] = useState<Row | null>(null);
 
@@ -75,17 +77,34 @@ export default function AdminLeaveRecordsPage() {
     {
       key: 'actions',
       header: '',
-      render: (r) =>
-        canManage && r.status !== 'cancelled' ? (
-          <div className="action-row">
-            <button className="btn subtle table-action" onClick={() => setCorrecting(r)}>
-              Correct
-            </button>
-            <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
-              Cancel
-            </button>
-          </div>
-        ) : null,
+      render: (r) => {
+        if (!canManage) return null;
+        if (r.status === 'pending') {
+          return (
+            <div className="action-row">
+              <button className="btn primary table-action" onClick={() => setReviewing(r)}>
+                Review
+              </button>
+              <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
+                Cancel
+              </button>
+            </div>
+          );
+        }
+        if (r.status === 'approved' || r.status === 'recorded') {
+          return (
+            <div className="action-row">
+              <button className="btn subtle table-action" onClick={() => setCorrecting(r)}>
+                Correct
+              </button>
+              <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
+                Cancel
+              </button>
+            </div>
+          );
+        }
+        return null;
+      },
     },
   ];
   const filtered = Object.values(filter).some(Boolean);
@@ -136,7 +155,9 @@ export default function AdminLeaveRecordsPage() {
             </select>
             <select value={filter.status} onChange={(e) => setFilter('status', e.target.value)} aria-label="Status">
               <option value="">Any status</option>
-              <option value="recorded">Recorded</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
               <option value="cancelled">Cancelled</option>
             </select>
             <label>
@@ -151,6 +172,13 @@ export default function AdminLeaveRecordsPage() {
         }
       />
       {adding && <AdminLeaveDialog employees={employees} actorUid={actorUid} onClose={() => setAdding(false)} />}
+      {reviewing && (
+        <ReviewLeaveDialog
+          record={reviewing}
+          employeeName={reviewing.employeeName}
+          onClose={() => setReviewing(null)}
+        />
+      )}
       {correcting && (
         <AdminLeaveDialog
           employees={directory.data}

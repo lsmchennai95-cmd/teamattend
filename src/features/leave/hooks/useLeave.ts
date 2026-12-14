@@ -1,8 +1,14 @@
 import { useCallback } from 'react';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
-import type { WithId } from '@/lib/firebase';
-import type { LeaveRecord } from '@/types';
-import { subscribeAllLeave, subscribeLeaveStartingBy, subscribeMyLeave } from '../services/leaveRecordService';
+import type { WithId } from '@/services/supabase/realtime';
+import type { LeaveRecord, LeaveTypeOption } from '@/types';
+import {
+  subscribeActiveLeaveTypes,
+  subscribeAllLeave,
+  subscribeLeaveStartingBy,
+  subscribeLeaveTypes,
+  subscribeMyLeave,
+} from '@/services/supabase/leave.service';
 
 type Rows = WithId<LeaveRecord>[];
 
@@ -26,4 +32,12 @@ export function useLeaveOn(date: string) {
     [date],
   );
   return useLiveQuery<Rows>(subscribe, []);
+}
+
+export function useLeaveTypes() {
+  return useLiveQuery<WithId<LeaveTypeOption>[]>(subscribeLeaveTypes, []);
+}
+
+export function useActiveLeaveTypes() {
+  return useLiveQuery<WithId<LeaveTypeOption>[]>(subscribeActiveLeaveTypes, []);
 }

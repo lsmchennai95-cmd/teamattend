@@ -250,8 +250,8 @@ export default function AdminDashboardPage() {
       </div>
 
       <div className="data-note">
-        <ShieldCheck size={15} aria-hidden="true" /> Admin data is available only to authorized accounts configured by
-        your Firebase project.
+        <ShieldCheck size={15} aria-hidden="true" /> Admin data is available only to authorized TeamAttend
+        administrators.
       </div>
     </>
   );

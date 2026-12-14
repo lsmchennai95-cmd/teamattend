@@ -23,7 +23,7 @@ export const supabaseReady = missingSupabaseEnv.length === 0;
 
 export const supabaseConfigError = supabaseReady
   ? null
-  : `Supabase is not configured. Set ${missingSupabaseEnv.join(', ')} in .env.local and restart the dev server.`;
+  : `Supabase is not configured. Set ${missingSupabaseEnv.join(', ')} in .env and restart the dev server.`;
 
 export class SupabaseNotConfiguredError extends Error {
   constructor() {

@@ -13,7 +13,7 @@ import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { nextClosableMonth } from '@/lib/ledger';
 import { monthOfKey } from '@/lib/time';
 import { toErrorMessage } from '@/utils/errors';
-import { closeMonth, previewMonthClose, type MonthClosePreview, type MonthCloseRow } from '../services/ledgerService';
+import { closeMonth, previewMonthClose, type MonthClosePreview, type MonthCloseRow } from '@/services/supabase/leave.service';
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
@@ -63,7 +63,7 @@ export default function MonthClosePage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await closeMonth(preview.month, user?.uid ?? '', ctx);
+      const result = await closeMonth(preview.month, user?.id ?? '', ctx);
       notify(`${result.month} closed for ${result.closed} employee(s).`);
       setPreview(null);
       setConfirming(false);

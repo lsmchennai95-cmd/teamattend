@@ -3,11 +3,11 @@ import { Alert } from '@/components/feedback/Alert';
 import { Dialog } from '@/components/ui/Dialog';
 import { useToast } from '@/contexts/toastContext';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import type { LeaveRecord } from '@/types';
 import { formatDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { cancelLeave } from '../services/leaveRecordService';
+import { cancelLeaveRequest } from '@/services/supabase/leave.service';
 
 /** Admin cancels a leave record: its days are released and its charge reversed, with a reason and audit. */
 export function CancelLeaveDialog({
@@ -35,7 +35,7 @@ export function CancelLeaveDialog({
     setBusy(true);
     setError(null);
     try {
-      await cancelLeave(record.id, reason, actorUid, config.lastClosedMonth);
+      await cancelLeaveRequest(record.id, reason, actorUid, config.lastClosedMonth);
       notify(`Leave for ${employeeName} cancelled; ${record.duration} day(s) returned.`);
       onClose();
     } catch (e) {

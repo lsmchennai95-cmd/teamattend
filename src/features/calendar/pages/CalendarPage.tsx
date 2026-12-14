@@ -8,12 +8,12 @@ import { useSession } from '@/features/auth/hooks/useSession';
 import { useMyLeave } from '@/features/leave/hooks/useLeave';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Holiday } from '@/types';
 import { monthBounds, officeNow } from '@/utils/date';
 import { MonthCalendar } from '../components/MonthCalendar';
-import { subscribeHolidays } from '../services/holidayService';
+import { subscribeHolidays } from '@/services/supabase/office-settings.service';
 
 export default function CalendarPage() {
   const { profile } = useSession();

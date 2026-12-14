@@ -4,7 +4,7 @@ import { useSession } from '@/features/auth/hooks/useSession';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { toErrorMessage } from '@/utils/errors';
-import { clockIn, clockInBlockedReason, clockOut } from '../services/attendanceService';
+import { clockIn, clockInBlockedReason, clockOut } from '@/services/supabase/attendance.service';
 
 /** Clock-in / clock-out actions with busy state and toast feedback. */
 export function useClock() {
@@ -32,11 +32,11 @@ export function useClock() {
     blockedReason: clockInBlockedReason(today, config, holidays),
     clockIn: () =>
       profile
-        ? run(() => clockIn(profile, config, holidays), 'Clocked in successfully.', 'Could not clock in.')
+        ? run(() => clockIn(), 'Clocked in successfully.', 'Could not clock in.')
         : Promise.resolve(),
-    clockOut: (date: string) =>
+    clockOut: () =>
       profile
-        ? run(() => clockOut(profile.uid, date), 'Clocked out successfully.', 'Could not clock out.')
+        ? run(() => clockOut(), 'Clocked out successfully.', 'Could not clock out.')
         : Promise.resolve(),
   };
 }

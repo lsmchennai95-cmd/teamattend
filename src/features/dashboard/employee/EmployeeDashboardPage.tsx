@@ -31,7 +31,7 @@ import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { workingMinutesBetween } from '@/services/attendance/lateness';
 import { leaveDaysByDate, leaveDaysInRange } from '@/services/leave/leaveUsage';
 import { attendanceStats } from '@/services/reports/monthlyReport';
-import { formatDate, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
+import { formatDate, formatDuration, formatTime, monthBounds, officeNow, toJsDate } from '@/utils/date';
 import { LeaveBalanceCard } from './components/LeaveBalanceCard';
 import { RecentActivityCard } from './components/RecentActivityCard';
 
@@ -85,7 +85,8 @@ export default function EmployeeDashboardPage() {
   const elapsedMinutes = useMemo(() => {
     if (!attendance?.clockInAt) return 0;
     if (attendance.clockOutAt) return attendance.workingMinutes;
-    return workingMinutesBetween(attendance.clockInAt.toDate(), new Date());
+    const clockInDate = toJsDate(attendance.clockInAt);
+    return clockInDate ? workingMinutesBetween(clockInDate, new Date()) : 0;
   }, [attendance]);
 
   const clockCaption = clockedOut ? 'CLOCKED OUT AT' : clockedIn ? 'CLOCKED IN AT' : 'TODAY’S CLOCK';
@@ -141,7 +142,7 @@ export default function EmployeeDashboardPage() {
         actionLabel={actionLabel}
         actionDisabled={actionDisabled}
         actionTitle={!clockedIn && clock.blockedReason ? clock.blockedReason : undefined}
-        onAction={() => (clockedIn ? void clock.clockOut(today) : void clock.clockIn())}
+        onAction={() => (clockedIn ? void clock.clockOut() : void clock.clockIn())}
         extra={todayRow.error ? <InlineError message={todayRow.error} onRetry={todayRow.retry} /> : undefined}
       />
 
@@ -167,7 +168,7 @@ export default function EmployeeDashboardPage() {
           fullWidth
           className="mobile-clock-btn"
           disabled={actionDisabled}
-          onClick={() => (clockedIn ? void clock.clockOut(today) : void clock.clockIn())}
+          onClick={() => (clockedIn ? void clock.clockOut() : void clock.clockIn())}
         >
           <Clock3 size={18} aria-hidden="true" />
           <span>{actionLabel}</span>
@@ -184,7 +185,7 @@ export default function EmployeeDashboardPage() {
             subtitle={clockedOut ? 'Done today' : clockedIn ? 'Clock out' : 'Clock in'}
             tone="green"
             onClick={() => {
-              if (!actionDisabled) void (clockedIn ? clock.clockOut(today) : clock.clockIn());
+              if (!actionDisabled) void (clockedIn ? clock.clockOut() : clock.clockIn());
             }}
           />
           <QuickTile

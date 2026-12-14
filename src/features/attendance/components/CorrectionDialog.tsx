@@ -7,7 +7,7 @@ import { isHHmm, istInstant, monthOfKey } from '@/lib/time';
 import type { UserProfile } from '@/types';
 import { formatDate, officeToday } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { correctAttendance } from '../services/attendanceService';
+import { correctAttendance } from '@/services/supabase/attendance.service';
 
 export interface CorrectionTarget {
   /** Preset employee and date (correcting an existing row); omit both to add a missing day. */

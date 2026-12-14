@@ -1,0 +1,667 @@
+import { evaluateMonth, summarizeDays, type AttendanceFacts, type HolidayMap } from '@/lib/attendanceRules';
+import { planMonthClose, type LedgerEntry, type MonthClosePlan } from '@/lib/ledger';
+import {
+  assertOpenMonth,
+  LeaveRuleError,
+  planLeave,
+  validateLeaveReason,
+  type LeavePlan,
+} from '@/lib/leaveRules';
+import { attendanceFacts, normalizeLeaveRecord, policyAssignments } from '@/lib/normalize';
+import type { OfficeConfig } from '@/lib/officeSettings';
+import { resolvePolicy } from '@/lib/policies';
+import { addDays, addMonths, isMonthKey, istMonthKey, monthFirst, monthLast, monthOfKey } from '@/lib/time';
+import { leaveDaysByDate } from '@/services/leave/leaveUsage';
+import type {
+  Attendance,
+  LeaveRecord,
+  LeaveRequestStatus,
+  LeaveType,
+  LeaveTypeOption,
+  LedgerTransaction,
+  MonthlySummary,
+} from '@/types';
+import { requireSupabase } from './client';
+import { fetchAllEmployees, resolveEmployeeDbId } from './employees.service';
+import { loadAllPolicies } from './leave-policy.service';
+import { fetchActiveSettings } from './office-settings.service';
+import { subscribeTable, toServiceError, type Unsubscribe, type WithId } from './realtime';
+
+type Rows = WithId<LeaveRecord>[];
+type OnError = (error: Error) => void;
+
+interface LeaveTypeDbRow {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  counts_toward_balance: boolean;
+  allow_half_day: boolean;
+  is_active: boolean;
+}
+
+interface LeaveRequestDbRow {
+  id: string;
+  employee_id: string;
+  leave_type_id: string;
+  start_date: string;
+  end_date: string;
+  duration_mode: 'full_day' | 'half_day' | 'multiple_days';
+  session: 'am' | 'pm' | null;
+  total_days: number;
+  reason: string;
+  status: LeaveRequestStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  employee: { profile_id: string } | null;
+  leave_type: { id: string; code: string; name: string } | null;
+  days?: Array<{ leave_date: string }>;
+}
+
+const LEAVE_SELECT = `
+  id, employee_id, leave_type_id, start_date, end_date, duration_mode, session,
+  total_days, reason, status, reviewed_by, reviewed_at, review_note,
+  created_by, created_at, updated_at,
+  employee:employees!leave_requests_employee_id_fkey(profile_id),
+  leave_type:leave_types!leave_requests_leave_type_id_fkey(id, code, name),
+  days:leave_request_days(leave_date)
+`;
+
+const fromDurationMode = (mode: LeaveRequestDbRow['duration_mode']): LeaveType => {
+  if (mode === 'half_day') return 'Half Day';
+  if (mode === 'multiple_days') return 'Multiple Days';
+  return 'Full Day';
+};
+
+const toDurationMode = (t: LeaveType): LeaveRequestDbRow['duration_mode'] => {
+  if (t === 'Half Day') return 'half_day';
+  if (t === 'Multiple Days') return 'multiple_days';
+  return 'full_day';
+};
+
+function mapLeaveRow(r: LeaveRequestDbRow): WithId<LeaveRecord> {
+  const dates = (r.days ?? []).map((d) => d.leave_date).sort();
+  return normalizeLeaveRecord({
+    id: r.id,
+    employeeUid: r.employee?.profile_id ?? r.employee_id,
+    startDate: r.start_date,
+    endDate: r.end_date,
+    leaveType: fromDurationMode(r.duration_mode),
+    leaveTypeId: r.leave_type_id,
+    leaveTypeName: r.leave_type?.name,
+    duration: Number(r.total_days),
+    reason: r.reason ?? '',
+    status: r.status,
+    session: r.session ?? undefined,
+    dates: dates.length ? dates : undefined,
+    reviewedBy: r.reviewed_by,
+    reviewedAt: r.reviewed_at,
+    reviewNote: r.review_note,
+    cancelReason: r.status === 'cancelled' || r.status === 'rejected' ? (r.review_note ?? undefined) : undefined,
+    createdBy: r.created_by ?? undefined,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Leave Types
+// ---------------------------------------------------------------------------
+export async function fetchLeaveTypes(activeOnly = false): Promise<LeaveTypeOption[]> {
+  const client = requireSupabase();
+  let q = client
+    .from('leave_types')
+    .select('id, code, name, description, counts_toward_balance, allow_half_day, is_active')
+    .order('name', { ascending: true });
+  if (activeOnly) q = q.eq('is_active', true);
+  const { data, error } = await q;
+  if (error) throw toServiceError(error, 'Could not load leave types.');
+  return (data ?? []).map((r) => {
+    const row = r as LeaveTypeDbRow;
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      description: row.description,
+      countsTowardBalance: row.counts_toward_balance,
+      allowHalfDay: row.allow_half_day,
+      isActive: row.is_active,
+    };
+  });
+}
+
+export function subscribeLeaveTypes(onData: (rows: LeaveTypeOption[]) => void, onError: OnError): Unsubscribe {
+  return subscribeTable('leave_types', ['leave_types'], () => fetchLeaveTypes(false), onData, onError);
+}
+
+export function subscribeActiveLeaveTypes(onData: (rows: LeaveTypeOption[]) => void, onError: OnError): Unsubscribe {
+  return subscribeTable('leave_types/active', ['leave_types'], () => fetchLeaveTypes(true), onData, onError);
+}
+
+export async function saveLeaveType(input: {
+  id?: string;
+  code: string;
+  name: string;
+  description?: string;
+  countsTowardBalance: boolean;
+  allowHalfDay: boolean;
+  isActive: boolean;
+}): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client.rpc('save_leave_type', {
+    p_id: input.id ?? null,
+    p_code: input.code,
+    p_name: input.name,
+    p_description: input.description ?? '',
+    p_counts_toward_balance: input.countsTowardBalance,
+    p_allow_half_day: input.allowHalfDay,
+    p_is_active: input.isActive,
+  });
+  if (error) throw toServiceError(error, 'Could not save leave type.');
+}
+
+// ---------------------------------------------------------------------------
+// Leave Requests Queries & Subscriptions
+// ---------------------------------------------------------------------------
+export async function fetchMyLeave(uid: string): Promise<Rows> {
+  const client = requireSupabase();
+  const empId = await resolveEmployeeDbId(uid);
+  const { data, error } = await client
+    .from('leave_requests')
+    .select(LEAVE_SELECT)
+    .eq('employee_id', empId)
+    .order('start_date', { ascending: false });
+  if (error) throw toServiceError(error, 'Could not load leave records.');
+  return ((data ?? []) as unknown as LeaveRequestDbRow[]).map(mapLeaveRow);
+}
+
+export function subscribeMyLeave(uid: string, onData: (rows: Rows) => void, onError: OnError): Unsubscribe {
+  return subscribeTable(
+    `leave_requests?uid=${uid}`,
+    ['leave_requests', 'leave_request_days'],
+    () => fetchMyLeave(uid),
+    onData,
+    onError,
+  );
+}
+
+export async function fetchAllLeave(): Promise<Rows> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('leave_requests')
+    .select(LEAVE_SELECT)
+    .order('start_date', { ascending: false });
+  if (error) throw toServiceError(error, 'Could not load team leave records.');
+  return ((data ?? []) as unknown as LeaveRequestDbRow[]).map(mapLeaveRow);
+}
+
+export function subscribeAllLeave(onData: (rows: Rows) => void, onError: OnError): Unsubscribe {
+  return subscribeTable('leave_requests', ['leave_requests', 'leave_request_days'], fetchAllLeave, onData, onError);
+}
+
+export function subscribeLeaveStartingBy(date: string, onData: (rows: Rows) => void, onError: OnError): Unsubscribe {
+  return subscribeTable(
+    `leave_requests?startDate<=${date}`,
+    ['leave_requests'],
+    async () => {
+      const client = requireSupabase();
+      const { data, error } = await client
+        .from('leave_requests')
+        .select(LEAVE_SELECT)
+        .lte('start_date', date)
+        .in('status', ['approved', 'pending'])
+        .order('start_date', { ascending: false });
+      if (error) throw toServiceError(error, 'Could not load active leave.');
+      return ((data ?? []) as unknown as LeaveRequestDbRow[]).map(mapLeaveRow);
+    },
+    onData,
+    onError,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Leave Mutations (RPCs)
+// ---------------------------------------------------------------------------
+export interface LeaveInput {
+  type: LeaveType;
+  leaveTypeId?: string;
+  startDate: string;
+  endDate: string;
+  session?: 'am' | 'pm';
+  reason: string;
+}
+
+export interface LeaveContext {
+  config: OfficeConfig;
+  holidays: HolidayMap;
+  excludeHolidays: boolean;
+}
+
+export function previewLeave(input: LeaveInput, ctx: LeaveContext): LeavePlan {
+  const plan = planLeave(
+    { type: input.type, startDate: input.startDate, endDate: input.endDate, excludeHolidays: ctx.excludeHolidays },
+    ctx.config,
+    ctx.holidays,
+  );
+  assertOpenMonth(plan.startDate, ctx.config.lastClosedMonth);
+  return plan;
+}
+
+async function resolveDefaultLeaveTypeId(explicitId?: string): Promise<string> {
+  if (explicitId) return explicitId;
+  const types = await fetchLeaveTypes(true);
+  const fallback = types.find((t) => t.code === 'annual') ?? types[0];
+  if (!fallback) throw new LeaveRuleError('No active leave type is configured.');
+  return fallback.id;
+}
+
+export async function submitLeaveRequest(
+  params: { employeeUid: string; employeeRecordId?: string; actorUid: string; byAdmin: boolean; input: LeaveInput },
+  ctx: LeaveContext,
+): Promise<string> {
+  const { employeeUid, employeeRecordId, byAdmin, input } = params;
+  if (!byAdmin && !ctx.config.employeesCanRecordOwnLeave) {
+    throw new LeaveRuleError('Leave is recorded by your administrator.');
+  }
+  const problem = validateLeaveReason(input.reason, byAdmin);
+  if (problem) throw new LeaveRuleError(problem);
+  previewLeave(input, ctx);
+
+  const client = requireSupabase();
+  const leaveTypeId = await resolveDefaultLeaveTypeId(input.leaveTypeId);
+  const targetEmpId = byAdmin ? (employeeRecordId ?? (await resolveEmployeeDbId(employeeUid))) : null;
+
+  const { data, error } = await client.rpc('submit_leave_request', {
+    p_leave_type_id: leaveTypeId,
+    p_start_date: input.startDate,
+    p_end_date: input.type === 'Multiple Days' ? input.endDate : input.startDate,
+    p_duration_mode: toDurationMode(input.type),
+    p_session: input.type === 'Half Day' ? (input.session ?? 'am') : null,
+    p_reason: input.reason.trim(),
+    p_target_employee_id: targetEmpId,
+    p_exclude_holidays: ctx.excludeHolidays,
+  });
+  if (error) throw toServiceError(error, 'Could not submit leave request.');
+  return String((data as { id?: string } | null)?.id ?? '');
+}
+
+export async function reviewLeaveRequest(
+  requestId: string,
+  decision: 'approved' | 'rejected',
+  note = '',
+): Promise<void> {
+  if (decision === 'rejected' && note.trim().length < 5) {
+    throw new LeaveRuleError('Provide a rejection reason of at least 5 characters.');
+  }
+  const client = requireSupabase();
+  const { error } = await client.rpc('review_leave_request', {
+    p_request_id: requestId,
+    p_decision: decision,
+    p_note: note.trim(),
+  });
+  if (error) throw toServiceError(error, `Could not ${decision === 'approved' ? 'approve' : 'reject'} leave request.`);
+}
+
+export async function cancelLeaveRequest(
+  recordId: string,
+  reason: string,
+  _actorUid: string,
+  _lastClosedMonth: string,
+): Promise<void> {
+  void _actorUid;
+  void _lastClosedMonth;
+  const client = requireSupabase();
+  const { error } = await client.rpc('cancel_leave_request', {
+    p_request_id: recordId,
+    p_reason: reason.trim(),
+  });
+  if (error) throw toServiceError(error, 'Could not cancel leave request.');
+}
+
+export async function correctLeave(
+  oldRecordId: string,
+  params: { employeeUid: string; employeeRecordId?: string; actorUid: string; input: LeaveInput },
+  ctx: LeaveContext,
+): Promise<string> {
+  const reason = params.input.reason.trim();
+  if (reason.length < 10) throw new LeaveRuleError('Give a reason of at least 10 characters.');
+  await cancelLeaveRequest(oldRecordId, `Replaced by correction: ${reason}`.slice(0, 300), params.actorUid, ctx.config.lastClosedMonth);
+  const newId = await submitLeaveRequest({ ...params, byAdmin: true }, ctx);
+  await reviewLeaveRequest(newId, 'approved', `Auto-approved correction: ${reason}`.slice(0, 300));
+  return newId;
+}
+
+export const sortByStartDesc = <T extends { startDate: string }>(rows: T[]): T[] =>
+  rows.slice().sort((a, b) => b.startDate.localeCompare(a.startDate));
+
+// ---------------------------------------------------------------------------
+// Ledger, Monthly Summaries & Month Close
+// ---------------------------------------------------------------------------
+interface LedgerDbRow {
+  id: string;
+  employee_id: string;
+  month_key: string;
+  tx_type: LedgerTransaction['type'];
+  amount: number;
+  leave_request_id: string | null;
+  policy_version_id: string | null;
+  reason: string | null;
+  created_by: string | null;
+  created_at: string;
+  employee: { profile_id: string } | null;
+}
+
+export function subscribeLedger(
+  uid: string,
+  onData: (rows: WithId<LedgerTransaction>[]) => void,
+  onError: OnError,
+): Unsubscribe {
+  return subscribeTable(
+    `leave_transactions?uid=${uid}`,
+    ['leave_transactions'],
+    async () => {
+      const client = requireSupabase();
+      const empId = await resolveEmployeeDbId(uid);
+      const { data, error } = await client
+        .from('leave_transactions')
+        .select(
+          `
+          id, employee_id, month_key, tx_type, amount, leave_request_id, policy_version_id,
+          reason, created_by, created_at,
+          employee:employees!leave_transactions_employee_id_fkey(profile_id)
+        `,
+        )
+        .eq('employee_id', empId)
+        .order('created_at', { ascending: false });
+      if (error) throw toServiceError(error, 'Could not load leave ledger.');
+      return ((data ?? []) as unknown as LedgerDbRow[]).map((r) => ({
+        id: r.id,
+        employeeUid: r.employee?.profile_id ?? r.employee_id,
+        month: r.month_key,
+        type: r.tx_type,
+        amount: Number(r.amount),
+        refId: r.leave_request_id ?? undefined,
+        reason: r.reason ?? undefined,
+        createdBy: r.created_by ?? 'system',
+        createdAt: r.created_at,
+      }));
+    },
+    onData,
+    onError,
+  );
+}
+
+interface SummaryDbRow {
+  id: string;
+  employee_id: string;
+  month_key: string;
+  present_days: number;
+  late_days: number;
+  absent_days: number;
+  half_days: number;
+  leave_used: number;
+  late_deduction: number;
+  accrual: number;
+  opening_balance: number;
+  closing_balance: number;
+  policy_version_id: string | null;
+  closed_by: string;
+  closed_at: string;
+  employee: { profile_id: string } | null;
+  policy_version: { policy_id: string; version_number: number } | null;
+}
+
+export function subscribeSummaries(
+  uid: string,
+  onData: (rows: WithId<MonthlySummary>[]) => void,
+  onError: OnError,
+): Unsubscribe {
+  return subscribeTable(
+    `monthly_summaries?uid=${uid}`,
+    ['monthly_summaries'],
+    async () => {
+      const client = requireSupabase();
+      const empId = await resolveEmployeeDbId(uid);
+      const { data, error } = await client
+        .from('monthly_summaries')
+        .select(
+          `
+          id, employee_id, month_key, present_days, late_days, absent_days, half_days,
+          leave_used, late_deduction, accrual, opening_balance, closing_balance,
+          policy_version_id, closed_by, closed_at,
+          employee:employees!monthly_summaries_employee_id_fkey(profile_id),
+          policy_version:leave_policy_versions(policy_id, version_number)
+        `,
+        )
+        .eq('employee_id', empId)
+        .order('month_key', { ascending: false });
+      if (error) throw toServiceError(error, 'Could not load monthly summaries.');
+      return ((data ?? []) as unknown as SummaryDbRow[]).map((r) => ({
+        id: r.id,
+        employeeUid: r.employee?.profile_id ?? r.employee_id,
+        month: r.month_key,
+        present: r.present_days,
+        late: r.late_days,
+        absent: r.absent_days,
+        halfDay: r.half_days,
+        leaveUsed: Number(r.leave_used),
+        lateDeduction: Number(r.late_deduction),
+        accrual: Number(r.accrual),
+        openingBalance: Number(r.opening_balance),
+        closingBalance: Number(r.closing_balance),
+        policyId: r.policy_version?.policy_id ?? '',
+        version: r.policy_version ? `v${r.policy_version.version_number}` : 'v1',
+        closedBy: r.closed_by,
+        closedAt: r.closed_at,
+      }));
+    },
+    onData,
+    onError,
+  );
+}
+
+export async function addAdjustment(
+  input: { employeeUid: string; month: string; amount: number; reason: string },
+  _actorUid: string,
+): Promise<void> {
+  void _actorUid;
+  if (!isMonthKey(input.month)) throw new Error('Choose a month.');
+  if (!Number.isFinite(input.amount) || input.amount === 0 || !Number.isInteger(input.amount * 2)) {
+    throw new Error('The adjustment must be a non-zero number of days in half-day steps.');
+  }
+  if (input.reason.trim().length < 10) throw new Error('Give a reason of at least 10 characters.');
+
+  const client = requireSupabase();
+  const empId = await resolveEmployeeDbId(input.employeeUid);
+  const { error } = await client.rpc('add_leave_adjustment', {
+    p_employee_id: empId,
+    p_month_key: input.month,
+    p_amount: input.amount,
+    p_reason: input.reason.trim(),
+  });
+  if (error) throw toServiceError(error, 'Could not save balance adjustment.');
+}
+
+export interface MonthCloseRow extends MonthClosePlan {
+  name: string;
+  employeeId: string;
+  policyName: string;
+}
+
+export interface MonthClosePreview {
+  month: string;
+  previous: string;
+  rows: MonthCloseRow[];
+  alreadyClosed: { uid: string; name: string }[];
+  skipped: { uid: string; name: string; reason: string }[];
+}
+
+export async function previewMonthClose(
+  month: string,
+  ctx: { config: OfficeConfig; holidays: HolidayMap; today: string },
+): Promise<MonthClosePreview> {
+  const current = istMonthKey(new Date());
+  if (!isMonthKey(month) || month >= current) throw new Error('Only a past month can be closed.');
+
+  const settings = await fetchActiveSettings();
+  if (!settings) throw new Error('Save the office settings before closing a month.');
+  const last = (settings.lastClosedMonth as string | undefined) ?? '';
+  if (last && month <= last) throw new Error(`${month} is already closed.`);
+  if (last && month !== addMonths(last, 1)) throw new Error(`Close months in order: the next one is ${addMonths(last, 1)}.`);
+
+  const first = monthFirst(month);
+  const end = monthLast(month);
+  const client = requireSupabase();
+
+  const [users, policies, attRes, leaveRows, txRes, sumRes] = await Promise.all([
+    fetchAllEmployees(),
+    loadAllPolicies(),
+    client
+      .from('attendance')
+      .select('employee_id, attendance_date, clock_in_at, clock_out_at, employee:employees!attendance_employee_id_fkey(profile_id)')
+      .gte('attendance_date', first)
+      .lte('attendance_date', end),
+    client
+      .from('leave_requests')
+      .select(LEAVE_SELECT)
+      .gte('start_date', addDays(first, -31))
+      .lte('start_date', end)
+      .eq('status', 'approved'),
+    client
+      .from('leave_transactions')
+      .select('id, idempotency_key, employee_id, month_key, tx_type, amount, employee:employees!leave_transactions_employee_id_fkey(profile_id)'),
+    client
+      .from('monthly_summaries')
+      .select('employee_id, employee:employees!monthly_summaries_employee_id_fkey(profile_id)')
+      .eq('month_key', month),
+  ]);
+
+  if (attRes.error) throw toServiceError(attRes.error);
+  if (leaveRows.error) throw toServiceError(leaveRows.error);
+  if (txRes.error) throw toServiceError(txRes.error);
+  if (sumRes.error) throw toServiceError(sumRes.error);
+
+  if (!last) {
+    const earliest = users
+      .filter((p) => p.role === 'employee' && p.accountStatus === 'active' && p.joiningDate)
+      .map((p) => monthOfKey(p.joiningDate))
+      .sort()[0];
+    if (earliest && month > earliest) {
+      throw new Error(`Close ${earliest} first: months are closed in order from the earliest joining month.`);
+    }
+  }
+
+  const done = new Set(
+    (sumRes.data ?? []).map((d) => {
+      const emp = d.employee as unknown as { profile_id?: string } | null;
+      return emp?.profile_id ?? String(d.employee_id);
+    }),
+  );
+
+  const recordsByUid = new Map<string, Map<string, AttendanceFacts>>();
+  for (const raw of attRes.data ?? []) {
+    const emp = raw.employee as unknown as { profile_id?: string } | null;
+    const uid = emp?.profile_id ?? String(raw.employee_id);
+    if (!recordsByUid.has(uid)) recordsByUid.set(uid, new Map());
+    recordsByUid.get(uid)!.set(String(raw.attendance_date), attendanceFacts(raw as unknown as Attendance));
+  }
+
+  const mappedLeave = ((leaveRows.data ?? []) as unknown as LeaveRequestDbRow[]).map(mapLeaveRow);
+  const leaveByUid = new Map<string, Map<string, number>>();
+  const groupedLeave = new Map<string, LeaveRecord[]>();
+  for (const r of mappedLeave) {
+    const list = groupedLeave.get(r.employeeUid) ?? [];
+    list.push(r);
+    groupedLeave.set(r.employeeUid, list);
+  }
+  for (const [uid, list] of groupedLeave) {
+    leaveByUid.set(uid, leaveDaysByDate(list));
+  }
+
+  const entriesByUid = new Map<string, (LedgerEntry & { id: string })[]>();
+  for (const raw of txRes.data ?? []) {
+    const emp = raw.employee as unknown as { profile_id?: string } | null;
+    const uid = emp?.profile_id ?? String(raw.employee_id);
+    const list = entriesByUid.get(uid) ?? [];
+    list.push({
+      id: String(raw.idempotency_key ?? raw.id),
+      employeeUid: uid,
+      month: String(raw.month_key),
+      type: raw.tx_type as LedgerEntry['type'],
+      amount: Number(raw.amount),
+    });
+    entriesByUid.set(uid, list);
+  }
+
+  const rows: MonthCloseRow[] = [];
+  const alreadyClosed: { uid: string; name: string }[] = [];
+  const skipped: { uid: string; name: string; reason: string }[] = [];
+
+  for (const p of users) {
+    if (p.role !== 'employee' || p.accountStatus !== 'active') continue;
+    if (!p.joiningDate || monthOfKey(p.joiningDate) > month) continue;
+    if (done.has(p.uid)) {
+      alreadyClosed.push({ uid: p.uid, name: p.name });
+      continue;
+    }
+    const resolved = resolvePolicy(policyAssignments(p), p.employmentType, policies, month);
+    if (!resolved) {
+      skipped.push({ uid: p.uid, name: p.name, reason: `No ${p.employmentType} leave policy` });
+      continue;
+    }
+    const evalRows = evaluateMonth(
+      {
+        month,
+        joiningDate: p.joiningDate,
+        today: ctx.today,
+        records: recordsByUid.get(p.uid) ?? new Map(),
+        leave: leaveByUid.get(p.uid) ?? new Map(),
+      },
+      ctx.config,
+      ctx.holidays,
+    );
+    const summary = summarizeDays(evalRows);
+    const plan = planMonthClose({
+      employeeUid: p.uid,
+      month,
+      joiningDate: p.joiningDate,
+      policyId: resolved.policy.id,
+      version: resolved.version,
+      summary,
+      entries: entriesByUid.get(p.uid) ?? [],
+      prorateFirstMonth: ctx.config.prorateFirstMonth,
+    });
+    rows.push({
+      ...plan,
+      name: p.name,
+      employeeId: p.employeeId,
+      policyName: resolved.policy.name,
+    });
+  }
+
+  rows.sort((a, b) => a.name.localeCompare(b.name));
+  return { month, previous: last, rows, alreadyClosed, skipped };
+}
+
+export async function closeMonth(
+  month: string,
+  _actorUid: string,
+  _ctx: { config: OfficeConfig; holidays: HolidayMap; today: string },
+): Promise<{ month: string; closed: number; alreadyClosed: number; skipped: { uid: string; name: string; reason: string }[] }> {
+  void _actorUid;
+  void _ctx;
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('close_month', { p_month_key: month });
+  if (error) throw toServiceError(error, 'Could not close month.');
+  const res = (data as { month?: string; closed?: number } | null) ?? {};
+  return {
+    month: res.month ?? month,
+    closed: res.closed ?? 0,
+    alreadyClosed: 0,
+    skipped: [],
+  };
+}

@@ -1,18 +1,16 @@
-import type { Timestamp } from 'firebase/firestore';
-import type { Attendance, Holiday, LeaveRecord, UserProfile } from '@/types';
+import type { Attendance, Holiday, LeaveRecord, LeaveRequestStatus, UserProfile } from '@/types';
+import { toJsDate } from '@/utils/date';
 import { evaluateDay, type AttendanceFacts, type DayResult, type HolidayMap } from './attendanceRules';
 import type { OfficeConfig } from './officeSettings';
 import type { PolicyAssignment } from './policies';
 import { eachDateKey, isDateKey, weekdayOfKey } from './time';
 
 /**
- * The one normalisation layer for documents read from Firestore (brief rule 5). Legacy documents lack the
- * v2 fields; these functions fill defaults so every caller sees one shape.
+ * Normalisation layer for documents/rows read from Supabase (and legacy Firebase fixtures).
  */
 
 type Raw = Record<string, unknown>;
-const toDate = (v: unknown): Date | null =>
-  v && typeof (v as Timestamp).toDate === 'function' ? (v as Timestamp).toDate() : v instanceof Date ? v : null;
+const toDate = (v: unknown): Date | null => toJsDate(v as Attendance['clockInAt']);
 
 /** Policy assignments, falling back to the legacy single `assignedPolicyId` effective from joining. */
 export function policyAssignments(
@@ -110,12 +108,16 @@ export function leaveDatesOf(r: LeaveDateFields): string[] {
     .filter((d) => weekdayOfKey(d) !== 0);
 }
 
+const KNOWN_LEAVE_STATUSES = new Set<LeaveRequestStatus>(['pending', 'approved', 'rejected', 'cancelled', 'recorded']);
+
 export function normalizeLeaveRecord<T extends Partial<LeaveRecord>>(
   raw: T,
 ): T & Pick<LeaveRecord, 'status' | 'endDate'> & { dates: string[] } {
+  const status: LeaveRequestStatus =
+    raw.status && KNOWN_LEAVE_STATUSES.has(raw.status) ? raw.status : 'recorded';
   return {
     ...raw,
-    status: raw.status === 'cancelled' ? 'cancelled' : 'recorded',
+    status,
     endDate: raw.endDate || raw.startDate || '',
     dates: leaveDatesOf(raw),
   };

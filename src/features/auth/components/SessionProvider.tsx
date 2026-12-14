@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { firebaseReady, subscribeToAuth } from '@/lib/firebase';
 import { NO_CLAIMS } from '@/lib/permissions';
+import { loadSessionDetails, subscribeToAuth } from '@/services/supabase/auth.service';
+import { supabaseReady } from '@/services/supabase/client';
 import { toErrorMessage } from '@/utils/errors';
 import { initialSession, SessionContext } from '../hooks/useSession';
-import { loadSessionDetails } from '../services/authService';
 import type { Session } from '../types';
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session>({ ...initialSession, loading: firebaseReady });
+  const [session, setSession] = useState<Session>({ ...initialSession, loading: supabaseReady });
 
   useEffect(() => {
     let active = true;

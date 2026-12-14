@@ -1,19 +1,22 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ArrowRight, Leaf, ShieldCheck } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { Card } from '@/components/ui/Card';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
+import { useActiveLeaveTypes } from '../hooks/useLeave';
 import type { LeaveType, UserProfile } from '@/types';
 import { monthOfKey } from '@/lib/time';
 import { toErrorMessage } from '@/utils/errors';
-import { previewLeave, recordLeave } from '../services/leaveRecordService';
+import { previewLeave, submitLeaveRequest } from '@/services/supabase/leave.service';
 
 const LEAVE_TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
 
-/** Employee self-entry of leave. Counts working days only (Sundays and, per policy, holidays are skipped). */
+/** Employee leave request form. Counts working days only (Sundays and, per policy, holidays are skipped). */
 export function LeaveForm({ profile, today }: { profile: UserProfile; today: string }) {
   const { config, holidays } = useOfficeConfig();
+  const leaveTypes = useActiveLeaveTypes();
+  const [leaveTypeId, setLeaveTypeId] = useState('');
   const [type, setType] = useState<LeaveType>('Full Day');
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
@@ -24,6 +27,22 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
   const policy = useEmployeePolicy(profile, monthOfKey(start || today));
   const excludeHolidays = policy.resolved?.version.excludeHolidaysFromLeave ?? true;
   const ctx = { config, holidays, excludeHolidays };
+
+  useEffect(() => {
+    if (!leaveTypeId && leaveTypes.data.length > 0) {
+      const def = leaveTypes.data.find((t) => t.code === 'annual') ?? leaveTypes.data[0];
+      if (def) setLeaveTypeId(def.id);
+    }
+  }, [leaveTypeId, leaveTypes.data]);
+
+  const selectedCategory = leaveTypes.data.find((t) => t.id === leaveTypeId);
+  const availableModes = useMemo(
+    () => (selectedCategory?.allowHalfDay === false ? LEAVE_TYPES.filter((m) => m !== 'Half Day') : LEAVE_TYPES),
+    [selectedCategory],
+  );
+  useEffect(() => {
+    if (!availableModes.includes(type)) setType('Full Day');
+  }, [availableModes, type]);
 
   const preview = useMemo(() => {
     try {
@@ -42,17 +61,25 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
     setMessage(null);
     setBusy(true);
     try {
-      await recordLeave(
+      await submitLeaveRequest(
         {
           employeeUid: profile.uid,
+          employeeRecordId: profile.employeeRecordId,
           actorUid: profile.uid,
           byAdmin: false,
-          input: { type, startDate: start, endDate: end, reason, session: type === 'Half Day' ? session : undefined },
+          input: {
+            type,
+            leaveTypeId: leaveTypeId || undefined,
+            startDate: start,
+            endDate: end,
+            reason,
+            session: type === 'Half Day' ? session : undefined,
+          },
         },
         ctx,
       );
       setReason('');
-      setMessage({ tone: 'success', text: 'Leave recorded. Your entry is available in leave history.' });
+      setMessage({ tone: 'success', text: 'Leave request submitted for admin approval.' });
     } catch (err) {
       setMessage({ tone: 'error', text: toErrorMessage(err, 'Could not record leave.') });
     } finally {
@@ -73,10 +100,23 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
     >
       <form className="leave-form" onSubmit={submit}>
         <div className="form-two">
+          {leaveTypes.data.length > 0 && (
+            <label>
+              Leave category
+              <select value={leaveTypeId} onChange={(e) => setLeaveTypeId(e.target.value)}>
+                {leaveTypes.data.map((lt) => (
+                  <option key={lt.id} value={lt.id}>
+                    {lt.name}
+                    {lt.countsTowardBalance ? '' : ' (Unpaid)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
-            Leave type
+            Duration
             <select value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
-              {LEAVE_TYPES.map((t) => (
+              {availableModes.map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>
@@ -124,7 +164,7 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
         </p>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
         <button className="btn primary" disabled={busy || preview.error !== null}>
-          {busy ? 'Saving…' : 'Record leave'}
+          {busy ? 'Submitting…' : 'Submit leave request'}
           <ArrowRight size={15} />
         </button>
       </form>

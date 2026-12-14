@@ -85,6 +85,45 @@ AS $$
     );
 $$;
 
+CREATE OR REPLACE FUNCTION public.current_auth_email()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+  SELECT COALESCE(
+    NULLIF(lower(trim(auth.jwt() ->> 'email')), ''),
+    (SELECT lower(trim(u.email)) FROM auth.users u WHERE u.id = auth.uid())
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_profile_immutable_columns()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
+    IF NEW.id IS DISTINCT FROM OLD.id THEN
+      RAISE EXCEPTION 'Profile ID cannot be modified.';
+    END IF;
+    IF NEW.email IS DISTINCT FROM OLD.email THEN
+      RAISE EXCEPTION 'Only an administrator can change your email address.';
+    END IF;
+    IF NEW.legacy_firebase_uid IS DISTINCT FROM OLD.legacy_firebase_uid THEN
+      RAISE EXCEPTION 'Legacy migration identifier cannot be modified.';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_profiles_guard_immutable
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.guard_profile_immutable_columns();
+
 -- ---------------------------------------------------------------------------
 -- Enable Row-Level Security on ALL exposed tables
 -- ---------------------------------------------------------------------------
@@ -121,7 +160,13 @@ CREATE POLICY profiles_insert ON public.profiles
 CREATE POLICY profiles_update ON public.profiles
   FOR UPDATE TO authenticated
   USING (id = auth.uid() OR public.is_admin())
-  WITH CHECK (id = auth.uid() OR public.is_admin());
+  WITH CHECK (
+    public.is_admin()
+    OR (
+      id = auth.uid()
+      AND email = public.current_auth_email()
+    )
+  );
 
 CREATE POLICY profiles_delete ON public.profiles
   FOR DELETE TO authenticated
@@ -156,7 +201,11 @@ CREATE POLICY reg_requests_select ON public.registration_requests
 
 CREATE POLICY reg_requests_insert ON public.registration_requests
   FOR INSERT TO authenticated
-  WITH CHECK (user_id = auth.uid() AND status = 'pending');
+  WITH CHECK (
+    user_id = auth.uid()
+    AND status = 'pending'
+    AND lower(trim(email)) = public.current_auth_email()
+  );
 
 CREATE POLICY reg_requests_update ON public.registration_requests
   FOR UPDATE TO authenticated
@@ -451,3 +500,21 @@ CREATE POLICY audit_logs_update ON public.audit_logs
 CREATE POLICY audit_logs_delete ON public.audit_logs
   FOR DELETE TO authenticated
   USING (false);
+
+-- ---------------------------------------------------------------------------
+-- Function execution privilege hardening
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.current_employee_id() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_active_employee() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_super_admin() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.has_permission(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.current_auth_email() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.guard_profile_immutable_columns() FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.current_employee_id() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.is_active_employee() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.is_super_admin() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.has_permission(TEXT) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.current_auth_email() TO authenticated, service_role;

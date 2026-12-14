@@ -8,7 +8,7 @@ import { earliestEffectiveFrom, type Policy } from '@/lib/policies';
 import type { UserProfile } from '@/types';
 import { formatDate, officeToday } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { assignPolicy } from '../services/policyService';
+import { assignPolicy } from '@/services/supabase/leave-policy.service';
 
 /**
  * Adds a policy assignment from a date (e.g. trainee → permanent). Earlier assignments stay as history;

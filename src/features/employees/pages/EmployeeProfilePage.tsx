@@ -18,42 +18,47 @@ import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { AdminLeaveDialog } from '@/features/leave/components/AdminLeaveDialog';
 import { CancelLeaveDialog } from '@/features/leave/components/CancelLeaveDialog';
+import { ReviewLeaveDialog } from '@/features/leave/components/ReviewLeaveDialog';
 import { LEAVE_COLUMNS, type LeaveRow } from '@/features/leave/components/leaveColumns';
 import { useMyLeave } from '@/features/leave/hooks/useLeave';
-import { sortByStartDesc } from '@/features/leave/services/leaveRecordService';
+import { sortByStartDesc, subscribeSummaries } from '@/services/supabase/leave.service';
 import { AdjustmentDialog } from '@/features/ledger/components/AdjustmentDialog';
 import { BalanceFigures } from '@/features/ledger/components/BalanceFigures';
 import { useLeaveBalance, usePolicies } from '@/features/ledger/hooks/useLeaveBalance';
-import { subscribeSummaries } from '@/features/ledger/services/ledgerService';
 import { AssignPolicyDialog } from '@/features/policies/components/AssignPolicyDialog';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { evaluateMonth, type DayResult } from '@/lib/attendanceRules';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import { attendanceFacts, policyAssignments } from '@/lib/normalize';
 import { resolvePolicy } from '@/lib/policies';
 import { formatHHmm, istMinutesOfDay, monthOfKey } from '@/lib/time';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Attendance, LedgerTransaction, MonthlySummary, UserProfile } from '@/types';
-import { formatDate, formatDateTime, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
+import { formatDate, formatDateTime, formatDuration, formatTime, monthBounds, officeNow, toJsDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
 import { EditEmployeeDialog } from '../components/EditEmployeeDialog';
+import { RoleDialog } from '../components/RoleDialog';
 import { useEmployeeDirectory } from '../hooks/useEmployees';
-import { setEmployeeStatus } from '../services/employeeService';
+import { setEmployeeStatus } from '@/services/supabase/employees.service';
 
 type DayRow = DayResult & { record: WithId<Attendance> | null };
 
-const hhmm = (ts: Attendance['clockOutAt'] | undefined) => (ts ? formatHHmm(istMinutesOfDay(ts.toDate())) : '');
+const hhmm = (ts: Attendance['clockOutAt'] | undefined) => {
+  const d = toJsDate(ts);
+  return d ? formatHHmm(istMinutesOfDay(d)) : '';
+};
 
 /** Admin view of one employee: profile, balance, and tabs for attendance, leave and monthly summaries. */
 export default function EmployeeProfilePage() {
   const { uid = '' } = useParams();
   const { user } = useSession();
-  const actorUid = user?.uid ?? '';
+  const actorUid = user?.id ?? '';
   const directory = useEmployeeDirectory();
   const employee = directory.byUid.get(uid) ?? null;
   const canAssign = useCan('assignPolicies');
+  const canManageAdmins = useCan('manageAdmins');
   const canManageLeave = useCan('manageLeave');
   const canCorrect = useCan('correctAttendance');
   const { notify } = useToast();
@@ -61,7 +66,7 @@ export default function EmployeeProfilePage() {
   const balance = useLeaveBalance(employee);
   const today = useOfficeToday();
   const [tab, setTab] = useState('attendance');
-  const [dialog, setDialog] = useState<'edit' | 'assign' | 'adjust' | 'leave' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'assign' | 'adjust' | 'leave' | 'role' | null>(null);
   const [busy, setBusy] = useState(false);
 
   const policyNow = useMemo(
@@ -111,6 +116,11 @@ export default function EmployeeProfilePage() {
             <button className="btn ghost" onClick={() => setDialog('edit')}>
               Edit
             </button>
+            {canManageAdmins && (
+              <button className="btn ghost" onClick={() => setDialog('role')}>
+                Role
+              </button>
+            )}
             <button className="btn ghost" disabled={busy} onClick={() => void toggle()}>
               {employee.accountStatus === 'active' ? 'Deactivate' : 'Activate'}
             </button>
@@ -164,6 +174,7 @@ export default function EmployeeProfilePage() {
       </Tabs>
 
       {dialog === 'edit' && <EditEmployeeDialog employee={employee} actorUid={actorUid} onClose={() => setDialog(null)} />}
+      {dialog === 'role' && <RoleDialog user={employee} onClose={() => setDialog(null)} />}
       {dialog === 'assign' && policies && (
         <AssignPolicyDialog
           employee={employee}
@@ -302,6 +313,7 @@ function LeaveTab({
   actorUid: string;
 }) {
   const leave = useMyLeave(employee.uid);
+  const [reviewing, setReviewing] = useState<LeaveRow | null>(null);
   const [cancelling, setCancelling] = useState<LeaveRow | null>(null);
   const [correcting, setCorrecting] = useState<LeaveRow | null>(null);
   const columns: Column<LeaveRow>[] = [
@@ -309,17 +321,34 @@ function LeaveTab({
     {
       key: 'actions',
       header: '',
-      render: (r) =>
-        canManage && r.status !== 'cancelled' ? (
-          <div className="action-row">
-            <button className="btn subtle table-action" onClick={() => setCorrecting(r)}>
-              Correct
-            </button>
-            <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
-              Cancel
-            </button>
-          </div>
-        ) : null,
+      render: (r) => {
+        if (!canManage) return null;
+        if (r.status === 'pending') {
+          return (
+            <div className="action-row">
+              <button className="btn primary table-action" onClick={() => setReviewing(r)}>
+                Review
+              </button>
+              <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
+                Cancel
+              </button>
+            </div>
+          );
+        }
+        if (r.status === 'approved' || r.status === 'recorded') {
+          return (
+            <div className="action-row">
+              <button className="btn subtle table-action" onClick={() => setCorrecting(r)}>
+                Correct
+              </button>
+              <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
+                Cancel
+              </button>
+            </div>
+          );
+        }
+        return null;
+      },
     },
   ];
   const ledgerRows = useMemo(
@@ -355,6 +384,9 @@ function LeaveTab({
         rowKey={(r) => r.id}
         emptyText="No ledger entries yet. Entries appear when leave is recorded and when a month is closed."
       />
+      {reviewing && (
+        <ReviewLeaveDialog record={reviewing} employeeName={employee.name} onClose={() => setReviewing(null)} />
+      )}
       {cancelling && (
         <CancelLeaveDialog
           record={cancelling}

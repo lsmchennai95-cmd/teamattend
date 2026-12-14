@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { missingSupabaseEnv, supabaseConfigError, supabaseReady } from '@/services/supabase/client';
 
 const schemaSql = readFileSync('supabase/migrations/202612110001_initial_schema.sql', 'utf8');
 const rlsSql = readFileSync('supabase/migrations/202612110002_rls_and_helpers.sql', 'utf8');
 const rpcsSql = readFileSync('supabase/migrations/202612110003_domain_rpcs.sql', 'utf8');
 const seedSql = readFileSync('supabase/migrations/202612110004_seed_defaults.sql', 'utf8');
+const adminRpcsSql = readFileSync('supabase/migrations/202612110005_admin_rpcs.sql', 'utf8');
 
 const REQUIRED_TABLES = [
   'profiles',
@@ -88,20 +89,118 @@ describe('PostgreSQL schema & SQL migrations (Phase 2 & 3)', () => {
   });
 
   it('seeds Asia/Kolkata Mon-Fri 10-19, Sat 10-15, Sun off schedule and Trainee/Permanent defaults', () => {
-    expect(seedSql).toContain('"0": {"working": false');
-    expect(seedSql).toContain('"1": {"working": true,  "start": "10:00", "end": "19:00"');
-    expect(seedSql).toContain('"6": {"working": true,  "start": "10:00", "end": "15:00"');
+    const jsonMatch = /'(\{[\s\S]*?\})'::JSONB/.exec(seedSql);
+    expect(jsonMatch).not.toBeNull();
+    const schedule = JSON.parse(jsonMatch![1]) as Record<string, { working: boolean; start: string; end: string; breakMinutes: number; graceMinutes: number }>;
+    expect(schedule['0']).toMatchObject({ working: false, breakMinutes: 0, graceMinutes: 0 });
+    expect(schedule['1']).toMatchObject({ working: true, start: '10:00', end: '19:00', breakMinutes: 60, graceMinutes: 15 });
+    expect(schedule['6']).toMatchObject({ working: true, start: '10:00', end: '15:00', breakMinutes: 0, graceMinutes: 15 });
     expect(seedSql).toContain("'trainee-default'");
     expect(seedSql).toContain("'permanent-default'");
+    expect(seedSql).toContain("''");
+    expect(seedSql).not.toMatch(/false,\s*\r?\n\s*NULL\s*\r?\n\)/);
+    expect(seedSql).toContain('NULL::numeric');
+  });
+
+  it('implements hardened SECURITY DEFINER admin RPCs with audit logging', () => {
+    const adminFns = [
+      'update_employee_profile',
+      'set_employee_account_status',
+      'save_leave_type',
+      'save_office_settings',
+      'save_holiday',
+      'create_leave_policy',
+      'add_leave_policy_version',
+      'set_leave_policy_status',
+      'assign_employee_policy',
+    ];
+    for (const fn of adminFns) {
+      expect(adminRpcsSql).toMatch(new RegExp(`FUNCTION public\\.${fn}\\(`));
+      expect(adminRpcsSql).toMatch(new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\(.*FROM PUBLIC, anon`));
+    }
+    expect(adminRpcsSql).toContain('SET search_path = public');
+    expect(adminRpcsSql).toContain('INSERT INTO public.audit_logs');
+    expect(adminRpcsSql).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE');
+    expect(adminRpcsSql).toContain("v_role IS DISTINCT FROM 'employee'");
+    expect(adminRpcsSql).toContain('REVOKE ALL ON FUNCTION public.next_employee_code() FROM PUBLIC, anon, authenticated');
+    expect(adminRpcsSql).toContain('GRANT EXECUTE ON FUNCTION public.next_employee_code() TO service_role');
+  });
+
+  it('enforces pre-deployment hardening across 0002 (immutable profile cols, email check) and 0003 (grants, self-approval, close_month parity)', () => {
+    // Migration 0002 hardening
+    expect(rlsSql).toContain('FUNCTION public.guard_profile_immutable_columns()');
+    expect(rlsSql).toContain('trg_profiles_guard_immutable');
+    expect(rlsSql).toContain('IF NEW.email IS DISTINCT FROM OLD.email');
+    expect(rlsSql).toContain('IF NEW.legacy_firebase_uid IS DISTINCT FROM OLD.legacy_firebase_uid');
+    expect(rlsSql).toContain('lower(trim(email)) = public.current_auth_email()');
+    expect(rlsSql).toContain('REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC, anon');
+    expect(rlsSql).toContain('REVOKE ALL ON FUNCTION public.guard_profile_immutable_columns() FROM PUBLIC, anon, authenticated');
+
+    // Migration 0003 hardening
+    expect(rpcsSql).toContain("IF p_decision = 'approved' AND v_emp.profile_id = auth.uid()");
+    expect(rpcsSql).toContain('Administrators cannot approve their own leave requests.');
+    expect(rpcsSql).toContain('REVOKE ALL ON FUNCTION public.recompute_employee_balance(UUID) FROM PUBLIC, anon, authenticated');
+    expect(rpcsSql).toContain('GRANT EXECUTE ON FUNCTION public.recompute_employee_balance(UUID) TO service_role');
+    for (const fn of [
+      'ist_now()',
+      'ist_today()',
+      'is_holiday_date(DATE)',
+      'clock_in()',
+      'clock_out()',
+      'correct_attendance(UUID, DATE, TIMESTAMPTZ, TIMESTAMPTZ, TEXT)',
+      'review_leave_request(UUID, TEXT, TEXT)',
+      'add_leave_adjustment(UUID, TEXT, NUMERIC, TEXT)',
+      'close_month(TEXT)',
+    ]) {
+      expect(rpcsSql).toContain(`REVOKE ALL ON FUNCTION public.${fn} FROM PUBLIC, anon;`);
+    }
+    expect(rpcsSql).toContain('v_settings.prorate_first_month');
+    expect(rpcsSql).toContain('v_ver.carry_forward_enabled');
+    expect(rpcsSql).toContain('v_ver.maximum_carry_forward');
+    expect(rpcsSql).toContain("_carry'");
+  });
+
+  it('sets search_path on set_updated_at() and restricts admin-provision CORS via ALLOWED_ORIGIN', () => {
+    const fnCode = readFileSync('supabase/functions/admin-provision/index.ts', 'utf8');
+    const configToml = readFileSync('supabase/config.toml', 'utf8');
+    const seedSqlLocal = readFileSync('supabase/seed.sql', 'utf8');
+
+    expect(schemaSql).toMatch(/CREATE OR REPLACE FUNCTION public\.set_updated_at\(\)[\s\S]*?SET search_path = public/);
+    expect(fnCode).not.toContain("'Access-Control-Allow-Origin': '*'");
+    expect(fnCode).toContain("Deno.env.get('ALLOWED_ORIGIN')");
+    expect(fnCode).toContain('Origin not allowed.');
+    expect(fnCode).toContain('Access-Control-Allow-Origin');
+    expect(fnCode).toContain("req.method === 'OPTIONS'");
+    expect(configToml).toContain('project_id = "teamattend-local"');
+    expect(seedSqlLocal).toContain('superadmin@teamattend.local');
+    expect(seedSqlLocal).toContain('trainee@teamattend.local');
   });
 });
 
 describe('Supabase browser client configuration guard', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
   it('reports missing VITE_SUPABASE_* keys cleanly in unconfigured environments', () => {
     expect(typeof supabaseReady).toBe('boolean');
     if (!supabaseReady) {
       expect(missingSupabaseEnv).toEqual(['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY']);
       expect(supabaseConfigError).toMatch(/VITE_SUPABASE_URL/);
     }
+  });
+
+  it('reads VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY when configured and initializes client cleanly', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'example-anon-key-value');
+    vi.resetModules();
+
+    const mod = await import('@/services/supabase/client');
+    expect(mod.supabaseReady).toBe(true);
+    expect(mod.supabaseConfigError).toBeNull();
+    expect(mod.supabaseUrl).toBe('https://example.supabase.co');
+    expect(mod.supabaseAnonKey).toBe('example-anon-key-value');
+    expect(() => mod.requireSupabase()).not.toThrow();
   });
 });

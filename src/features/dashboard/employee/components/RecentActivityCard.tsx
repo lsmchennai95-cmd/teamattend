@@ -5,7 +5,7 @@ import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { Card } from '@/components/ui/Card';
 import { AttendanceStatusBadge } from '@/features/attendance/components/AttendanceStatusBadge';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import type { Attendance } from '@/types';
 import { formatDate, formatDuration, formatTime } from '@/utils/date';
 

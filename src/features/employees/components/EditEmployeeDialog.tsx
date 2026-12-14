@@ -5,7 +5,7 @@ import { useToast } from '@/contexts/toastContext';
 import type { EmployeeEdit } from '@/services/employees/employeeValidation';
 import type { UserProfile } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
-import { updateEmployee } from '../services/employeeService';
+import { updateEmployee } from '@/services/supabase/employees.service';
 
 /** Edit an employee's name, employment type, joining date and department. ID, email and role never change. */
 export function EditEmployeeDialog({

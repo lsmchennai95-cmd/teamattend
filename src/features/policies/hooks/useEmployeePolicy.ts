@@ -3,7 +3,7 @@ import { policyAssignments } from '@/lib/normalize';
 import { resolvePolicy, type Policy, type ResolvedPolicy } from '@/lib/policies';
 import type { UserProfile } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
-import { loadAllPolicies } from '../services/policyService';
+import { loadAllPolicies } from '@/services/supabase/leave-policy.service';
 
 /** The leave policy version in force for an employee in `month` (null while loading or when none applies). */
 export function useEmployeePolicy(profile: UserProfile | null | undefined, month: string) {

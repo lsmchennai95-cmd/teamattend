@@ -13,7 +13,7 @@ import { BalanceFigures } from '@/features/ledger/components/BalanceFigures';
 import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { LeaveForm } from '../components/LeaveForm';
 import { useMyLeave } from '../hooks/useLeave';
-import { sortByStartDesc } from '../services/leaveRecordService';
+import { sortByStartDesc } from '@/services/supabase/leave.service';
 
 export default function RecordLeavePage() {
   const { profile } = useSession();
@@ -27,10 +27,10 @@ export default function RecordLeavePage() {
     <>
       <PageHeader
         eyebrow="PERSONAL SPACE"
-        title="Record leave"
+        title="Request leave"
         description={
           config.employeesCanRecordOwnLeave
-            ? 'Add your time off directly. Entries are recorded without an approval step.'
+            ? 'Submit a leave request for admin review and approval.'
             : 'Your leave balance and recent leave. Your administrator records leave for you.'
         }
       />
@@ -56,10 +56,29 @@ export default function RecordLeavePage() {
                       {formatDate(r.startDate, 'MMM D, YYYY')}
                       {r.endDate !== r.startDate ? ` – ${formatDate(r.endDate, 'MMM D')}` : ''}
                     </b>
-                    <small>{r.reason || r.leaveType}</small>
+                    <small>
+                      {r.leaveTypeName ? `${r.leaveTypeName} · ` : ''}
+                      {r.reason || r.leaveType}
+                    </small>
                   </span>
-                  <Badge tone={r.status === 'cancelled' ? 'grey' : 'purple'}>
-                    {r.status === 'cancelled' ? 'Cancelled' : `${r.duration}d`}
+                  <Badge
+                    tone={
+                      r.status === 'pending'
+                        ? 'orange'
+                        : r.status === 'rejected'
+                          ? 'danger'
+                          : r.status === 'cancelled'
+                            ? 'grey'
+                            : 'purple'
+                    }
+                  >
+                    {r.status === 'pending'
+                      ? `Pending (${r.duration}d)`
+                      : r.status === 'rejected'
+                        ? 'Rejected'
+                        : r.status === 'cancelled'
+                          ? 'Cancelled'
+                          : `${r.duration}d`}
                   </Badge>
                 </div>
               ))}

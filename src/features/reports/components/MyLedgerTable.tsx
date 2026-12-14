@@ -2,9 +2,9 @@ import { useCallback, useMemo } from 'react';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
 import { useSession } from '@/features/auth/hooks/useSession';
-import { subscribeLedger } from '@/features/ledger/services/ledgerService';
+import { subscribeLedger } from '@/services/supabase/leave.service';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import type { LedgerTransaction } from '@/types';
 import { formatDateTime } from '@/utils/date';
 

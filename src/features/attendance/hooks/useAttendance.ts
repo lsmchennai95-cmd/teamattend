@@ -2,14 +2,14 @@ import { useCallback, useMemo } from 'react';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import { attendanceView } from '@/lib/normalize';
 import type { Attendance } from '@/types';
 import {
   subscribeAttendanceDay,
   subscribeEmployeeAttendanceRange,
   subscribeTeamAttendanceRange,
-} from '../services/attendanceService';
+} from '@/services/supabase/attendance.service';
 
 /**
  * Attendance hooks return VIEWS: status, isLate, lateMinutes and workingMinutes are recomputed from the

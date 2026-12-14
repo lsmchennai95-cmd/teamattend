@@ -1,15 +1,15 @@
-import type { User } from 'firebase/auth';
+import type { User } from '@supabase/supabase-js';
 import type { Claims } from '@/lib/permissions';
 import type { UserProfile } from '@/types';
 
 export interface Session {
   user: User | null;
   profile: UserProfile | null;
-  /** Whether the ID token carries `admin: true` — the claim Firestore rules check. */
+  /** Whether the active role in Supabase grants admin workspace access. */
   isAdminClaim: boolean;
-  /** Claims-derived authority (role + perms). Never derived from the profile. */
+  /** Role & permission claims loaded from Supabase user_roles. */
   claims: Claims;
   loading: boolean;
-  /** Set when the profile could not be loaded (e.g. network or rules failure). */
+  /** Set when the profile could not be loaded (e.g. network or RLS failure). */
   error: string | null;
 }

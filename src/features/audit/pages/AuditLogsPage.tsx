@@ -3,15 +3,15 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Dialog } from '@/components/ui/Dialog';
 import { useEmployeeDirectory } from '@/features/employees/hooks/useEmployees';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import type { AuditLog } from '@/types';
 import { formatDateTime } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { AUDIT_ACTIONS, AUDIT_PAGE_SIZE, fetchAuditLogs, type AuditFilter } from '../services/auditService';
+import { AUDIT_ACTIONS, AUDIT_PAGE_SIZE, fetchAuditLogs, type AuditFilter } from '@/services/supabase/admin.service';
 
 const json = (v: unknown) => (v === null || v === undefined ? '—' : JSON.stringify(v, null, 2));
 
-/** Filterable audit trail (Super Admin only: route guard, hidden nav item and Firestore rules). */
+/** Filterable audit trail (Super Admin only: route guard, hidden nav item and RLS policies). */
 export default function AuditLogsPage() {
   const directory = useEmployeeDirectory();
   const [filter, setFilter] = useState<AuditFilter>({});

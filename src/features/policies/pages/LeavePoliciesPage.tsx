@@ -15,8 +15,9 @@ import { earliestEffectiveFrom, versionInForce, type Policy, type PolicyVersion 
 import { monthOfKey } from '@/lib/time';
 import { formatDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
+import { LeaveTypesSection } from '../components/LeaveTypesSection';
 import { PolicyEditorDialog } from '../components/PolicyEditorDialog';
-import { createPolicy, setPolicyStatus } from '../services/policyService';
+import { createPolicy, setPolicyStatus } from '@/services/supabase/leave-policy.service';
 
 const carry = (v: PolicyVersion) =>
   !v.carryForwardEnabled ? 'None' : v.maximumCarryForward === null ? 'Unlimited' : `Up to ${v.maximumCarryForward}d`;
@@ -29,7 +30,7 @@ const DEFAULTS = [
 
 export default function LeavePoliciesPage() {
   const { user } = useSession();
-  const actorUid = user?.uid ?? '';
+  const actorUid = user?.id ?? '';
   const canEdit = useCan('editPolicies');
   const { config } = useOfficeConfig();
   const today = useOfficeToday();
@@ -173,6 +174,7 @@ export default function LeavePoliciesPage() {
       {editor && (
         <PolicyEditorDialog mode={editor} actorUid={actorUid} onClose={() => setEditor(null)} onSaved={reload} />
       )}
+      <LeaveTypesSection canEdit={canEdit} />
       {history && (
         <Dialog
           open

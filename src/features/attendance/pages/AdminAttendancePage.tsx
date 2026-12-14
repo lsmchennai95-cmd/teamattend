@@ -7,10 +7,10 @@ import { DataTable, type Column } from '@/components/tables/DataTable';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { useEmployeeDirectory } from '@/features/employees/hooks/useEmployees';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
 import { formatHHmm, istMinutesOfDay } from '@/lib/time';
 import type { Attendance, AttendanceStatus } from '@/types';
-import { formatDate, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
+import { formatDate, formatDuration, formatTime, monthBounds, officeNow, toJsDate } from '@/utils/date';
 import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
 import { CorrectionDialog, type CorrectionTarget } from '../components/CorrectionDialog';
 import { useTeamAttendance } from '../hooks/useAttendance';
@@ -18,7 +18,10 @@ import { useTeamAttendance } from '../hooks/useAttendance';
 type Row = WithId<Attendance> & { employeeName: string };
 
 const STATUSES: AttendanceStatus[] = ['Present', 'Late', 'Half Day', 'Incomplete', 'In Progress'];
-const hhmm = (ts: Attendance['clockOutAt'] | undefined) => (ts ? formatHHmm(istMinutesOfDay(ts.toDate())) : '');
+const hhmm = (ts: Attendance['clockOutAt'] | undefined) => {
+  const d = toJsDate(ts);
+  return d ? formatHHmm(istMinutesOfDay(d)) : '';
+};
 
 /** Team clock-in records for a month; admins correct a day or add a missing one (reason + audit). */
 export default function AdminAttendancePage() {
@@ -156,7 +159,7 @@ export default function AdminAttendancePage() {
           key={`${target.employee?.uid ?? 'new'}-${target.date ?? ''}`}
           target={target}
           employees={employees}
-          actorUid={user?.uid ?? ''}
+          actorUid={user?.id ?? ''}
           onClose={() => setTarget(null)}
         />
       )}

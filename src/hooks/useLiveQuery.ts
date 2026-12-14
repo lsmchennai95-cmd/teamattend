@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Unsubscribe } from '@/lib/firebase';
+import type { Unsubscribe } from '@/services/supabase/realtime';
 import { toErrorMessage } from '@/utils/errors';
 
 export type Subscribe<T> = (onData: (data: T) => void, onError: (error: Error) => void) => Unsubscribe;
@@ -12,7 +12,7 @@ export interface LiveQueryState<T> {
 }
 
 /**
- * Binds a Firestore live subscription to component state with loading, error handling and retry.
+ * Binds a Supabase live query/Realtime subscription to component state with loading, error handling and retry.
  * Pass a memoised `subscribe` (useCallback) — or null to stay idle.
  */
 export function useLiveQuery<T>(subscribe: Subscribe<T> | null, initial: T): LiveQueryState<T> {

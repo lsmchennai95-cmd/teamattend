@@ -1,15 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert } from '@/components/feedback/Alert';
 import { Dialog } from '@/components/ui/Dialog';
 import { useToast } from '@/contexts/toastContext';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
-import type { WithId } from '@/lib/firebase';
+import type { WithId } from '@/services/supabase/realtime';
+import { useActiveLeaveTypes } from '../hooks/useLeave';
 import { monthOfKey } from '@/lib/time';
 import type { LeaveRecord, LeaveType, UserProfile } from '@/types';
 import { formatDate, officeToday } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { correctLeave, previewLeave, recordLeave } from '../services/leaveRecordService';
+import { correctLeave, previewLeave, reviewLeaveRequest, submitLeaveRequest } from '@/services/supabase/leave.service';
 
 const LEAVE_TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
 
@@ -33,6 +34,8 @@ export function AdminLeaveDialog({
   const { config, holidays } = useOfficeConfig();
   const { notify } = useToast();
   const today = officeToday();
+  const leaveTypes = useActiveLeaveTypes();
+  const [leaveTypeId, setLeaveTypeId] = useState(correcting?.leaveTypeId ?? '');
   const [uid, setUid] = useState(correcting?.employeeUid ?? presetUid ?? '');
   const [type, setType] = useState<LeaveType>(correcting?.leaveType ?? 'Full Day');
   const [start, setStart] = useState(correcting?.startDate ?? today);
@@ -42,6 +45,13 @@ export function AdminLeaveDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const employee = employees.find((e) => e.uid === uid) ?? null;
+
+  useEffect(() => {
+    if (!leaveTypeId && leaveTypes.data.length > 0) {
+      const def = leaveTypes.data.find((t) => t.code === 'annual') ?? leaveTypes.data[0];
+      if (def) setLeaveTypeId(def.id);
+    }
+  }, [leaveTypeId, leaveTypes.data]);
   const policy = useEmployeePolicy(employee, monthOfKey(start || today));
   const excludeHolidays = policy.resolved?.version.excludeHolidaysFromLeave ?? true;
   const ctx = { config, holidays, excludeHolidays };
@@ -62,14 +72,29 @@ export function AdminLeaveDialog({
     setError(null);
     if (!employee) return setError('Choose an employee.');
     setBusy(true);
-    const input = { type, startDate: start, endDate: end, reason, session: type === 'Half Day' ? session : undefined };
+    const input = {
+      type,
+      leaveTypeId: leaveTypeId || undefined,
+      startDate: start,
+      endDate: end,
+      reason,
+      session: type === 'Half Day' ? session : undefined,
+    };
     try {
       if (correcting) {
-        await correctLeave(correcting.id, { employeeUid: employee.uid, actorUid, input }, ctx);
+        await correctLeave(
+          correcting.id,
+          { employeeUid: employee.uid, employeeRecordId: employee.employeeRecordId, actorUid, input },
+          ctx,
+        );
         notify(`Leave for ${employee.name} corrected.`);
       } else {
-        await recordLeave({ employeeUid: employee.uid, actorUid, byAdmin: true, input }, ctx);
-        notify(`Leave recorded for ${employee.name}.`);
+        const newId = await submitLeaveRequest(
+          { employeeUid: employee.uid, employeeRecordId: employee.employeeRecordId, actorUid, byAdmin: true, input },
+          ctx,
+        );
+        await reviewLeaveRequest(newId, 'approved', reason.trim());
+        notify(`Leave recorded & approved for ${employee.name}.`);
       }
       onClose();
     } catch (e) {
@@ -118,8 +143,21 @@ export function AdminLeaveDialog({
               ))}
             </select>
           </label>
+          {leaveTypes.data.length > 0 && (
+            <label>
+              Leave category
+              <select value={leaveTypeId} onChange={(e) => setLeaveTypeId(e.target.value)}>
+                {leaveTypes.data.map((lt) => (
+                  <option key={lt.id} value={lt.id}>
+                    {lt.name}
+                    {lt.countsTowardBalance ? '' : ' (Unpaid)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
-            Leave type
+            Duration
             <select value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
               {LEAVE_TYPES.map((t) => (
                 <option key={t}>{t}</option>

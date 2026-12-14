@@ -15,7 +15,7 @@ import {
 import { monthOfKey } from '@/lib/time';
 import { formatDate, officeToday } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { addPolicyVersion, createPolicy } from '../services/policyService';
+import { addPolicyVersion, createPolicy } from '@/services/supabase/leave-policy.service';
 
 type Mode = { kind: 'create' } | { kind: 'version'; policy: Policy };
 

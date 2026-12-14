@@ -5,7 +5,7 @@ import { Alert } from '@/components/feedback/Alert';
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
-import { login } from '../services/authService';
+import { login } from '@/services/supabase/auth.service';
 
 interface LoginState {
   notice?: string;

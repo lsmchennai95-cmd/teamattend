@@ -5,7 +5,7 @@ import type { NavSection } from '@/components/navigation/types';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { isAdminRole, roleLabel } from '@/features/auth/roleHome';
-import { signOut } from '@/features/auth/services/authService';
+import { signOut } from '@/services/supabase/auth.service';
 import { OfficeConfigProvider } from '@/features/settings/OfficeConfigProvider';
 import { can } from '@/lib/permissions';
 import { EXTRA_TITLES } from '../router/navigation';

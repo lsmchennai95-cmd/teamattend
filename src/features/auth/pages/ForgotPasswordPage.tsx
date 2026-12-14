@@ -5,7 +5,7 @@ import { Alert } from '@/components/feedback/Alert';
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
-import { resetPassword } from '../services/authService';
+import { resetPassword } from '@/services/supabase/auth.service';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');

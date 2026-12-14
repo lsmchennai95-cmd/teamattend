@@ -492,6 +492,7 @@ SET search_path = public
 AS $$
 DECLARE
   v_req public.leave_requests;
+  v_emp public.employees%ROWTYPE;
   v_leave_type public.leave_types%ROWTYPE;
   v_settings public.office_settings%ROWTYPE;
   v_note TEXT := trim(COALESCE(p_note, ''));
@@ -513,6 +514,11 @@ BEGIN
   SELECT * INTO v_req FROM public.leave_requests WHERE id = p_request_id FOR UPDATE;
   IF v_req.id IS NULL THEN
     RAISE EXCEPTION 'Leave request not found.';
+  END IF;
+
+  SELECT * INTO v_emp FROM public.employees WHERE id = v_req.employee_id;
+  IF p_decision = 'approved' AND v_emp.profile_id = auth.uid() THEN
+    RAISE EXCEPTION 'Administrators cannot approve their own leave requests.';
   END IF;
 
   IF v_req.status <> 'pending' THEN
@@ -720,7 +726,9 @@ DECLARE
   v_cur_month TEXT;
   v_month_start DATE;
   v_month_end DATE;
+  v_days_in_month INT;
   v_emp RECORD;
+  v_join_month TEXT;
   v_policy_id UUID;
   v_ver public.leave_policy_versions%ROWTYPE;
   v_present INT;
@@ -730,6 +738,9 @@ DECLARE
   v_accrual NUMERIC(5,2);
   v_late_ded NUMERIC(5,2);
   v_opening NUMERIC(6,2);
+  v_pre_carry NUMERIC(6,2);
+  v_carry NUMERIC(6,2);
+  v_carry_reason TEXT;
   v_closing NUMERIC(6,2);
   v_closed_count INT := 0;
 BEGIN
@@ -753,6 +764,7 @@ BEGIN
 
   v_month_start := to_date(p_month_key || '-01', 'YYYY-MM-DD');
   v_month_end := (v_month_start + INTERVAL '1 month - 1 day')::DATE;
+  v_days_in_month := EXTRACT(DAY FROM v_month_end)::INT;
 
   FOR v_emp IN
     SELECT e.*
@@ -763,7 +775,7 @@ BEGIN
       AND e.joining_date <= v_month_end
     ORDER BY e.employee_code
   LOOP
-    -- Resolve effective policy assignment or fallback to employment type default active policy
+    -- Resolve effective policy assignment on or before month end, else employee default or active type default
     SELECT a.policy_id INTO v_policy_id
     FROM public.employee_policy_assignments a
     WHERE a.employee_id = v_emp.id AND a.effective_from <= v_month_end
@@ -783,9 +795,10 @@ BEGIN
       RAISE EXCEPTION 'No leave policy applies to employee %.', v_emp.employee_code;
     END IF;
 
+    -- Version in force on the 1st of the month (else earliest version, matching src/lib/policies.ts)
     SELECT * INTO v_ver
     FROM public.leave_policy_versions v
-    WHERE v.policy_id = v_policy_id AND v.effective_from <= v_month_end
+    WHERE v.policy_id = v_policy_id AND v.effective_from <= v_month_start
     ORDER BY v.effective_from DESC, v.version_number DESC
     LIMIT 1;
 
@@ -793,12 +806,12 @@ BEGIN
       SELECT * INTO v_ver
       FROM public.leave_policy_versions v
       WHERE v.policy_id = v_policy_id
-      ORDER BY v.version_number DESC
+      ORDER BY v.effective_from ASC, v.version_number ASC
       LIMIT 1;
     END IF;
 
     SELECT
-      COUNT(*) FILTER (WHERE status = 'Present')::INT,
+      COUNT(*) FILTER (WHERE status IN ('Present', 'Late', 'Half Day', 'Incomplete', 'In Progress'))::INT,
       COUNT(*) FILTER (WHERE is_late = true)::INT,
       COUNT(*) FILTER (WHERE status = 'Half Day')::INT
     INTO v_present, v_late, v_half
@@ -806,18 +819,40 @@ BEGIN
     WHERE employee_id = v_emp.id
       AND attendance_date BETWEEN v_month_start AND v_month_end;
 
-    SELECT COALESCE(SUM(total_days), 0) INTO v_leave_used
-    FROM public.leave_requests
-    WHERE employee_id = v_emp.id
-      AND status = 'approved'
-      AND start_date BETWEEN v_month_start AND v_month_end;
+    SELECT COALESCE(SUM(lt_summary.amount_used), 0) INTO v_leave_used
+    FROM (
+      SELECT
+        CASE
+          WHEN lr.status = 'approved' THEN lr.total_days
+          ELSE 0
+        END AS amount_used
+      FROM public.leave_requests lr
+      JOIN public.leave_types ltype ON ltype.id = lr.leave_type_id
+      WHERE lr.employee_id = v_emp.id
+        AND lr.status = 'approved'
+        AND COALESCE(ltype.counts_toward_balance, true)
+        AND lr.start_date BETWEEN v_month_start AND v_month_end
+    ) lt_summary;
 
     SELECT COALESCE(SUM(amount), 0) INTO v_opening
     FROM public.leave_transactions
     WHERE employee_id = v_emp.id
       AND month_key < p_month_key;
 
-    v_accrual := v_ver.monthly_leave_credit;
+    -- Monthly accrual with optional joining-month proration rounded down to 0.5 day (matches monthlyAccrual)
+    v_join_month := to_char(v_emp.joining_date, 'YYYY-MM');
+    IF p_month_key < v_join_month THEN
+      v_accrual := 0;
+    ELSIF p_month_key = v_join_month AND COALESCE(v_settings.prorate_first_month, false) THEN
+      v_accrual := floor(
+        v_ver.monthly_leave_credit
+        * (((v_month_end - v_emp.joining_date + 1)::NUMERIC) / v_days_in_month::NUMERIC)
+        * 2.0
+      ) / 2.0;
+    ELSE
+      v_accrual := v_ver.monthly_leave_credit;
+    END IF;
+
     v_late_ded := GREATEST(0, v_late - v_ver.allowed_late_count) * v_ver.late_deduction;
 
     INSERT INTO public.leave_transactions (
@@ -835,6 +870,33 @@ BEGIN
       v_emp.id::TEXT || '_' || p_month_key || '_late', auth.uid()
     )
     ON CONFLICT (idempotency_key) DO NOTHING;
+
+    -- Apply carry-forward disablement or maximum carry-forward cap idempotently
+    SELECT COALESCE(SUM(amount), 0) INTO v_pre_carry
+    FROM public.leave_transactions
+    WHERE employee_id = v_emp.id
+      AND month_key <= p_month_key
+      AND COALESCE(idempotency_key, '') <> (v_emp.id::TEXT || '_' || p_month_key || '_carry');
+
+    v_carry := 0;
+    v_carry_reason := NULL;
+    IF NOT COALESCE(v_ver.carry_forward_enabled, true) AND v_pre_carry > 0 THEN
+      v_carry := -v_pre_carry;
+      v_carry_reason := 'Policy does not carry leave forward; balance reset at month close.';
+    ELSIF v_ver.maximum_carry_forward IS NOT NULL AND v_pre_carry > v_ver.maximum_carry_forward THEN
+      v_carry := v_ver.maximum_carry_forward - v_pre_carry;
+      v_carry_reason := format('Carry-forward cap of %s day(s) applied at month close.', v_ver.maximum_carry_forward);
+    END IF;
+
+    IF v_carry <> 0 THEN
+      INSERT INTO public.leave_transactions (
+        employee_id, month_key, tx_type, amount, policy_version_id, reason, idempotency_key, created_by
+      ) VALUES (
+        v_emp.id, p_month_key, 'adjustment', v_carry, v_ver.id, v_carry_reason,
+        v_emp.id::TEXT || '_' || p_month_key || '_carry', auth.uid()
+      )
+      ON CONFLICT (idempotency_key) DO NOTHING;
+    END IF;
 
     PERFORM public.recompute_employee_balance(v_emp.id);
 
@@ -866,3 +928,36 @@ BEGIN
   RETURN jsonb_build_object('month', p_month_key, 'closed', v_closed_count);
 END;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- RPC execution privilege hardening
+-- Internal helpers are strictly non-callable by PUBLIC/anon/authenticated.
+-- Client-callable RPCs deny PUBLIC/anon and enforce server-side RBAC inside.
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.ist_now() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.ist_today() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_holiday_date(DATE) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.compute_attendance_metrics(TIMESTAMPTZ, TIMESTAMPTZ, DATE) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.recompute_employee_balance(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.clock_in() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.clock_out() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.correct_attendance(UUID, DATE, TIMESTAMPTZ, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.submit_leave_request(UUID, DATE, DATE, public.leave_duration_mode, public.leave_session, TEXT, UUID, BOOLEAN) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.review_leave_request(UUID, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.cancel_leave_request(UUID, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.add_leave_adjustment(UUID, TEXT, NUMERIC, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.close_month(TEXT) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.ist_now() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.ist_today() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.is_holiday_date(DATE) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.compute_attendance_metrics(TIMESTAMPTZ, TIMESTAMPTZ, DATE) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.recompute_employee_balance(UUID) TO service_role;
+GRANT EXECUTE ON FUNCTION public.clock_in() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.clock_out() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.correct_attendance(UUID, DATE, TIMESTAMPTZ, TIMESTAMPTZ, TEXT) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.submit_leave_request(UUID, DATE, DATE, public.leave_duration_mode, public.leave_session, TEXT, UUID, BOOLEAN) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.review_leave_request(UUID, TEXT, TEXT) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.cancel_leave_request(UUID, TEXT) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.add_leave_adjustment(UUID, TEXT, NUMERIC, TEXT) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.close_month(TEXT) TO authenticated, service_role;

@@ -1,12 +1,11 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
-import type { WithId } from '@/lib/firebase';
 import { holidayMap } from '@/lib/normalize';
 import { normalizeOfficeSettings } from '@/lib/officeSettings';
+import { subscribeActiveSettings, subscribeAllHolidays } from '@/services/supabase/office-settings.service';
+import type { WithId } from '@/services/supabase/realtime';
 import type { Holiday } from '@/types';
-import { subscribeAllHolidays } from '@/features/calendar/services/holidayService';
 import { OfficeConfigContext, type OfficeConfigState } from './officeConfigContext';
-import { subscribeActiveSettings } from './services/settingsService';
 
 /** Subscribes once to office settings and holidays for every page in the workspace. */
 export function OfficeConfigProvider({ children }: { children: ReactNode }) {
