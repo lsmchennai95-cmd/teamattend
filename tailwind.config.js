@@ -4,14 +4,18 @@ export default {
   theme: {
     extend: {
       colors: {
-        navy: '#0B1F5C',
-        navyCard: '#132A72',
-        primary: '#2347D5',
-        primaryDeep: '#1B3AAE',
+        navy: '#10265B',
+        navyCard: '#183476',
+        primary: '#3157D5',
+        primaryDeep: '#2447BE',
         violet: '#6D4AE0',
-        surface: '#F4F7FD',
-        ink: '#0F1B3D',
-        muted: '#5B6784',
+        surface: '#F5F7FC',
+        ink: '#17233F',
+        muted: '#64748B',
+        border: '#E5EAF2',
+        success: '#16A36A',
+        warning: '#E9A23B',
+        danger: '#DC4545',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],

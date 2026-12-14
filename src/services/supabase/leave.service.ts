@@ -665,3 +665,27 @@ export async function closeMonth(
     skipped: [],
   };
 }
+
+export async function fetchTeamLeaveBalances(): Promise<Record<string, number>> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('employee_leave_balances')
+    .select('available_days, employee:employees!employee_leave_balances_employee_id_fkey(profile_id)');
+  if (error) throw toServiceError(error, 'Could not load leave balances.');
+  const map: Record<string, number> = {};
+  for (const row of (data ?? []) as unknown as Array<{
+    available_days: number;
+    employee: { profile_id?: string } | null;
+  }>) {
+    const uid = row.employee?.profile_id;
+    if (uid) map[uid] = Number(row.available_days ?? 0);
+  }
+  return map;
+}
+
+export function subscribeTeamLeaveBalances(
+  onData: (balances: Record<string, number>) => void,
+  onError: OnError,
+): Unsubscribe {
+  return subscribeTable('employee_leave_balances', ['employee_leave_balances'], fetchTeamLeaveBalances, onData, onError);
+}

@@ -1,14 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
+import { Badge } from '@/components/ui/Badge';
+import { Tabs } from '@/components/ui/Tabs';
+import { useToast } from '@/contexts/toastContext';
+import { AttendanceStatusBadge } from '@/features/attendance/components/AttendanceStatusBadge';
 import { useTeamAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useEmployeeDirectory } from '@/features/employees/hooks/useEmployees';
+import { LEAVE_COLUMNS, type LeaveRow } from '@/features/leave/components/leaveColumns';
 import { useAllLeave } from '@/features/leave/hooks/useLeave';
-import { useToast } from '@/contexts/toastContext';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { computeAttendanceTiming } from '@/services/attendance/attendanceInsights';
 import { downloadCsv, toCsv, type CsvColumn } from '@/services/reports/csv';
 import type { EmployeeMonthSummary } from '@/services/reports/monthlyReport';
+import type { WithId } from '@/services/supabase/realtime';
 import {
   ATTENDANCE_EXPORT_COLUMNS,
   LEAVE_EXPORT_COLUMNS,
@@ -18,19 +25,35 @@ import {
   downloadPdfReport,
 } from '@/services/supabase/reports.service';
 import type { Attendance } from '@/types';
-import { formatDateTime, formatDuration, monthBounds, officeNow } from '@/utils/date';
+import { formatDate, formatDateTime, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
 
 type PeriodMode = 'month' | 'year' | 'custom';
+type ReportTab = 'summary' | 'daily' | 'late' | 'leave';
+
+type DailyRow = WithId<Attendance> & {
+  employeeName: string;
+  breakMinutes: number;
+  earlyDepartureMinutes: number;
+};
+
+type LeaveReportRow = LeaveRow & { employeeName: string };
+
+const REPORT_TABS = [
+  { id: 'summary', label: 'Employee summary' },
+  { id: 'daily', label: 'Daily attendance' },
+  { id: 'late', label: 'Late arrivals' },
+  { id: 'leave', label: 'Leave summary' },
+];
 
 const SUMMARY_COLUMNS: Column<EmployeeMonthSummary>[] = [
-  { key: 'employeeId', header: 'Employee ID', render: (r) => r.employeeId || '—', searchValue: (r) => r.employeeId },
-  { key: 'name', header: 'Employee', render: (r) => r.name, searchValue: (r) => r.name },
-  { key: 'present', header: 'Present days', render: (r) => r.presentDays },
-  { key: 'late', header: 'Late days', render: (r) => r.lateDays },
-  { key: 'lateMinutes', header: 'Late minutes', render: (r) => r.lateMinutes },
-  { key: 'worked', header: 'Worked', render: (r) => formatDuration(r.workingMinutes) },
-  { key: 'leave', header: 'Leave days', render: (r) => r.leaveDays },
+  { key: 'employeeId', header: 'Employee ID', render: (r) => r.employeeId || '—', searchValue: (r) => r.employeeId, sortValue: (r) => r.employeeId },
+  { key: 'name', header: 'Employee', render: (r) => r.name, searchValue: (r) => r.name, sortValue: (r) => r.name },
+  { key: 'present', header: 'Present days', render: (r) => r.presentDays, sortValue: (r) => r.presentDays },
+  { key: 'late', header: 'Late days', render: (r) => r.lateDays, sortValue: (r) => r.lateDays },
+  { key: 'lateMinutes', header: 'Late minutes', render: (r) => r.lateMinutes, sortValue: (r) => r.lateMinutes },
+  { key: 'worked', header: 'Worked', render: (r) => formatDuration(r.workingMinutes), sortValue: (r) => r.workingMinutes },
+  { key: 'leave', header: 'Leave days', render: (r) => r.leaveDays, sortValue: (r) => r.leaveDays },
 ];
 
 const SUMMARY_CSV: CsvColumn<EmployeeMonthSummary>[] = [
@@ -45,6 +68,8 @@ const SUMMARY_CSV: CsvColumn<EmployeeMonthSummary>[] = [
 
 export default function ReportsPage() {
   const { notify } = useToast();
+  const { config, holidays } = useOfficeConfig();
+  const [tab, setTab] = useState<ReportTab>('summary');
   const [periodMode, setPeriodMode] = useState<PeriodMode>('month');
   const [month, setMonth] = useState(officeNow);
   const [year, setYear] = useState(() => officeNow().format('YYYY'));
@@ -90,16 +115,27 @@ export default function ReportsPage() {
     [directory.data, employeeUid, department],
   );
   const allowedUids = useMemo(() => new Set(filteredEmployees.map((u) => u.uid)), [filteredEmployees]);
+  const nameOf = useCallback((uid: string) => directory.byUid.get(uid)?.name ?? 'Unknown', [directory.byUid]);
 
   const filteredAttendance = useMemo(
     () =>
       attendance.data
         .filter((a) => allowedUids.has(a.employeeUid) && (!attendanceStatus || a.status === attendanceStatus))
-        .sort((a, b) => a.attendanceDate.localeCompare(b.attendanceDate)),
+        .sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate)),
     [attendance.data, allowedUids, attendanceStatus],
   );
 
-  const filteredLeave = useMemo(
+  const dailyRows = useMemo<DailyRow[]>(
+    () =>
+      filteredAttendance.map((a) => ({
+        ...a,
+        employeeName: nameOf(a.employeeUid),
+        ...computeAttendanceTiming(a, config, holidays),
+      })),
+    [filteredAttendance, config, holidays, nameOf],
+  );
+
+  const filteredLeave = useMemo<LeaveReportRow[]>(
     () =>
       leave.data
         .filter(
@@ -109,8 +145,9 @@ export default function ReportsPage() {
             l.startDate <= last &&
             (!leaveStatus || l.status === leaveStatus),
         )
+        .map((l) => ({ ...l, employeeName: nameOf(l.employeeUid) }))
         .sort((a, b) => b.startDate.localeCompare(a.startDate)),
-    [leave.data, allowedUids, first, last, leaveStatus],
+    [leave.data, allowedUids, first, last, leaveStatus, nameOf],
   );
 
   const summary = useMemo(
@@ -118,7 +155,11 @@ export default function ReportsPage() {
     [filteredEmployees, filteredAttendance, filteredLeave, first, last],
   );
 
-  const nameOf = (uid: string) => directory.byUid.get(uid)?.name ?? 'Unknown';
+  const lateSummaryRows = useMemo(
+    () => summary.filter((s) => s.lateDays > 0).sort((a, b) => b.lateDays - a.lateDays || b.lateMinutes - a.lateMinutes),
+    [summary],
+  );
+
   const fileSuffix = periodMode === 'month' ? month.format('YYYY-MM') : periodMode === 'year' ? year : `${first}_to_${last}`;
 
   const runExport = async (fn: () => Promise<void>) => {
@@ -149,24 +190,57 @@ export default function ReportsPage() {
     downloadCsv(`teamattend-attendance-${fileSuffix}.csv`, toCsv(filteredAttendance, columns));
   };
 
+  const dailyColumns: Column<DailyRow>[] = [
+    { key: 'date', header: 'Date', render: (r) => formatDate(r.attendanceDate), searchValue: (r) => r.attendanceDate, sortValue: (r) => r.attendanceDate },
+    { key: 'emp', header: 'Employee', render: (r) => r.employeeName, searchValue: (r) => `${r.employeeName} ${r.employeeId ?? ''}`, sortValue: (r) => r.employeeName },
+    { key: 'in', header: 'Clock in', render: (r) => formatTime(r.clockInAt) },
+    { key: 'out', header: 'Clock out', render: (r) => formatTime(r.clockOutAt) },
+    { key: 'break', header: 'Break', render: (r) => (r.breakMinutes > 0 ? `${r.breakMinutes}m` : '—') },
+    { key: 'worked', header: 'Worked', render: (r) => formatDuration(r.workingMinutes), sortValue: (r) => r.workingMinutes },
+    {
+      key: 'timing',
+      header: 'Timing',
+      render: (r) => (
+        <div className="action-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+          {r.isLate ? <Badge tone="orange">+{r.lateMinutes}m late</Badge> : <Badge tone="green">On time</Badge>}
+          {r.earlyDepartureMinutes > 0 && <Badge tone="danger">-{r.earlyDepartureMinutes}m early</Badge>}
+        </div>
+      ),
+    },
+    { key: 'status', header: 'Status', render: (r) => <AttendanceStatusBadge status={r.status} />, searchValue: (r) => r.status },
+  ];
+
+  const leaveColumns: Column<LeaveReportRow>[] = [
+    { key: 'employee', header: 'Employee', render: (r) => r.employeeName, searchValue: (r) => r.employeeName, sortValue: (r) => r.employeeName },
+    ...(LEAVE_COLUMNS as Column<LeaveReportRow>[]),
+  ];
+
+  const sharedError = attendance.error ?? leave.error ?? directory.error;
+  const retryAll = () => {
+    attendance.retry();
+    leave.retry();
+    directory.retry();
+  };
+
   return (
     <>
       <PageHeader
-        eyebrow="TEAM MANAGEMENT"
+        eyebrow="WORKSPACE"
         title="Reports & exports"
-        description="Organization attendance, leave and monthly summary reports in Excel (.xlsx), PDF (.pdf) and CSV."
+        description="Daily attendance, monthly summaries, employee-wise attendance, late arrivals, and leave reports in Excel (.xlsx), PDF, and CSV."
         actions={
           <>
             {periodMode === 'month' && <MonthPicker month={month} onChange={setMonth} />}
-            <button className="btn subtle" onClick={exportAttendanceCsv} disabled={!filteredAttendance.length || exporting}>
-              <Download size={15} /> Attendance CSV
+            <button type="button" className="btn subtle" onClick={exportAttendanceCsv} disabled={!filteredAttendance.length || exporting}>
+              <Download size={15} aria-hidden="true" /> Attendance CSV
             </button>
-            <button className="btn subtle" onClick={exportSummaryCsv} disabled={!summary.length || exporting}>
-              <Download size={15} /> Summary CSV
+            <button type="button" className="btn subtle" onClick={exportSummaryCsv} disabled={!summary.length || exporting}>
+              <Download size={15} aria-hidden="true" /> Summary CSV
             </button>
           </>
         }
       />
+
       <div className="filters" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
         <label>
           Period
@@ -243,8 +317,10 @@ export default function ReportsPage() {
           </select>
         </label>
       </div>
+
       <div className="action-row" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
         <button
+          type="button"
           className="btn primary"
           disabled={!summary.length || exporting}
           onClick={() =>
@@ -258,9 +334,10 @@ export default function ReportsPage() {
             )
           }
         >
-          <FileSpreadsheet size={15} /> Summary Excel (.xlsx)
+          <FileSpreadsheet size={15} aria-hidden="true" /> Summary Excel (.xlsx)
         </button>
         <button
+          type="button"
           className="btn ghost"
           disabled={!summary.length || exporting}
           onClick={() =>
@@ -274,9 +351,10 @@ export default function ReportsPage() {
             )
           }
         >
-          <FileText size={15} /> Summary PDF
+          <FileText size={15} aria-hidden="true" /> Summary PDF
         </button>
         <button
+          type="button"
           className="btn ghost"
           disabled={!filteredAttendance.length || exporting}
           onClick={() =>
@@ -290,9 +368,10 @@ export default function ReportsPage() {
             )
           }
         >
-          <FileSpreadsheet size={15} /> Attendance Excel
+          <FileSpreadsheet size={15} aria-hidden="true" /> Attendance Excel
         </button>
         <button
+          type="button"
           className="btn ghost"
           disabled={!filteredAttendance.length || exporting}
           onClick={() =>
@@ -306,9 +385,10 @@ export default function ReportsPage() {
             )
           }
         >
-          <FileText size={15} /> Attendance PDF
+          <FileText size={15} aria-hidden="true" /> Attendance PDF
         </button>
         <button
+          type="button"
           className="btn ghost"
           disabled={!filteredLeave.length || exporting}
           onClick={() =>
@@ -322,9 +402,10 @@ export default function ReportsPage() {
             )
           }
         >
-          <FileSpreadsheet size={15} /> Leave Excel
+          <FileSpreadsheet size={15} aria-hidden="true" /> Leave Excel
         </button>
         <button
+          type="button"
           className="btn ghost"
           disabled={!filteredLeave.length || exporting}
           onClick={() =>
@@ -338,22 +419,56 @@ export default function ReportsPage() {
             )
           }
         >
-          <FileText size={15} /> Leave PDF
+          <FileText size={15} aria-hidden="true" /> Leave PDF
         </button>
       </div>
-      <DataTable
-        rows={summary}
-        columns={SUMMARY_COLUMNS}
-        rowKey={(r) => r.employeeUid}
-        loading={attendance.loading || directory.loading}
-        error={attendance.error ?? leave.error ?? directory.error}
-        onRetry={() => {
-          attendance.retry();
-          leave.retry();
-          directory.retry();
-        }}
-        emptyText="No employees or records match these filters."
-      />
+
+      <Tabs tabs={REPORT_TABS} active={tab} onChange={(next) => setTab(next as ReportTab)}>
+        {tab === 'summary' && (
+          <DataTable
+            rows={summary}
+            columns={SUMMARY_COLUMNS}
+            rowKey={(r) => r.employeeUid}
+            loading={attendance.loading || directory.loading}
+            error={sharedError}
+            onRetry={retryAll}
+            emptyText="No employees or records match these filters."
+          />
+        )}
+        {tab === 'daily' && (
+          <DataTable
+            rows={dailyRows}
+            columns={dailyColumns}
+            rowKey={(r) => r.id}
+            loading={attendance.loading || directory.loading}
+            error={sharedError}
+            onRetry={retryAll}
+            emptyText="No daily attendance records match these filters."
+          />
+        )}
+        {tab === 'late' && (
+          <DataTable
+            rows={lateSummaryRows}
+            columns={SUMMARY_COLUMNS}
+            rowKey={(r) => r.employeeUid}
+            loading={attendance.loading || directory.loading}
+            error={sharedError}
+            onRetry={retryAll}
+            emptyText="No late arrivals recorded in this period."
+          />
+        )}
+        {tab === 'leave' && (
+          <DataTable
+            rows={filteredLeave}
+            columns={leaveColumns}
+            rowKey={(r) => r.id}
+            loading={leave.loading || directory.loading}
+            error={sharedError}
+            onRetry={retryAll}
+            emptyText="No leave records overlap this period."
+          />
+        )}
+      </Tabs>
     </>
   );
 }

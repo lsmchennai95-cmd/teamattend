@@ -1,13 +1,23 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Mail, Plus, Send, ShieldAlert, UserCheck, UserX, Users } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
+import { Dialog } from '@/components/ui/Dialog';
+import { StatCard } from '@/components/ui/StatCard';
 import { useToast } from '@/contexts/toastContext';
-import { useSession } from '@/features/auth/hooks/useSession';
 import { useCan } from '@/features/auth/hooks/useCan';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { roleLabel } from '@/features/auth/roleHome';
+import {
+  approveRegistrationRequest,
+  createEmployee,
+  fetchPendingInviteUserIds,
+  removeEmployeeAccess,
+  resendEmployeeInvite,
+  setEmployeeStatus,
+} from '@/services/supabase/employees.service';
 import type { WithId } from '@/services/supabase/realtime';
 import type { RegistrationRequest, UserProfile } from '@/types';
 import { formatDate, formatDateTime } from '@/utils/date';
@@ -16,7 +26,6 @@ import { EditEmployeeDialog } from '../components/EditEmployeeDialog';
 import { EmployeeForm } from '../components/EmployeeForm';
 import { RoleDialog } from '../components/RoleDialog';
 import { usePendingRequests, useUsers } from '../hooks/useEmployees';
-import { approveRegistrationRequest, createEmployee, setEmployeeStatus } from '@/services/supabase/employees.service';
 
 type FormState = { mode: 'create' } | { mode: 'approve'; request: RegistrationRequest } | null;
 
@@ -30,15 +39,47 @@ export default function EmployeesPage() {
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [roleEditing, setRoleEditing] = useState<UserProfile | null>(null);
+  const [removing, setRemoving] = useState<UserProfile | null>(null);
+  const [removingBusy, setRemovingBusy] = useState(false);
+  const [pendingInviteUids, setPendingInviteUids] = useState<Set<string>>(new Set());
+  const [roleFilter, setRoleFilter] = useState('');
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
+
+  const loadInviteStatuses = useCallback(async () => {
+    const ids = await fetchPendingInviteUserIds();
+    setPendingInviteUids(ids);
+  }, []);
+
+  useEffect(() => {
+    void loadInviteStatuses();
+  }, [loadInviteStatuses, users.data.length]);
+
+  const stats = useMemo(() => {
+    const total = users.data.length;
+    const active = users.data.filter((u) => u.accountStatus === 'active').length;
+    const inactive = users.data.filter((u) => u.accountStatus === 'inactive').length;
+    const invitedCount = users.data.filter((u) => u.accountStatus === 'active' && pendingInviteUids.has(u.uid)).length;
+    return {
+      total,
+      active,
+      inactive,
+      pendingInvitations: invitedCount + requests.data.length,
+    };
+  }, [users.data, requests.data.length, pendingInviteUids]);
 
   const rows = useMemo(
     () =>
       users.data
-        .filter((u) => (!type || u.employmentType === type) && (!status || u.accountStatus === status))
+        .filter((u) => {
+          if (roleFilter && u.role !== roleFilter) return false;
+          if (type && u.employmentType !== type) return false;
+          if (status === 'invited') return u.accountStatus === 'active' && pendingInviteUids.has(u.uid);
+          if (status && u.accountStatus !== status) return false;
+          return true;
+        })
         .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
-    [users.data, type, status],
+    [users.data, roleFilter, type, status, pendingInviteUids],
   );
   const employeeIds = useMemo(() => users.data.map((u) => u.employeeId).filter(Boolean), [users.data]);
   const actorUid = user?.id ?? '';
@@ -56,11 +97,46 @@ export default function EmployeesPage() {
     }
   };
 
+  const handleResendInvite = async (employee: UserProfile) => {
+    setBusyUid(employee.uid);
+    try {
+      await resendEmployeeInvite(employee.uid);
+      notify(`Invitation resent to ${employee.email}.`);
+      await loadInviteStatuses();
+    } catch (error) {
+      notify(toErrorMessage(error, 'Could not resend the invitation.'), 'error');
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const confirmRemoveAccess = async () => {
+    if (!removing) return;
+    setRemovingBusy(true);
+    try {
+      await removeEmployeeAccess(removing.uid);
+      notify(`Access removed for ${removing.name}. Historical records remain preserved.`);
+      setRemoving(null);
+      users.retry();
+      await loadInviteStatuses();
+    } catch (error) {
+      notify(toErrorMessage(error, 'Could not remove employee access.'), 'error');
+    } finally {
+      setRemovingBusy(false);
+    }
+  };
+
   const employeeColumns: Column<WithId<UserProfile>>[] = [
-    { key: 'employeeId', header: 'Employee ID', render: (r) => r.employeeId, searchValue: (r) => r.employeeId ?? '' },
+    {
+      key: 'employeeId',
+      header: 'Employee ID',
+      render: (r) => r.employeeId,
+      searchValue: (r) => r.employeeId ?? '',
+      sortValue: (r) => r.employeeId ?? '',
+    },
     {
       key: 'name',
-      header: 'Name',
+      header: 'Employee Name',
       render: (r) =>
         r.role === 'employee' ? (
           <Link className="link-button" to={`/admin/employees/${r.uid}`}>
@@ -70,28 +146,79 @@ export default function EmployeesPage() {
           r.name
         ),
       searchValue: (r) => r.name ?? '',
+      sortValue: (r) => r.name ?? '',
     },
-    { key: 'email', header: 'Email', render: (r) => r.email, searchValue: (r) => r.email ?? '' },
-    { key: 'role', header: 'Role', render: (r) => roleLabel(r.role), searchValue: (r) => r.role },
-    { key: 'type', header: 'Employment', render: (r) => r.employmentType ?? '—' },
-    { key: 'joined', header: 'Joined', render: (r) => formatDate(r.joiningDate, 'MMM D, YYYY') },
+    {
+      key: 'email',
+      header: 'Email',
+      render: (r) => r.email,
+      searchValue: (r) => r.email ?? '',
+      sortValue: (r) => r.email ?? '',
+    },
+    {
+      key: 'department',
+      header: 'Department',
+      render: (r) => r.department || '—',
+      searchValue: (r) => r.department ?? '',
+      sortValue: (r) => r.department ?? '',
+    },
+    {
+      key: 'role',
+      header: 'Role',
+      render: (r) => roleLabel(r.role),
+      searchValue: (r) => roleLabel(r.role),
+      sortValue: (r) => r.role,
+    },
+    {
+      key: 'type',
+      header: 'Employment Type',
+      render: (r) => r.employmentType ?? '—',
+      sortValue: (r) => r.employmentType ?? '',
+    },
+    {
+      key: 'joined',
+      header: 'Joining Date',
+      render: (r) => formatDate(r.joiningDate, 'MMM D, YYYY'),
+      sortValue: (r) => r.joiningDate ?? '',
+    },
     {
       key: 'status',
-      header: 'Status',
-      render: (r) => <Badge tone={r.accountStatus === 'active' ? 'green' : 'grey'}>{r.accountStatus}</Badge>,
-      searchValue: (r) => r.accountStatus,
+      header: 'Account Status',
+      render: (r) => {
+        if (r.accountStatus === 'active' && pendingInviteUids.has(r.uid)) {
+          return <Badge tone="orange">Invited</Badge>;
+        }
+        return <Badge tone={r.accountStatus === 'active' ? 'green' : 'grey'}>{r.accountStatus}</Badge>;
+      },
+      searchValue: (r) => (r.accountStatus === 'active' && pendingInviteUids.has(r.uid) ? 'invited' : r.accountStatus),
+      sortValue: (r) => r.accountStatus,
     },
     {
       key: 'actions',
-      header: '',
+      header: 'Actions',
       render: (r) => (
-        <div className="action-row">
+        <div className="action-row" style={{ flexWrap: 'wrap' }}>
           {r.role === 'employee' && (
             <>
-              <button className="btn subtle table-action" onClick={() => setEditing(r)}>
+              <Link className="btn subtle table-action" to={`/admin/employees/${r.uid}`} title="View employee details">
+                View
+              </Link>
+              <button type="button" className="btn subtle table-action" onClick={() => setEditing(r)}>
                 Edit
               </button>
+              {r.accountStatus === 'active' && pendingInviteUids.has(r.uid) && (
+                <button
+                  type="button"
+                  className="btn subtle table-action"
+                  disabled={busyUid === r.uid}
+                  onClick={() => void handleResendInvite(r)}
+                  title="Resend invitation email"
+                >
+                  <Send size={13} aria-hidden="true" /> Resend invite
+                </button>
+              )}
               <button
+                type="button"
                 className="btn subtle table-action"
                 disabled={busyUid === r.uid}
                 onClick={() => void toggleStatus(r)}
@@ -101,8 +228,19 @@ export default function EmployeesPage() {
             </>
           )}
           {canManageAdmins && r.uid !== actorUid && (
-            <button className="btn subtle table-action" onClick={() => setRoleEditing(r)}>
+            <button type="button" className="btn subtle table-action" onClick={() => setRoleEditing(r)}>
               Role
+            </button>
+          )}
+          {canManageAdmins && r.uid !== actorUid && r.role !== 'super_admin' && r.accountStatus === 'active' && (
+            <button
+              type="button"
+              className="btn danger table-action"
+              disabled={busyUid === r.uid}
+              onClick={() => setRemoving(r)}
+              title="Remove employee access"
+            >
+              Remove
             </button>
           )}
         </div>
@@ -116,9 +254,9 @@ export default function EmployeesPage() {
     { key: 'created', header: 'Requested', render: (r) => formatDateTime(r.createdAt) },
     {
       key: 'actions',
-      header: '',
+      header: 'Actions',
       render: (r) => (
-        <button className="btn subtle table-action" onClick={() => setForm({ mode: 'approve', request: r })}>
+        <button type="button" className="btn subtle table-action" onClick={() => setForm({ mode: 'approve', request: r })}>
           Approve
         </button>
       ),
@@ -134,20 +272,53 @@ export default function EmployeesPage() {
       notify(`Employee created. ${input.email} has been emailed a link to set their password.`);
     }
     setForm(null);
+    await loadInviteStatuses();
   };
 
   return (
     <>
       <PageHeader
-        eyebrow="TEAM MANAGEMENT"
+        eyebrow="WORKSPACE"
         title="Employees"
-        description="Employee profiles and pending access requests. Open a name for attendance, leave and summaries."
+        description="Manage employee profiles, access and employment information."
         actions={
-          <button className="btn primary" onClick={() => setForm({ mode: 'create' })}>
-            <Plus size={16} /> Add employee
+          <button type="button" className="btn primary" onClick={() => setForm({ mode: 'create' })}>
+            <Plus size={16} aria-hidden="true" /> Add Employee
           </button>
         }
       />
+
+      <div className="stats-grid">
+        <StatCard
+          icon={<Users size={22} />}
+          label="Total employees"
+          value={users.error ? '—' : String(stats.total)}
+          note="Organization roster"
+          tone="blue"
+        />
+        <StatCard
+          icon={<UserCheck size={22} />}
+          label="Active employees"
+          value={users.error ? '—' : String(stats.active)}
+          note="Currently enabled"
+          tone="green"
+        />
+        <StatCard
+          icon={<UserX size={22} />}
+          label="Inactive employees"
+          value={users.error ? '—' : String(stats.inactive)}
+          note="Archived or deactivated"
+          tone="danger"
+        />
+        <StatCard
+          icon={<Mail size={22} />}
+          label="Pending invitations"
+          value={users.error || requests.error ? '—' : String(stats.pendingInvitations)}
+          note="Awaiting onboarding or approval"
+          tone="orange"
+        />
+      </div>
+
       {form && (
         <EmployeeForm
           key={form.mode === 'approve' ? form.request.uid : 'create'}
@@ -159,6 +330,33 @@ export default function EmployeesPage() {
       )}
       {editing && <EditEmployeeDialog employee={editing} actorUid={actorUid} onClose={() => setEditing(null)} />}
       {roleEditing && <RoleDialog user={roleEditing} onClose={() => setRoleEditing(null)} />}
+      {removing && (
+        <Dialog
+          open
+          title="Remove Employee Access?"
+          description="This employee will no longer be able to access TeamAttend. Historical attendance and leave records will be preserved."
+          onClose={() => !removingBusy && setRemoving(null)}
+          footer={
+            <>
+              <button type="button" className="btn ghost" disabled={removingBusy} onClick={() => setRemoving(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn danger" disabled={removingBusy} onClick={() => void confirmRemoveAccess()}>
+                {removingBusy ? 'Removing…' : 'Confirm Removal'}
+              </button>
+            </>
+          }
+        >
+          <div className="data-note" style={{ marginTop: 0 }}>
+            <ShieldAlert size={16} aria-hidden="true" />
+            <span>
+              <strong>{removing.name}</strong> ({removing.employeeId} · {removing.email}) will immediately lose access to
+              TeamAttend.
+            </span>
+          </div>
+        </Dialog>
+      )}
+
       <DataTable
         rows={rows}
         columns={employeeColumns}
@@ -166,13 +364,23 @@ export default function EmployeesPage() {
         loading={users.loading}
         error={users.error}
         onRetry={users.retry}
+        searchPlaceholder="Search by name, ID or email"
         emptyText={
-          type || status
+          roleFilter || type || status
             ? 'No profiles match these filters.'
-            : 'No employee profiles yet. Use Add employee to create the first one.'
+            : 'No employee profiles yet. Use Add Employee to create the first one.'
         }
         toolbar={
           <div className="filters">
+            <label>
+              Role
+              <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role">
+                <option value="">All roles</option>
+                <option value="employee">Employee</option>
+                <option value="admin">Admin</option>
+                <option value="super_admin">Super Admin</option>
+              </select>
+            </label>
             <label>
               Type
               <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by employment type">
@@ -187,11 +395,13 @@ export default function EmployeesPage() {
                 <option value="">All</option>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
+                <option value="invited">Invited (Pending)</option>
               </select>
             </label>
           </div>
         }
       />
+
       <h2 className="section-title">Pending access requests</h2>
       <DataTable
         rows={requests.data}

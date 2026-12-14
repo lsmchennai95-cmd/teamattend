@@ -4,7 +4,9 @@ import { InlineError } from '@/components/feedback/InlineError';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
+import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
+import { computeAttendanceTiming } from '@/services/attendance/attendanceInsights';
 import { useToast } from '@/contexts/toastContext';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { MonthCalendar } from '@/features/calendar/components/MonthCalendar';
@@ -24,7 +26,7 @@ import { toErrorMessage } from '@/utils/errors';
 import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
 import { useEmployeeAttendance } from '../hooks/useAttendance';
 
-type Row = WithId<Attendance>;
+type Row = WithId<Attendance> & { breakMinutes: number; earlyDepartureMinutes: number };
 
 const COLUMNS: Column<Row>[] = [
   {
@@ -32,11 +34,26 @@ const COLUMNS: Column<Row>[] = [
     header: 'Date',
     render: (r) => formatDate(r.attendanceDate),
     searchValue: (r) => formatDate(r.attendanceDate),
+    sortValue: (r) => r.attendanceDate,
   },
   { key: 'in', header: 'Clock in', render: (r) => formatTime(r.clockInAt) },
   { key: 'out', header: 'Clock out', render: (r) => formatTime(r.clockOutAt) },
-  { key: 'worked', header: 'Worked', render: (r) => formatDuration(r.workingMinutes) },
-  { key: 'late', header: 'Late by', render: (r) => (r.lateMinutes ? `${r.lateMinutes} min` : '—') },
+  { key: 'worked', header: 'Working hours', render: (r) => formatDuration(r.workingMinutes), sortValue: (r) => r.workingMinutes },
+  {
+    key: 'break',
+    header: 'Break',
+    render: (r) => (r.breakMinutes > 0 ? `${r.breakMinutes}m` : '—'),
+  },
+  {
+    key: 'indicators',
+    header: 'Indicators',
+    render: (r) => (
+      <div className="action-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        {r.isLate ? <Badge tone="orange">+{r.lateMinutes}m late</Badge> : <Badge tone="green">On time</Badge>}
+        {r.earlyDepartureMinutes > 0 && <Badge tone="danger">-{r.earlyDepartureMinutes}m early</Badge>}
+      </div>
+    ),
+  },
   {
     key: 'status',
     header: 'Status',
@@ -48,7 +65,7 @@ const COLUMNS: Column<Row>[] = [
 export default function MyAttendancePage() {
   const { profile } = useSession();
   const { notify } = useToast();
-  const { holidays } = useOfficeConfig();
+  const { config, holidays } = useOfficeConfig();
   const today = useOfficeToday();
   const [month, setMonth] = useState(officeNow);
   const [fromDate, setFromDate] = useState('');
@@ -60,7 +77,13 @@ export default function MyAttendancePage() {
   const { data, loading, error, retry } = useEmployeeAttendance(profile?.uid, first, last);
   const leave = useMyLeave(profile?.uid);
   const leaveByDate = useMemo(() => leaveDaysByDate(leave.data), [leave.data]);
-  const rows = useMemo(() => data.slice().sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate)), [data]);
+  const rows = useMemo<Row[]>(
+    () =>
+      data
+        .map((r) => ({ ...r, ...computeAttendanceTiming(r, config, holidays) }))
+        .sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate)),
+    [data, config, holidays],
+  );
   const nameOf = () => profile?.name ?? 'Employee';
   const suffix = fromDate || toDate ? `${first}_to_${last}` : month.format('YYYY-MM');
 

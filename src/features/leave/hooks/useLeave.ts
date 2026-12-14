@@ -8,6 +8,7 @@ import {
   subscribeLeaveStartingBy,
   subscribeLeaveTypes,
   subscribeMyLeave,
+  subscribeTeamLeaveBalances,
 } from '@/services/supabase/leave.service';
 
 type Rows = WithId<LeaveRecord>[];
@@ -40,4 +41,8 @@ export function useLeaveTypes() {
 
 export function useActiveLeaveTypes() {
   return useLiveQuery<WithId<LeaveTypeOption>[]>(subscribeActiveLeaveTypes, []);
+}
+
+export function useTeamLeaveBalances() {
+  return useLiveQuery<Record<string, number>>(subscribeTeamLeaveBalances, {});
 }

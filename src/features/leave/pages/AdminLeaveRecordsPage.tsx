@@ -3,27 +3,29 @@ import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
+import { Badge } from '@/components/ui/Badge';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { useEmployeeDirectory } from '@/features/employees/hooks/useEmployees';
+import { sortByStartDesc } from '@/services/supabase/leave.service';
 import type { LeaveType } from '@/types';
 import { AdminLeaveDialog } from '../components/AdminLeaveDialog';
 import { CancelLeaveDialog } from '../components/CancelLeaveDialog';
 import { ReviewLeaveDialog } from '../components/ReviewLeaveDialog';
 import { LEAVE_COLUMNS, type LeaveRow } from '../components/leaveColumns';
-import { useAllLeave } from '../hooks/useLeave';
-import { sortByStartDesc } from '@/services/supabase/leave.service';
+import { useAllLeave, useTeamLeaveBalances } from '../hooks/useLeave';
 
-type Row = LeaveRow & { employeeName: string };
+type Row = LeaveRow & { employeeName: string; availableBalance: number | null };
 
 const TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
 
-/** All leave, filterable by employee, type, status and date; admins approve, reject, add, correct and cancel with a reason. */
+/** All leave, filterable by employee, type, status and date; shows live balances and audited approve/reject/cancel. */
 export default function AdminLeaveRecordsPage() {
   const { user } = useSession();
   const actorUid = user?.id ?? '';
   const canManage = useCan('manageLeave');
   const leave = useAllLeave();
+  const balances = useTeamLeaveBalances();
   const directory = useEmployeeDirectory();
   const [params, setParams] = useSearchParams();
   const filter = {
@@ -67,25 +69,45 @@ export default function AdminLeaveRecordsPage() {
         .map((r) => ({
           ...r,
           employeeName: directory.byUid.get(r.employeeUid)?.name ?? 'Unknown employee',
+          availableBalance: r.employeeUid in balances.data ? balances.data[r.employeeUid] : null,
         })),
-    [leave.data, directory.byUid, filter.uid, filter.type, filter.status, filter.from, filter.to],
+    [leave.data, directory.byUid, balances.data, filter.uid, filter.type, filter.status, filter.from, filter.to],
   );
 
   const columns: Column<Row>[] = [
-    { key: 'employee', header: 'Employee', render: (r) => r.employeeName, searchValue: (r) => r.employeeName },
+    {
+      key: 'employee',
+      header: 'Employee',
+      render: (r) => r.employeeName,
+      searchValue: (r) => r.employeeName,
+      sortValue: (r) => r.employeeName,
+    },
     ...(LEAVE_COLUMNS as Column<Row>[]),
     {
+      key: 'balance',
+      header: 'Balance',
+      render: (r) =>
+        r.availableBalance === null ? (
+          '—'
+        ) : (
+          <Badge tone={r.availableBalance > 0 ? 'blue' : 'grey'}>
+            {Number.isInteger(r.availableBalance) ? r.availableBalance : r.availableBalance.toFixed(1)}d
+          </Badge>
+        ),
+      sortValue: (r) => r.availableBalance ?? -999,
+    },
+    {
       key: 'actions',
-      header: '',
+      header: 'Actions',
       render: (r) => {
         if (!canManage) return null;
         if (r.status === 'pending') {
           return (
             <div className="action-row">
-              <button className="btn primary table-action" onClick={() => setReviewing(r)}>
+              <button type="button" className="btn primary table-action" onClick={() => setReviewing(r)}>
                 Review
               </button>
-              <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
+              <button type="button" className="btn subtle table-action" onClick={() => setCancelling(r)}>
                 Cancel
               </button>
             </div>
@@ -94,10 +116,10 @@ export default function AdminLeaveRecordsPage() {
         if (r.status === 'approved' || r.status === 'recorded') {
           return (
             <div className="action-row">
-              <button className="btn subtle table-action" onClick={() => setCorrecting(r)}>
+              <button type="button" className="btn subtle table-action" onClick={() => setCorrecting(r)}>
                 Correct
               </button>
-              <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
+              <button type="button" className="btn subtle table-action" onClick={() => setCancelling(r)}>
                 Cancel
               </button>
             </div>
@@ -112,13 +134,13 @@ export default function AdminLeaveRecordsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="TEAM MANAGEMENT"
+        eyebrow="WORKSPACE"
         title="Leave records"
-        description="All leave recorded for your team. Corrections need a reason and are audited."
+        description="Manage leave requests, live employee leave balances, approvals, rejections, and audited corrections."
         actions={
           canManage ? (
-            <button className="btn primary" onClick={() => setAdding(true)}>
-              <Plus size={16} /> Add leave
+            <button type="button" className="btn primary" onClick={() => setAdding(true)}>
+              <Plus size={16} aria-hidden="true" /> Add leave
             </button>
           ) : undefined
         }
@@ -132,34 +154,44 @@ export default function AdminLeaveRecordsPage() {
         onRetry={() => {
           leave.retry();
           directory.retry();
+          balances.retry();
         }}
         emptyText={filtered ? 'No leave matches these filters.' : 'No leave has been recorded yet.'}
         toolbar={
           <div className="filters">
-            <select value={filter.uid} onChange={(e) => setFilter('uid', e.target.value)} aria-label="Employee">
-              <option value="">All employees</option>
-              {directory.data
-                .filter((u) => u.role === 'employee')
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .map((u) => (
-                  <option key={u.uid} value={u.uid}>
-                    {u.name}
-                  </option>
+            <label>
+              Employee
+              <select value={filter.uid} onChange={(e) => setFilter('uid', e.target.value)} aria-label="Employee">
+                <option value="">All employees</option>
+                {directory.data
+                  .filter((u) => u.role === 'employee')
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((u) => (
+                    <option key={u.uid} value={u.uid}>
+                      {u.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Type
+              <select value={filter.type} onChange={(e) => setFilter('type', e.target.value)} aria-label="Leave type">
+                <option value="">All types</option>
+                {TYPES.map((t) => (
+                  <option key={t}>{t}</option>
                 ))}
-            </select>
-            <select value={filter.type} onChange={(e) => setFilter('type', e.target.value)} aria-label="Leave type">
-              <option value="">All types</option>
-              {TYPES.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-            <select value={filter.status} onChange={(e) => setFilter('status', e.target.value)} aria-label="Status">
-              <option value="">Any status</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+              </select>
+            </label>
+            <label>
+              Status
+              <select value={filter.status} onChange={(e) => setFilter('status', e.target.value)} aria-label="Status">
+                <option value="">Any status</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </label>
             <label>
               From
               <input type="date" value={filter.from} onChange={(e) => setFilter('from', e.target.value)} />

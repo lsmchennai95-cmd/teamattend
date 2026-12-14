@@ -4,7 +4,13 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 interface ProvisionPayload {
-  action: 'create_employee' | 'approve_request' | 'set_role';
+  action:
+    | 'create_employee'
+    | 'approve_request'
+    | 'set_role'
+    | 'resend_invite'
+    | 'remove_employee_access'
+    | 'list_invite_statuses';
   email?: string;
   fullName?: string;
   employeeCode?: string;
@@ -266,6 +272,113 @@ Deno.serve(async (req) => {
     });
 
     return json(200, { ok: true, employee: empRow });
+  }
+
+  if (payload.action === 'list_invite_statuses') {
+    const { data: listed, error: listErr } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (listErr) return json(500, { error: listErr.message });
+    const pendingUserIds = (listed?.users ?? [])
+      .filter((u) => !u.last_sign_in_at && Boolean(u.invited_at))
+      .map((u) => u.id);
+    return json(200, { ok: true, pendingUserIds });
+  }
+
+  if (payload.action === 'resend_invite') {
+    if (!payload.targetUserId) return json(400, { error: 'targetUserId is required.' });
+    const siteUrl = resolveInviteSiteUrl(cors.origin);
+    if (!siteUrl) {
+      return json(500, { error: 'SITE_URL is not configured for invite redirects.' });
+    }
+
+    const { data: empRow } = await adminClient
+      .from('employees')
+      .select('id, account_status, profile:profiles!employees_profile_id_fkey(email, full_name)')
+      .eq('profile_id', payload.targetUserId)
+      .maybeSingle();
+
+    if (!empRow) return json(404, { error: 'Employee record not found.' });
+    if (empRow.account_status !== 'active') {
+      return json(400, { error: 'Activate this employee before resending an invitation.' });
+    }
+
+    const { data: authUserRes, error: authLookupErr } = await adminClient.auth.admin.getUserById(payload.targetUserId);
+    if (authLookupErr || !authUserRes?.user) {
+      return json(404, { error: 'Auth account not found for this employee.' });
+    }
+    if (authUserRes.user.last_sign_in_at) {
+      return json(409, {
+        error: 'This employee has already activated their account. Ask them to use Forgot password if needed.',
+      });
+    }
+
+    const profile = Array.isArray(authUserRes.user.user_metadata)
+      ? null
+      : (empRow.profile as unknown as { email?: string; full_name?: string } | null);
+    const email = (profile?.email ?? authUserRes.user.email ?? '').trim().toLowerCase();
+    const fullName = (profile?.full_name ?? '').trim();
+    if (!email) return json(400, { error: 'Employee email address is missing.' });
+
+    const { error: invErr } = await adminClient.auth.admin.inviteUserByEmail(email, {
+      data: fullName ? { full_name: fullName } : undefined,
+      redirectTo: `${siteUrl}/reset-password?type=invite`,
+    });
+    if (invErr) return json(400, { error: invErr.message });
+
+    await adminClient.from('audit_logs').insert({
+      action: 'employee.resend_invite',
+      actor_user_id: userRes.user.id,
+      target_employee_id: empRow.id,
+      after_data: { targetUserId: payload.targetUserId, email },
+    });
+    return json(200, { ok: true });
+  }
+
+  if (payload.action === 'remove_employee_access') {
+    if (!callerIsSuperAdmin) return json(403, { error: 'Only Super Admin can remove employee access.' });
+    if (!payload.targetUserId) return json(400, { error: 'targetUserId is required.' });
+    if (payload.targetUserId === userRes.user.id) {
+      return json(400, { error: 'You cannot remove your own access.' });
+    }
+
+    const { data: targetRole } = await adminClient
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', payload.targetUserId)
+      .maybeSingle();
+
+    if (targetRole?.role === 'super_admin') {
+      return json(403, { error: 'Cannot remove access for a Super Admin account.' });
+    }
+
+    const { data: empRow, error: empFetchErr } = await adminClient
+      .from('employees')
+      .select('id, account_status')
+      .eq('profile_id', payload.targetUserId)
+      .maybeSingle();
+
+    if (empFetchErr) return json(400, { error: empFetchErr.message });
+    if (!empRow) return json(404, { error: 'Employee record not found.' });
+
+    const { error: banErr } = await adminClient.auth.admin.updateUserById(payload.targetUserId, {
+      ban_duration: '876000h',
+    });
+    if (banErr) return json(400, { error: banErr.message });
+
+    const { error: empUpdateErr } = await adminClient
+      .from('employees')
+      .update({ account_status: 'inactive', updated_by: userRes.user.id })
+      .eq('id', empRow.id);
+    if (empUpdateErr) return json(400, { error: empUpdateErr.message });
+
+    await adminClient.from('audit_logs').insert({
+      action: 'employee.remove_access',
+      actor_user_id: userRes.user.id,
+      target_employee_id: empRow.id,
+      before_data: { account_status: empRow.account_status },
+      after_data: { account_status: 'inactive', auth_banned: true },
+    });
+
+    return json(200, { ok: true });
   }
 
   return json(400, { error: 'Unsupported action.' });

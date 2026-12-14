@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
@@ -24,11 +24,15 @@ interface DataTableProps<T> {
   emptyText: string;
   emptyAction?: ReactNode;
   toolbar?: ReactNode;
+  searchPlaceholder?: string;
+  defaultPageSize?: number;
 }
+
+const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
 /**
  * Presentational table with sticky header, sortable columns, client-side search,
- * skeletons, inline error with retry, empty state with next action, and stacked cards below 640px.
+ * pagination, skeletons, inline error with retry, empty state with next action, and stacked cards below 640px.
  */
 export function DataTable<T>({
   rows,
@@ -40,9 +44,13 @@ export function DataTable<T>({
   emptyText,
   emptyAction,
   toolbar,
+  searchPlaceholder = 'Search records',
+  defaultPageSize = 25,
 }: DataTableProps<T>) {
   const [term, setTerm] = useState('');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const [page, setPage] = useState(1);
 
   const filtered = useMemo(() => {
     const q = term.trim().toLowerCase();
@@ -64,8 +72,14 @@ export function DataTable<T>({
     });
   }, [rows, columns, term, sort]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const pagedRows = useMemo(() => filtered.slice(startIdx, startIdx + pageSize), [filtered, startIdx, pageSize]);
+
   const toggleSort = (col: Column<T>) => {
     if (!col.sortValue && !col.searchValue) return;
+    setPage(1);
     setSort((prev) =>
       prev?.key === col.key
         ? prev.dir === 'asc'
@@ -81,10 +95,13 @@ export function DataTable<T>({
         <label className="search-box">
           <Search size={15} aria-hidden="true" />
           <input
-            placeholder="Search records"
+            placeholder={searchPlaceholder}
             value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            aria-label="Search records"
+            onChange={(e) => {
+              setTerm(e.target.value);
+              setPage(1);
+            }}
+            aria-label={searchPlaceholder}
           />
         </label>
         {toolbar}
@@ -93,53 +110,105 @@ export function DataTable<T>({
       {loading && !rows.length ? (
         <SkeletonRows rows={5} />
       ) : filtered.length ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                {columns.map((c) => {
-                  const sortable = Boolean(c.sortValue || c.searchValue);
-                  const activeDir = sort?.key === c.key ? sort.dir : null;
-                  return (
-                    <th
-                      key={c.key}
-                      scope="col"
-                      aria-sort={
-                        activeDir === 'asc' ? 'ascending' : activeDir === 'desc' ? 'descending' : undefined
-                      }
-                    >
-                      {sortable && c.header ? (
-                        <button type="button" className="th-sort" onClick={() => toggleSort(c)}>
-                          <span>{c.header}</span>
-                          {activeDir === 'asc' ? (
-                            <ArrowUp size={13} aria-hidden="true" />
-                          ) : activeDir === 'desc' ? (
-                            <ArrowDown size={13} aria-hidden="true" />
-                          ) : (
-                            <ArrowUpDown size={12} aria-hidden="true" />
-                          )}
-                        </button>
-                      ) : (
-                        c.header
-                      )}
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row) => (
-                <tr key={rowKey(row)}>
-                  {columns.map((c) => (
-                    <td key={c.key} data-label={c.header || undefined}>
-                      {c.render(row)}
-                    </td>
-                  ))}
+        <>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  {columns.map((c) => {
+                    const sortable = Boolean(c.sortValue || c.searchValue);
+                    const activeDir = sort?.key === c.key ? sort.dir : null;
+                    return (
+                      <th
+                        key={c.key}
+                        scope="col"
+                        aria-sort={
+                          activeDir === 'asc' ? 'ascending' : activeDir === 'desc' ? 'descending' : undefined
+                        }
+                      >
+                        {sortable && c.header ? (
+                          <button type="button" className="th-sort" onClick={() => toggleSort(c)}>
+                            <span>{c.header}</span>
+                            {activeDir === 'asc' ? (
+                              <ArrowUp size={13} aria-hidden="true" />
+                            ) : activeDir === 'desc' ? (
+                              <ArrowDown size={13} aria-hidden="true" />
+                            ) : (
+                              <ArrowUpDown size={12} aria-hidden="true" />
+                            )}
+                          </button>
+                        ) : (
+                          c.header
+                        )}
+                      </th>
+                    );
+                  })}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {pagedRows.map((row) => (
+                  <tr key={rowKey(row)}>
+                    {columns.map((c) => (
+                      <td key={c.key} data-label={c.header || undefined}>
+                        {c.render(row)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {filtered.length > PAGE_SIZE_OPTIONS[0] && (
+            <div className="table-pagination">
+              <span>
+                Showing {startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)} of {filtered.length}
+              </span>
+              <div className="table-page-controls">
+                <label className="sr-only" htmlFor="datatable-page-size">
+                  Rows per page
+                </label>
+                <select
+                  id="datatable-page-size"
+                  aria-label="Rows per page"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                >
+                  {PAGE_SIZE_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt} / page
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="table-page-btn"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  aria-label="Previous page"
+                  title="Previous page"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <span>
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="table-page-btn"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  aria-label="Next page"
+                  title="Next page"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       ) : (
         <EmptyState
           title={term ? 'No matches' : 'No records yet'}

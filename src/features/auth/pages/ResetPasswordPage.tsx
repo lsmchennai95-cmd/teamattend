@@ -20,6 +20,7 @@ export default function ResetPasswordPage() {
 
   const [checking, setChecking] = useState(true);
   const [hasSession, setHasSession] = useState(false);
+  const [linkProblem, setLinkProblem] = useState('This link is invalid or has expired');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [touched, setTouched] = useState(false);
@@ -29,8 +30,13 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    const hasUrlError = Boolean(searchParams.get('error') || hashParams.get('error') || hashParams.get('error_description'));
+    const errCode = searchParams.get('error_code') ?? hashParams.get('error_code') ?? '';
+    const errDesc = searchParams.get('error_description') ?? hashParams.get('error_description') ?? '';
+    const hasUrlError = Boolean(searchParams.get('error') || hashParams.get('error') || errDesc);
     if (hasUrlError) {
+      if (errCode === 'otp_expired' || /expired|invalid|already/i.test(errDesc)) {
+        setLinkProblem('This link is invalid, expired, or has already been used.');
+      }
       setHasSession(false);
       setChecking(false);
       return;
@@ -126,7 +132,7 @@ export default function ResetPasswordPage() {
         </div>
       ) : !hasSession ? (
         <div aria-live="polite">
-          <Alert tone="error">This link is invalid or has expired</Alert>
+          <Alert tone="error">{linkProblem}</Alert>
           <div style={{ marginTop: 14 }}>
             <Link className="btn primary full" to="/forgot-password">
               Request a new reset link
