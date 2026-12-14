@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, Plus, Send, ShieldAlert, Trash2, UserCheck, UserX, Users } from 'lucide-react';
+import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
@@ -43,6 +44,7 @@ export default function EmployeesPage() {
   const [deleting, setDeleting] = useState<UserProfile | null>(null);
   const [confirmDeleteText, setConfirmDeleteText] = useState('');
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pendingInviteUids, setPendingInviteUids] = useState<Set<string>>(new Set());
   const [pendingInvites, setPendingInvites] = useState<Record<string, PendingInviteInfo>>({});
   const [roleFilter, setRoleFilter] = useState('');
@@ -117,15 +119,19 @@ export default function EmployeesPage() {
   const handlePermanentDelete = async () => {
     if (!deleting || confirmDeleteText.trim() !== 'DELETE') return;
     setDeletingBusy(true);
+    setDeleteError(null);
     try {
       await permanentlyDeleteEmployee(deleting.uid);
       notify(`${deleting.name} (${deleting.employeeId}) has been permanently deleted.`);
       setDeleting(null);
       setConfirmDeleteText('');
+      setDeleteError(null);
       users.retry();
       await loadInviteStatuses();
     } catch (error) {
-      notify(toErrorMessage(error, 'Could not permanently delete employee.'), 'error');
+      const msg = toErrorMessage(error, 'Could not permanently delete employee.');
+      setDeleteError(msg);
+      notify(msg, 'error');
     } finally {
       setDeletingBusy(false);
     }
@@ -255,6 +261,7 @@ export default function EmployeesPage() {
               disabled={busyUid === r.uid}
               onClick={() => {
                 setConfirmDeleteText('');
+                setDeleteError(null);
                 setDeleting(r);
               }}
               title="Permanently delete employee"
@@ -360,6 +367,7 @@ export default function EmployeesPage() {
             if (!deletingBusy) {
               setDeleting(null);
               setConfirmDeleteText('');
+              setDeleteError(null);
             }
           }}
           footer={
@@ -371,6 +379,7 @@ export default function EmployeesPage() {
                 onClick={() => {
                   setDeleting(null);
                   setConfirmDeleteText('');
+                  setDeleteError(null);
                 }}
               >
                 Cancel
@@ -406,6 +415,7 @@ export default function EmployeesPage() {
                 autoComplete="off"
               />
             </label>
+            {deleteError && <Alert tone="error">{deleteError}</Alert>}
           </div>
         </Dialog>
       )}

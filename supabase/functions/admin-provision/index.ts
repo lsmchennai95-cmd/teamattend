@@ -1,7 +1,7 @@
 // Supabase Edge Function: admin-provision
 // Privileged employee/role management executed server-side using SUPABASE_SERVICE_ROLE_KEY.
 // Caller authorization is verified on every request via caller JWT + public.user_roles.
-import { resolveConfiguredSiteUrl, resolveCors, verifyCaller } from '../_shared/adminCors.ts';
+import { corsPreflightResponse, resolveConfiguredSiteUrl, resolveCors, verifyCaller } from '../_shared/adminCors.ts';
 
 interface ProvisionPayload {
   action:
@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
     });
 
   if (!cors.allowed) return json(403, { error: 'Origin not allowed.' });
-  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors.headers });
+  if (req.method === 'OPTIONS') return corsPreflightResponse(cors.headers);
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
 
   const verified = await verifyCaller(req);

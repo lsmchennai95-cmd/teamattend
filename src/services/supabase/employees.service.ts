@@ -6,6 +6,7 @@ import {
 } from '@/services/employees/employeeValidation';
 import type { AccountStatus, RegistrationRequest, Role, UserProfile } from '@/types';
 import { requireSupabase } from './client';
+import { invokeAdminEdgeFunction } from './edgeFunctions';
 import { subscribeTable, toServiceError, type Unsubscribe, type WithId } from './realtime';
 
 type OnError = (error: Error) => void;
@@ -145,9 +146,9 @@ export function subscribePendingRequests(
 export async function createEmployee(input: EmployeeInput, _actorUid: string): Promise<string> {
   void _actorUid;
   const data = normalizeEmployeeInput(input);
-  const client = requireSupabase();
-  const { data: res, error } = await client.functions.invoke('admin-provision', {
-    body: {
+  const res = await invokeAdminEdgeFunction<{ employee?: { profile_id?: string } } | null>(
+    'admin-provision',
+    {
       action: 'create_employee',
       email: data.email,
       fullName: data.name,
@@ -158,13 +159,9 @@ export async function createEmployee(input: EmployeeInput, _actorUid: string): P
       assignedPolicyId: data.assignedPolicyId || null,
       accountStatus: data.accountStatus,
     },
-  });
-  if (error) throw toServiceError(error, 'Could not create employee.');
-  if (res && typeof res === 'object' && 'error' in res && res.error) {
-    throw new Error(String((res as { error: unknown }).error));
-  }
-  const emp = (res as { employee?: { profile_id?: string } } | null)?.employee;
-  return emp?.profile_id ?? '';
+    'Could not create employee.',
+  );
+  return res?.employee?.profile_id ?? '';
 }
 
 export async function approveRegistrationRequest(
@@ -174,9 +171,9 @@ export async function approveRegistrationRequest(
 ): Promise<void> {
   void _actorUid;
   const data = normalizeEmployeeInput({ ...input, email: request.email });
-  const client = requireSupabase();
-  const { data: res, error } = await client.functions.invoke('admin-provision', {
-    body: {
+  await invokeAdminEdgeFunction(
+    'admin-provision',
+    {
       action: 'approve_request',
       requestId: request.id,
       targetUserId: request.uid,
@@ -189,11 +186,8 @@ export async function approveRegistrationRequest(
       assignedPolicyId: data.assignedPolicyId || null,
       accountStatus: data.accountStatus,
     },
-  });
-  if (error) throw toServiceError(error, 'Could not approve registration request.');
-  if (res && typeof res === 'object' && 'error' in res && res.error) {
-    throw new Error(String((res as { error: unknown }).error));
-  }
+    'Could not approve registration request.',
+  );
 }
 
 export async function updateEmployee(employee: UserProfile, edit: EmployeeEdit, _actorUid: string): Promise<void> {
@@ -239,22 +233,21 @@ export async function fetchPendingInviteStatuses(): Promise<{
   pendingUserIds: Set<string>;
   pendingInvites: Record<string, PendingInviteInfo>;
 }> {
-  const client = requireSupabase();
-  const { data, error } = await client.functions.invoke('admin-provision', {
-    body: { action: 'list_invite_statuses' },
-  });
-  if (error) return { pendingUserIds: new Set(), pendingInvites: {} };
-  const res = data as {
-    pendingUserIds?: unknown;
-    pendingInvites?: Record<string, PendingInviteInfo>;
-  } | null;
-  const ids = Array.isArray(res?.pendingUserIds)
-    ? res.pendingUserIds.filter((id): id is string => typeof id === 'string')
-    : [];
-  return {
-    pendingUserIds: new Set(ids),
-    pendingInvites: res?.pendingInvites && typeof res.pendingInvites === 'object' ? res.pendingInvites : {},
-  };
+  try {
+    const res = await invokeAdminEdgeFunction<{
+      pendingUserIds?: unknown;
+      pendingInvites?: Record<string, PendingInviteInfo>;
+    } | null>('admin-provision', { action: 'list_invite_statuses' }, 'Could not check invite status.');
+    const ids = Array.isArray(res?.pendingUserIds)
+      ? res.pendingUserIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    return {
+      pendingUserIds: new Set(ids),
+      pendingInvites: res?.pendingInvites && typeof res.pendingInvites === 'object' ? res.pendingInvites : {},
+    };
+  } catch {
+    return { pendingUserIds: new Set(), pendingInvites: {} };
+  }
 }
 
 export async function fetchPendingInviteUserIds(): Promise<Set<string>> {
@@ -263,34 +256,25 @@ export async function fetchPendingInviteUserIds(): Promise<Set<string>> {
 }
 
 export async function resendEmployeeInvite(targetUserId: string): Promise<void> {
-  const client = requireSupabase();
-  const { data, error } = await client.functions.invoke('admin-provision', {
-    body: { action: 'resend_invite', targetUserId },
-  });
-  if (error) throw toServiceError(error, 'Could not resend invitation.');
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String((data as { error: unknown }).error));
-  }
+  await invokeAdminEdgeFunction(
+    'admin-provision',
+    { action: 'resend_invite', targetUserId },
+    'Could not resend invitation.',
+  );
 }
 
 export async function removeEmployeeAccess(targetUserId: string): Promise<void> {
-  const client = requireSupabase();
-  const { data, error } = await client.functions.invoke('admin-provision', {
-    body: { action: 'remove_employee_access', targetUserId },
-  });
-  if (error) throw toServiceError(error, 'Could not remove employee access.');
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String((data as { error: unknown }).error));
-  }
+  await invokeAdminEdgeFunction(
+    'admin-provision',
+    { action: 'remove_employee_access', targetUserId },
+    'Could not remove employee access.',
+  );
 }
 
 export async function permanentlyDeleteEmployee(targetUserId: string): Promise<void> {
-  const client = requireSupabase();
-  const { data, error } = await client.functions.invoke('admin-delete-employee', {
-    body: { targetUserId },
-  });
-  if (error) throw toServiceError(error, 'Could not permanently delete employee.');
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String((data as { error: unknown }).error));
-  }
+  await invokeAdminEdgeFunction(
+    'admin-delete-employee',
+    { targetUserId },
+    'Could not permanently delete employee.',
+  );
 }

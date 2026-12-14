@@ -1,6 +1,7 @@
 import { addDays, istInstant } from '@/lib/time';
 import type { AuditLog, Role } from '@/types';
 import { requireSupabase } from './client';
+import { invokeAdminEdgeFunction } from './edgeFunctions';
 import { subscribeTable, toServiceError, type Unsubscribe, type WithId } from './realtime';
 
 export interface AuditFilter {
@@ -68,14 +69,11 @@ export function subscribeAuditLogs(onData: (rows: WithId<AuditLog>[]) => void, o
 }
 
 export async function updateUserRole(targetUserId: string, role: Role, permissions: string[] = []): Promise<void> {
-  const client = requireSupabase();
-  const { data, error } = await client.functions.invoke('admin-provision', {
-    body: { action: 'set_role', targetUserId, role, permissions },
-  });
-  if (error) throw toServiceError(error, 'Could not update role.');
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String((data as { error: unknown }).error));
-  }
+  await invokeAdminEdgeFunction(
+    'admin-provision',
+    { action: 'set_role', targetUserId, role, permissions },
+    'Could not update role.',
+  );
 }
 
 export const AUDIT_ACTIONS = [

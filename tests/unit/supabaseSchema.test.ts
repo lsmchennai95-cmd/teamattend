@@ -174,6 +174,8 @@ describe('PostgreSQL schema & SQL migrations (Phase 2 & 3)', () => {
     expect(fnCode).toContain('Origin not allowed.');
     expect(sharedCode).toContain('Access-Control-Allow-Origin');
     expect(fnCode).toContain("req.method === 'OPTIONS'");
+    expect(sharedCode).toContain('https://teamattend.pages.dev');
+    expect(sharedCode).toContain('http://localhost:5173');
     expect(configToml).toContain('project_id = "teamattend-local"');
     expect(seedSqlLocal).toContain('superadmin@teamattend.local');
     expect(seedSqlLocal).toContain('trainee@teamattend.local');
