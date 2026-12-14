@@ -43,7 +43,22 @@ function parseAllowedOrigins(raw: string | undefined): Set<string> {
   return allowed;
 }
 
-function resolveCors(req: Request): { allowed: boolean; headers: Record<string, string> } {
+function resolveInviteSiteUrl(corsOrigin: string | undefined): string | null {
+  const configured = (Deno.env.get('SITE_URL') ?? '').trim();
+  if (configured && configured !== '*') {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return corsOrigin ?? null;
+}
+
+function resolveCors(req: Request): { allowed: boolean; origin?: string; headers: Record<string, string> } {
   const requestOrigin = req.headers.get('Origin')?.trim() ?? '';
   const allowedOrigins = parseAllowedOrigins(Deno.env.get('ALLOWED_ORIGIN'));
   const baseHeaders: Record<string, string> = { Vary: 'Origin' };
@@ -66,6 +81,7 @@ function resolveCors(req: Request): { allowed: boolean; headers: Record<string, 
 
   return {
     allowed: true,
+    origin: normalizedOrigin,
     headers: {
       ...baseHeaders,
       'Access-Control-Allow-Origin': normalizedOrigin,
@@ -173,8 +189,13 @@ Deno.serve(async (req) => {
     }
 
     if (payload.action === 'create_employee') {
+      const siteUrl = resolveInviteSiteUrl(cors.origin);
+      if (!siteUrl) {
+        return json(500, { error: 'SITE_URL is not configured for invite redirects.' });
+      }
       const { data: invited, error: invErr } = await adminClient.auth.admin.inviteUserByEmail(email, {
         data: { full_name: fullName },
+        redirectTo: `${siteUrl}/reset-password?type=invite`,
       });
       if (invErr || !invited.user) return json(400, { error: invErr?.message ?? 'Could not invite user.' });
       targetUid = invited.user.id;

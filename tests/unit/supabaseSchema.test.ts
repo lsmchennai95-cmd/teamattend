@@ -168,12 +168,20 @@ describe('PostgreSQL schema & SQL migrations (Phase 2 & 3)', () => {
     expect(schemaSql).toMatch(/CREATE OR REPLACE FUNCTION public\.set_updated_at\(\)[\s\S]*?SET search_path = public/);
     expect(fnCode).not.toContain("'Access-Control-Allow-Origin': '*'");
     expect(fnCode).toContain("Deno.env.get('ALLOWED_ORIGIN')");
+    expect(fnCode).toContain("Deno.env.get('SITE_URL')");
+    expect(fnCode).toContain('${siteUrl}/reset-password?type=invite');
     expect(fnCode).toContain('Origin not allowed.');
     expect(fnCode).toContain('Access-Control-Allow-Origin');
     expect(fnCode).toContain("req.method === 'OPTIONS'");
     expect(configToml).toContain('project_id = "teamattend-local"');
     expect(seedSqlLocal).toContain('superadmin@teamattend.local');
     expect(seedSqlLocal).toContain('trainee@teamattend.local');
+
+    const redirects = readFileSync('public/_redirects', 'utf8');
+    expect(redirects.trim()).toBe('/*  /index.html  200');
+    const routerCode = readFileSync('src/app/router/AppRouter.tsx', 'utf8');
+    expect(routerCode).toContain('path="/reset-password"');
+    expect(routerCode).toContain('path="/forgot-password"');
   });
 });
 
