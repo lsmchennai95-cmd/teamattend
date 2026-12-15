@@ -109,6 +109,7 @@ describe('Phase 1-14 Redesign UI, Employees & Attendance Features', () => {
     expect(fnCode).toContain("ban_duration: '876000h'");
     expect(fnCode).toContain("action: 'employee.remove_access'");
     expect(fnCode).toContain("if (payload.action === 'resend_invite')");
-    expect(fnCode).toContain('`${siteUrl}/auth/callback?next=/auth/set-password`');
+    expect(fnCode).toContain('`${siteUrl}/auth/reset-password`');
+    expect(fnCode).toContain('password_set: false');
   });
 });

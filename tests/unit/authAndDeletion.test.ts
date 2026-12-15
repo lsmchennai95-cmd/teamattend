@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js';
 import { evaluatePasswordStrength, mapAuthCallbackError } from '@/features/auth/utils/authHelpers';
+import { getSiteUrl } from '@/lib/siteUrl';
 import { EdgeFunctionCallError } from '@/services/supabase/edgeFunctions';
 import { resolveFrontendSiteUrl, safeAuthNextPath } from '@/services/supabase/siteUrl';
 
@@ -47,7 +48,13 @@ vi.mock('@/services/supabase/client', () => ({
   }),
 }));
 
-import { exchangeAuthCode, resetPassword, updatePassword, verifyAuthOtpToken } from '@/services/supabase/auth.service';
+import {
+  exchangeAuthCode,
+  needsPasswordSetup,
+  resetPassword,
+  updatePassword,
+  verifyAuthOtpToken,
+} from '@/services/supabase/auth.service';
 import { permanentlyDeleteEmployee } from '@/services/supabase/employees.service';
 
 describe('Authentication Redirects, Callback Mapping & Permanent Deletion', () => {
@@ -60,41 +67,68 @@ describe('Authentication Redirects, Callback Mapping & Permanent Deletion', () =
     vi.unstubAllEnvs();
   });
 
-  it('rejects missing, non-HTTPS, and localhost VITE_SITE_URL values in production mode', () => {
-    expect(() => resolveFrontendSiteUrl('', true)).toThrow(/VITE_SITE_URL/i);
-    expect(() => resolveFrontendSiteUrl('http://localhost:3000', true)).toThrow(/never point to localhost/i);
-    expect(() => resolveFrontendSiteUrl('http://127.0.0.1:5173', true)).toThrow(/never point to localhost/i);
-    expect(() => resolveFrontendSiteUrl('http://teamattend.pages.dev', true)).toThrow(/HTTPS/i);
-    expect(resolveFrontendSiteUrl('https://teamattend.pages.dev/', true)).toBe('https://teamattend.pages.dev');
+  it('resolves site URL from VITE_SITE_URL with trailing slashes stripped and falls back to window.location.origin when unset', () => {
+    expect(getSiteUrl('https://teamattend.pages.dev///')).toBe('https://teamattend.pages.dev');
+    expect(getSiteUrl('http://localhost:5173/')).toBe('http://localhost:5173');
+    expect(resolveFrontendSiteUrl('https://teamattend.pages.dev/')).toBe('https://teamattend.pages.dev');
 
-    // Non-production defaults to local dev URL http://localhost:3000 when unset
-    expect(resolveFrontendSiteUrl('', false)).toBe('http://localhost:3000');
-    expect(resolveFrontendSiteUrl('http://localhost:5173', false)).toBe('http://localhost:5173');
+    const prevWindow = globalThis.window;
+    vi.stubGlobal('window', { location: { origin: 'https://teamattend.pages.dev/' } });
+    try {
+      expect(getSiteUrl('')).toBe('https://teamattend.pages.dev');
+      expect(getSiteUrl('not-a-valid-url')).toBe('https://teamattend.pages.dev');
+    } finally {
+      vi.stubGlobal('window', prevWindow);
+    }
   });
 
   it('allows only allowlisted internal paths for auth callback next parameter', () => {
     expect(safeAuthNextPath('/auth/set-password')).toBe('/auth/set-password');
     expect(safeAuthNextPath('/auth/reset-password')).toBe('/auth/reset-password');
+    expect(safeAuthNextPath('/auth/login')).toBe('/auth/login');
     expect(safeAuthNextPath('https://evil.example/phish', '/login')).toBe('/login');
     expect(safeAuthNextPath('//evil.example/phish', '/login')).toBe('/login');
     expect(safeAuthNextPath('/unknown-route', '/login')).toBe('/login');
   });
 
-  it('uses configured VITE_SITE_URL + /auth/callback for password recovery and onboarding updates', async () => {
-    vi.stubEnv('VITE_SITE_URL', 'https://teamattend.pages.dev');
+  it('uses getSiteUrl() + /auth/reset-password for recovery and marks password_set metadata after password setup', async () => {
+    vi.stubEnv('VITE_SITE_URL', 'https://teamattend.pages.dev/');
     authMock.resetPasswordForEmail.mockResolvedValue({ error: null });
     await resetPassword('USER@Company.com');
 
     expect(authMock.resetPasswordForEmail).toHaveBeenCalledWith('user@company.com', {
-      redirectTo: 'https://teamattend.pages.dev/auth/callback?next=/auth/reset-password',
+      redirectTo: 'https://teamattend.pages.dev/auth/reset-password',
     });
 
     authMock.updateUser.mockResolvedValue({ error: null });
     await updatePassword('StrongPass!2026', true);
-    expect(authMock.updateUser).toHaveBeenCalledWith({
-      password: 'StrongPass!2026',
-      data: { onboarding_completed: true },
+    expect(authMock.updateUser).toHaveBeenNthCalledWith(1, { password: 'StrongPass!2026' });
+    expect(authMock.updateUser).toHaveBeenNthCalledWith(2, {
+      data: { password_set: true, onboarding_completed: true },
     });
+
+    expect(needsPasswordSetup(null)).toBe(false);
+    expect(
+      needsPasswordSetup({
+        id: 'u-invited',
+        last_sign_in_at: '2026-12-15T10:00:00Z',
+        user_metadata: { password_set: false },
+      } as never),
+    ).toBe(true);
+    expect(
+      needsPasswordSetup({
+        id: 'u-done',
+        last_sign_in_at: '2026-12-15T10:00:00Z',
+        user_metadata: { password_set: true },
+      } as never),
+    ).toBe(false);
+    expect(
+      needsPasswordSetup({
+        id: 'u-legacy',
+        last_sign_in_at: '2026-12-10T10:00:00Z',
+        user_metadata: {},
+      } as never),
+    ).toBe(false);
 
     authMock.exchangeCodeForSession.mockResolvedValue({ error: null });
     await exchangeAuthCode('pkce-code-123');

@@ -170,7 +170,8 @@ describe('PostgreSQL schema & SQL migrations (Phase 2 & 3)', () => {
     expect(sharedCode).not.toContain("'Access-Control-Allow-Origin': '*'");
     expect(sharedCode).toContain("Deno.env.get('ALLOWED_ORIGIN')");
     expect(sharedCode).toContain("Deno.env.get('SITE_URL')");
-    expect(fnCode).toContain('${siteUrl}/auth/callback?next=/auth/set-password');
+    expect(fnCode).toContain('${siteUrl}/auth/reset-password');
+    expect(fnCode).toContain('password_set: false');
     expect(fnCode).toContain('Origin not allowed.');
     expect(sharedCode).toContain('Access-Control-Allow-Origin');
     expect(fnCode).toContain("req.method === 'OPTIONS'");
@@ -183,6 +184,7 @@ describe('PostgreSQL schema & SQL migrations (Phase 2 & 3)', () => {
     const redirects = readFileSync('public/_redirects', 'utf8');
     expect(redirects.trim()).toBe('/*  /index.html  200');
     const routerCode = readFileSync('src/app/router/AppRouter.tsx', 'utf8');
+    expect(routerCode).toContain('path="/auth/login"');
     expect(routerCode).toContain('path="/auth/callback"');
     expect(routerCode).toContain('path="/auth/accept-invite"');
     expect(routerCode).toContain('path="/auth/set-password"');

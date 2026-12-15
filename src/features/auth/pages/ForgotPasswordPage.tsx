@@ -8,7 +8,7 @@ import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
 
-const NEUTRAL_SUCCESS = 'If an account exists for this email, you will receive a reset link shortly.';
+const NEUTRAL_SUCCESS = "If an account exists for this email, we've sent a reset link";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -24,7 +24,12 @@ export default function ForgotPasswordPage() {
       setResult({ tone: 'success', text: NEUTRAL_SUCCESS });
     } catch (err) {
       const msg = toErrorMessage(err, 'Unable to send reset link. Try again.');
-      if (err instanceof SupabaseNotConfiguredError || /rate limit|too many|network|invalid|VITE_SITE_URL|configured/i.test(msg)) {
+      if (/rate limit|too many/i.test(msg)) {
+        setResult({
+          tone: 'error',
+          text: 'Too many reset emails were requested. Please wait a few minutes before trying again.',
+        });
+      } else if (err instanceof SupabaseNotConfiguredError || /network|fetch/i.test(msg)) {
         setResult({ tone: 'error', text: msg });
       } else {
         setResult({ tone: 'success', text: NEUTRAL_SUCCESS });
@@ -40,7 +45,7 @@ export default function ForgotPasswordPage() {
       subtitle="Enter your work email and we’ll send you a reset link."
       footer={
         <p className="auth-switch">
-          <Link to="/login">Back to login</Link>
+          <Link to="/auth/login">Back to login</Link>
         </p>
       }
     >

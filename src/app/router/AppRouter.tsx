@@ -39,10 +39,12 @@ export function AppRouter() {
   return (
     <Routes>
       <Route path="/" element={<RoleHomeRedirect />} />
+      <Route path="/dashboard" element={<RoleHomeRedirect />} />
 
       <Route element={<AuthLayout />}>
         <Route element={<PublicOnlyRoute />}>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/login" element={<LoginPage />} />
         </Route>
         {/* Kept outside PublicOnlyRoute: sign-up briefly signs in, and recovery/invite links create a temporary session before password setup. */}
         <Route path="/register" element={<RegisterPage />} />

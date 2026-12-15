@@ -1,31 +1,66 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import type { EmailOtpType, User } from '@supabase/supabase-js';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import {
+  exchangeAuthCode,
   signOut,
   subscribePasswordRecoverySession,
   updatePassword,
+  verifyAuthOtpToken,
 } from '@/services/supabase/auth.service';
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
 
-const SESSION_WAIT_MS = 1800;
+const SESSION_WAIT_MS = 2500;
+const INVALID_LINK_MESSAGE = 'This link is invalid or has expired';
+const VALID_OTP_TYPES = new Set<EmailOtpType>(['invite', 'recovery', 'signup', 'email', 'magiclink']);
+
+function isInvitedAccount(user: User | null, urlType: string | null): boolean {
+  if (urlType === 'invite') return true;
+  if (urlType === 'recovery') return false;
+  if (!user) return false;
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  if (meta.password_set === false) return true;
+  return !user.last_sign_in_at;
+}
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const isInvite = searchParams.get('type') === 'invite';
 
+  const initialUrlRef = useRef<{
+    type: string | null;
+    code: string | null;
+    tokenHash: string | null;
+    hasError: boolean;
+  } | null>(null);
+  if (!initialUrlRef.current) {
+    const hashParams = new URLSearchParams(
+      typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '',
+    );
+    initialUrlRef.current = {
+      type: searchParams.get('type') ?? hashParams.get('type'),
+      code: searchParams.get('code'),
+      tokenHash: searchParams.get('token_hash'),
+      hasError: Boolean(
+        searchParams.get('error') ||
+          searchParams.get('error_description') ||
+          searchParams.get('error_code') ||
+          hashParams.get('error') ||
+          hashParams.get('error_description') ||
+          hashParams.get('error_code'),
+      ),
+    };
+  }
+
+  const exchangeRanRef = useRef(false);
   const [checking, setChecking] = useState(true);
   const [hasSession, setHasSession] = useState(false);
-  const [linkProblem, setLinkProblem] = useState(
-    isInvite
-      ? 'Your invitation link has expired. Please contact your administrator to receive a new invitation.'
-      : 'Your password reset link has expired or has already been used.',
-  );
+  const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [touched, setTouched] = useState(false);
@@ -33,52 +68,84 @@ export default function ResetPasswordPage() {
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const isInvite = isInvitedAccount(sessionUser, initialUrlRef.current.type);
+
   useEffect(() => {
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    const errCode = searchParams.get('error_code') ?? hashParams.get('error_code') ?? '';
-    const errDesc = searchParams.get('error_description') ?? hashParams.get('error_description') ?? '';
-    const hasUrlError = Boolean(searchParams.get('error') || hashParams.get('error') || errDesc);
-    if (hasUrlError) {
-      if (isInvite) {
-        setLinkProblem('Your invitation link has expired. Please contact your administrator to receive a new invitation.');
-      } else if (errCode === 'otp_expired' || /expired|invalid|already/i.test(errDesc)) {
-        setLinkProblem('Your password reset link has expired or has already been used.');
-      }
+    const snapshot = initialUrlRef.current;
+    if (!snapshot || snapshot.hasError) {
       setHasSession(false);
       setChecking(false);
       return;
     }
 
+    let active = true;
     let resolved = false;
-    const unsubscribe = subscribePasswordRecoverySession((valid) => {
-      if (valid) {
-        resolved = true;
-        setHasSession(true);
-        setChecking(false);
-      }
+
+    const markReady = (user: User | null) => {
+      if (!active) return;
+      resolved = true;
+      setSessionUser(user);
+      setHasSession(true);
+      setChecking(false);
+    };
+
+    const unsubscribe = subscribePasswordRecoverySession((valid, user) => {
+      if (valid) markReady(user);
     });
 
+    if (snapshot.code && !exchangeRanRef.current) {
+      exchangeRanRef.current = true;
+      void exchangeAuthCode(snapshot.code).then(({ data, error: exErr }) => {
+        if (!active) return;
+        if (exErr) {
+          resolved = true;
+          setHasSession(false);
+          setChecking(false);
+          return;
+        }
+        if (data.session?.user) markReady(data.session.user);
+      });
+    } else if (
+      snapshot.tokenHash &&
+      snapshot.type &&
+      VALID_OTP_TYPES.has(snapshot.type as EmailOtpType) &&
+      !exchangeRanRef.current
+    ) {
+      exchangeRanRef.current = true;
+      void verifyAuthOtpToken(snapshot.tokenHash, snapshot.type as EmailOtpType).then(({ data, error: otpErr }) => {
+        if (!active) return;
+        if (otpErr) {
+          resolved = true;
+          setHasSession(false);
+          setChecking(false);
+          return;
+        }
+        if (data.session?.user || data.user) markReady(data.session?.user ?? data.user ?? null);
+      });
+    }
+
     const timer = window.setTimeout(() => {
-      if (!resolved) {
+      if (active && !resolved) {
         setHasSession(false);
         setChecking(false);
       }
     }, SESSION_WAIT_MS);
 
     return () => {
+      active = false;
       unsubscribe();
       window.clearTimeout(timer);
     };
-  }, [searchParams, isInvite]);
+  }, []);
 
   useEffect(() => {
     if (!success) return;
     const timer = window.setTimeout(() => {
-      navigate('/login', {
+      navigate('/auth/login', {
         replace: true,
         state: { notice: 'Password updated, please sign in.' },
       });
-    }, 1800);
+    }, 1500);
     return () => window.clearTimeout(timer);
   }, [success, navigate]);
 
@@ -109,9 +176,9 @@ export default function ResetPasswordPage() {
 
     setBusy(true);
     try {
-      await updatePassword(newPassword, isInvite);
+      await updatePassword(newPassword, true);
       await signOut();
-      setSuccess('Password updated. Redirecting you to sign in…');
+      setSuccess('Password set. Redirecting you to sign in…');
     } catch (err) {
       setError(toErrorMessage(err, 'Unable to update password. Try requesting a new link.'));
       setBusy(false);
@@ -129,7 +196,7 @@ export default function ResetPasswordPage() {
       subtitle={subtitle}
       footer={
         <p className="auth-switch">
-          <Link to="/login">Back to login</Link>
+          <Link to="/auth/login">Back to login</Link>
         </p>
       }
     >
@@ -140,9 +207,9 @@ export default function ResetPasswordPage() {
         </div>
       ) : !hasSession ? (
         <div aria-live="polite" className="leave-form">
-          <Alert tone="error">{linkProblem}</Alert>
-          <Link className="btn primary full" to={isInvite ? '/login' : '/auth/forgot-password'}>
-            {isInvite ? 'Back to login' : 'Request a New Reset Link'}
+          <Alert tone="error">{INVALID_LINK_MESSAGE}</Alert>
+          <Link className="btn primary full" to="/auth/forgot-password">
+            Request a new link
             <ArrowRight size={16} />
           </Link>
         </div>
