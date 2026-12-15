@@ -22,6 +22,7 @@ export function OfficeConfigProvider({ children }: { children: ReactNode }) {
     () => ({
       config: normalizeOfficeSettings(settings.data),
       holidays: holidayMap(holidays.data),
+      holidayRows: holidays.data,
       raw: settings.data,
       loading: settings.loading || holidays.loading,
       error: settings.error ?? holidays.error,

@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ADMIN_NAV } from '@/app/router/navigation';
+import { buildMobileAttendanceMonthMap } from '@/features/attendance/utils/mobileCalendarMap';
+import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
 import { can, claimsFromToken } from '@/lib/permissions';
+import { istInstant } from '@/lib/time';
 
 describe('Mobile-first role-based navigation and guards', () => {
   it('enforces capability gates for Roles & access and Audit logs', () => {
@@ -63,5 +66,100 @@ describe('Mobile-first role-based navigation and guards', () => {
     expect(rolesCode).toContain('You cannot change your own role.');
     expect(rolesCode).toContain('Cannot remove the last active Super Admin.');
     expect(rolesCode).toContain('Locked');
+  });
+
+  it('builds mobile attendance month map with priority holiday > leave > attendance and hides future dots', () => {
+    const model = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-10',
+      joiningDate: '2026-12-01',
+      attendanceRows: [
+        {
+          id: 'att-1',
+          employeeUid: 'u1',
+          attendanceDate: '2026-12-01',
+          clockInAt: istInstant('2026-12-01', '10:05').toISOString(),
+          clockOutAt: istInstant('2026-12-01', '19:00').toISOString(),
+          status: 'Present',
+          isLate: false,
+          lateMinutes: 0,
+          workingMinutes: 480,
+        },
+        {
+          id: 'att-2',
+          employeeUid: 'u1',
+          attendanceDate: '2026-12-02',
+          clockInAt: istInstant('2026-12-02', '10:30').toISOString(),
+          clockOutAt: istInstant('2026-12-02', '19:00').toISOString(),
+          status: 'Late',
+          isLate: true,
+          lateMinutes: 30,
+          workingMinutes: 450,
+        },
+        {
+          id: 'att-3',
+          employeeUid: 'u1',
+          attendanceDate: '2026-12-03',
+          clockInAt: istInstant('2026-12-03', '10:00').toISOString(),
+          clockOutAt: null,
+          status: 'Present',
+          isLate: false,
+          lateMinutes: 0,
+          workingMinutes: 0,
+        },
+      ],
+      leaveRows: [
+        {
+          id: 'lv-1',
+          employeeUid: 'u1',
+          startDate: '2026-12-03',
+          endDate: '2026-12-03',
+          leaveType: 'Full Day',
+          duration: 1,
+          reason: 'Personal',
+          status: 'approved',
+          dates: ['2026-12-03'],
+        },
+        {
+          id: 'lv-2',
+          employeeUid: 'u1',
+          startDate: '2026-12-04',
+          endDate: '2026-12-04',
+          leaveType: 'Full Day',
+          duration: 1,
+          reason: 'Pending',
+          status: 'pending',
+          dates: ['2026-12-04'],
+        },
+      ],
+      holidayRows: [
+        { id: '2026-12-03', date: '2026-12-03', name: 'State Day', type: 'government', active: true },
+        { id: '2026-12-25', date: '2026-12-25', name: 'Company Break', type: 'company', active: true },
+      ],
+      holidaysMap: new Map([
+        ['2026-12-03', 'State Day'],
+        ['2026-12-25', 'Company Break'],
+      ]),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    // 2026-12-01 is Tuesday -> 1 leading Monday blank cell
+    expect(model.leadingEmptyCells).toBe(1);
+    expect(model.byDate.get('2026-12-01')?.dotKind).toBe('present');
+    expect(model.byDate.get('2026-12-02')?.dotKind).toBe('late');
+    // 2026-12-03 has holiday + leave + attendance -> holiday wins
+    expect(model.byDate.get('2026-12-03')?.kind).toBe('holiday');
+    expect(model.byDate.get('2026-12-03')?.dotKind).toBe('gov_holiday');
+    expect(model.byDate.get('2026-12-03')?.tint).toBe('pink');
+    // 2026-12-04 has pending leave
+    expect(model.byDate.get('2026-12-04')?.dotKind).toBe('pending_leave');
+    // 2026-12-25 is future -> no dot, keeps company holiday tint
+    expect(model.byDate.get('2026-12-25')?.isFuture).toBe(true);
+    expect(model.byDate.get('2026-12-25')?.dotKind).toBeNull();
+    expect(model.byDate.get('2026-12-25')?.tint).toBe('teal');
+
+    const homeSource = readFileSync(path.resolve('src/features/dashboard/employee/EmployeeHomeMobile.tsx'), 'utf8');
+    expect(homeSource).not.toContain('Registered location');
+    expect(homeSource).not.toContain('Working from home');
   });
 });

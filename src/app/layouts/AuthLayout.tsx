@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Check, CheckCircle2 } from 'lucide-react';
+import { InstallPromptBanner } from '@/components/pwa/InstallPromptBanner';
 import { officeNow } from '@/utils/date';
 
 const HIGHLIGHTS = [
@@ -44,7 +45,12 @@ export function AuthLayout({ children }: { children?: ReactNode }) {
         </div>
       </aside>
 
-      <main className="auth-main">{children ?? <Outlet />}</main>
+      <main className="auth-main">
+        <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <InstallPromptBanner />
+          {children ?? <Outlet />}
+        </div>
+      </main>
     </div>
   );
 }

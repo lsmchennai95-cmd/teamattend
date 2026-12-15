@@ -316,6 +316,143 @@
   color: var(--ta-m-grey-fg);
 }
 
+.m-chip.tone-teal {
+  background: #d9f2ec;
+  color: #0b6b5a;
+}
+
+/* ---------- Mobile Month Attendance Calendar ---------- */
+.m-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ta-m-muted);
+}
+
+.m-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.m-cal-blank {
+  min-height: 44px;
+}
+
+.m-cal-cell {
+  min-height: 44px;
+  padding: 4px 2px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ta-m-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.m-cal-cell.is-sunday {
+  color: #94a3b8;
+}
+
+.m-cal-cell.tint-indigo {
+  background: #efebfb;
+}
+
+.m-cal-cell.tint-pink {
+  background: #fce7f3;
+}
+
+.m-cal-cell.tint-teal {
+  background: #d9f2ec;
+}
+
+.m-cal-cell.is-selected {
+  border: 2px solid var(--ta-m-accent);
+}
+
+.m-cal-cell.is-today {
+  background: var(--ta-m-accent);
+  color: #ffffff;
+}
+
+.m-cal-num {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.m-cal-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.m-cal-dot.is-empty {
+  visibility: hidden;
+}
+
+.m-cal-dot.dot-present {
+  background: #1f9d55;
+}
+
+.m-cal-dot.dot-late {
+  background: #f5a524;
+}
+
+.m-cal-dot.dot-absent {
+  background: #e5484d;
+}
+
+.m-cal-dot.dot-approved_leave {
+  background: #5b4bdb;
+}
+
+.m-cal-dot.dot-pending_leave {
+  background: transparent;
+  border: 1.5px solid #5b4bdb;
+}
+
+.m-cal-dot.dot-gov_holiday {
+  background: #db2777;
+}
+
+.m-cal-dot.dot-company_holiday {
+  background: #0f9f85;
+}
+
+.m-cal-cell.is-today .m-cal-dot.dot-approved_leave,
+.m-cal-cell.is-today .m-cal-dot.dot-pending_leave {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+.m-cal-legend {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ta-m-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 11px;
+  color: var(--ta-m-muted);
+}
+
+.m-cal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 /* ---------- Filter Chips & Search ---------- */
 .m-chip-bar {
   display: flex;
@@ -581,24 +718,6 @@
 }
 
 /* ---------- Home Check-in Ring ---------- */
-.m-location-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: var(--ta-m-card);
-  border: 1px solid var(--ta-m-border);
-  font-size: 13px;
-  color: var(--ta-m-muted);
-  min-width: 0;
-}
-
-.m-location-bar strong {
-  color: var(--ta-m-text);
-  font-weight: 600;
-}
-
 .m-ring-section {
   display: flex;
   flex-direction: column;
@@ -727,27 +846,6 @@
 .m-checkout-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.m-wfh-btn {
-  width: 100%;
-  min-height: 44px;
-  border-radius: 14px;
-  border: 1px dashed var(--ta-m-accent);
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--ta-m-chip-fg);
-  font-size: 13px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
-.m-wfh-btn.is-active {
-  background: var(--ta-m-chip-bg);
-  border-style: solid;
 }
 
 /* ---------- Progress Bar & Attendance Bars ---------- */
@@ -1107,4 +1205,113 @@
   .m-ring-arc {
     transition: none !important;
   }
+}
+
+/* ---------- PWA Install Banner & Offline Screen ---------- */
+.m-install-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--ta-m-radius);
+  background: var(--ta-m-card);
+  border: 1px solid var(--ta-m-border);
+  box-shadow: var(--ta-m-shadow);
+  min-width: 0;
+}
+
+.m-install-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--ta-m-accent);
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.m-install-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m-install-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ta-m-text);
+}
+
+.m-install-copy span {
+  font-size: 12px;
+  color: var(--ta-m-muted);
+  line-height: 1.3;
+}
+
+.m-install-close {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ta-m-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.m-offline-screen {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--ta-m-bg);
+  color: var(--ta-m-text);
+  font-family: var(--ta-font);
+}
+
+.m-offline-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--ta-m-card);
+  border: 1px solid var(--ta-m-border);
+  border-radius: var(--ta-m-radius);
+  box-shadow: var(--ta-m-shadow);
+  padding: 28px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.m-offline-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--ta-m-chip-bg);
+  color: var(--ta-m-accent);
+  display: grid;
+  place-items: center;
+}
+
+.m-offline-card h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.m-offline-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ta-m-muted);
 }

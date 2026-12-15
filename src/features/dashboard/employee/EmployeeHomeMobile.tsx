@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Check, Clock3, Home, LogOut, MapPin, Plus } from 'lucide-react';
+import { CalendarDays, Clock3, LogOut, Plus } from 'lucide-react';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { DayStrip, MobileProgressRing, PageHeader, StatTile, StatusChip } from '@/components/mobile';
@@ -12,8 +12,6 @@ import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { dayType } from '@/lib/attendanceRules';
 import { addDays, parseHHmm } from '@/lib/time';
 import { dayjs, formatDuration, formatTime, officeNow, toJsDate } from '@/utils/date';
-
-const WFH_STORAGE_KEY = 'ta.wfhToday';
 
 function formatHms(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -31,13 +29,6 @@ export default function EmployeeHomeMobile() {
 
   const [selectedDate, setSelectedDate] = useState(today);
   const [applyOpen, setApplyOpen] = useState(false);
-  const [wfhToday, setWfhToday] = useState<boolean>(() => {
-    try {
-      return typeof window !== 'undefined' && window.localStorage?.getItem(WFH_STORAGE_KEY) === today;
-    } catch {
-      return false;
-    }
-  });
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -95,19 +86,6 @@ export default function EmployeeHomeMobile() {
   const remainingMinutes = Math.max(0, Math.ceil((targetSeconds - workedSeconds) / 60));
   const progress = targetSeconds > 0 ? Math.min(1, workedSeconds / targetSeconds) : 0;
 
-  const toggleWfh = () => {
-    setWfhToday((prev) => {
-      const next = !prev;
-      try {
-        if (next) window.localStorage?.setItem(WFH_STORAGE_KEY, today);
-        else window.localStorage?.removeItem(WFH_STORAGE_KEY);
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  };
-
   const monthHeading = dayjs(selectedDate || today).isValid()
     ? dayjs(selectedDate || today).format('MMMM YYYY')
     : officeNow().format('MMMM YYYY');
@@ -140,14 +118,6 @@ export default function EmployeeHomeMobile() {
       />
 
       <DayStrip days={stripDays} selectedDate={selectedDate} onSelect={setSelectedDate} />
-
-      <div className="m-location-bar">
-        <MapPin size={16} aria-hidden="true" style={{ color: 'var(--ta-m-accent)', flexShrink: 0 }} />
-        <span>
-          Registered location ·{' '}
-          <strong>{wfhToday ? 'Working from home (IST)' : `Head Office (${config.timezone})`}</strong>
-        </span>
-      </div>
 
       {todayAttendance.error && <InlineError message={todayAttendance.error} onRetry={todayAttendance.retry} />}
 
@@ -222,16 +192,6 @@ export default function EmployeeHomeMobile() {
         <StatTile label="Check-out" value={tileCheckOut} tone="indigo" />
         <StatTile label="Total hours" value={tileHours} tone="blue" />
       </div>
-
-      <button
-        type="button"
-        className={`m-wfh-btn ${wfhToday ? 'is-active' : ''}`.trim()}
-        aria-pressed={wfhToday}
-        onClick={toggleWfh}
-      >
-        {wfhToday ? <Check size={16} aria-hidden="true" /> : <Home size={16} aria-hidden="true" />}
-        <span>{wfhToday ? 'Working from home today (active)' : 'Working from home today'}</span>
-      </button>
 
       {profile && <ApplyLeaveSheet open={applyOpen} onClose={() => setApplyOpen(false)} profile={profile} today={today} />}
     </div>
