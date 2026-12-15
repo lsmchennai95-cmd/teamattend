@@ -66,7 +66,7 @@ export function AppShell({
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${collapsed ? 'sidebar-is-collapsed' : ''}`.trim()}>
       <Sidebar
         sections={sections}
         open={menuOpen}
