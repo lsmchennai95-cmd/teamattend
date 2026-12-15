@@ -22,10 +22,15 @@ const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage')
 const RecordLeavePage = lazy(() => import('@/features/leave/pages/RecordLeavePage'));
 const LeaveHistoryPage = lazy(() => import('@/features/leave/pages/LeaveHistoryPage'));
 const MySummaryPage = lazy(() => import('@/features/reports/pages/MySummaryPage'));
+const EmployeeProfileSettingsPage = lazy(
+  () => import('@/features/employees/pages/EmployeeProfileSettingsPage'),
+);
 
 const AdminDashboardPage = lazy(() => import('@/features/dashboard/admin/AdminDashboardPage'));
 const EmployeesPage = lazy(() => import('@/features/employees/pages/EmployeesPage'));
 const EmployeeProfilePage = lazy(() => import('@/features/employees/pages/EmployeeProfilePage'));
+const AdminMorePage = lazy(() => import('@/features/employees/pages/AdminMorePage'));
+const RolesAccessPage = lazy(() => import('@/features/employees/pages/RolesAccessPage'));
 const HolidaysPage = lazy(() => import('@/features/calendar/pages/HolidaysPage'));
 const MonthClosePage = lazy(() => import('@/features/ledger/pages/MonthClosePage'));
 const AdminAttendancePage = lazy(() => import('@/features/attendance/pages/AdminAttendancePage'));
@@ -67,6 +72,7 @@ export function AppRouter() {
           <Route path="leave" element={<RecordLeavePage />} />
           <Route path="leave-history" element={<LeaveHistoryPage />} />
           <Route path="summary" element={<MySummaryPage />} />
+          <Route path="profile" element={<EmployeeProfileSettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>
@@ -86,10 +92,26 @@ export function AppRouter() {
             <Route path="month-close" element={<MonthClosePage />} />
           </Route>
           <Route path="reports" element={<ReportsPage />} />
+          <Route path="more" element={<AdminMorePage />} />
+          <Route element={<RequireCapability cap="manageAdmins" />}>
+            <Route path="roles" element={<RolesAccessPage />} />
+          </Route>
           <Route element={<RequireCapability cap="viewAuditLogs" />}>
             <Route path="audit-logs" element={<AuditLogsPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Route>
+
+      <Route path="/roles" element={<RequireRole area="admin" />}>
+        <Route element={<RequireCapability cap="manageAdmins" />}>
+          <Route index element={<Navigate to="/admin/roles" replace />} />
+        </Route>
+      </Route>
+
+      <Route path="/audit" element={<RequireRole area="admin" />}>
+        <Route element={<RequireCapability cap="viewAuditLogs" />}>
+          <Route index element={<Navigate to="/admin/audit-logs" replace />} />
         </Route>
       </Route>
 

@@ -1,15 +1,24 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FileSpreadsheet, FileText, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Plus } from 'lucide-react';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
+import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
+import { ListRow, PageHeader as MobilePageHeader, StatTile, StatusChip } from '@/components/mobile';
 import { DataTable, type Column } from '@/components/tables/DataTable';
+import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { useToast } from '@/contexts/toastContext';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { useEmployeeDirectory } from '@/features/employees/hooks/useEmployees';
+import { useLeaveOn } from '@/features/leave/hooks/useLeave';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import { useOfficeToday } from '@/hooks/useOfficeToday';
+import { dayType } from '@/lib/attendanceRules';
 import { computeAttendanceTiming } from '@/services/attendance/attendanceInsights';
 import {
   ATTENDANCE_EXPORT_COLUMNS,
@@ -17,12 +26,13 @@ import {
   downloadPdfReport,
 } from '@/services/supabase/reports.service';
 import type { WithId } from '@/services/supabase/realtime';
-import { formatHHmm, istMinutesOfDay } from '@/lib/time';
+import { addDays, formatHHmm, istMinutesOfDay } from '@/lib/time';
 import type { Attendance, AttendanceStatus } from '@/types';
 import { formatDate, formatDuration, formatTime, monthBounds, officeNow, toJsDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
 import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
 import { CorrectionDialog, type CorrectionTarget } from '../components/CorrectionDialog';
+import { CorrectionSheet } from '../components/CorrectionSheet';
 import { useTeamAttendance } from '../hooks/useAttendance';
 
 type Row = WithId<Attendance> & {
@@ -39,18 +49,23 @@ const hhmm = (ts: Attendance['clockOutAt'] | undefined) => {
 
 /** Team clock-in records with break & early-departure timing, filters, exports, and admin corrections. */
 export default function AdminAttendancePage() {
+  const isMobile = useIsMobile();
+  const today = useOfficeToday();
   const { user } = useSession();
   const { notify } = useToast();
   const canCorrect = useCan('correctAttendance');
   const { config, holidays } = useOfficeConfig();
+  const [mobileMode, setMobileMode] = useState<'daily' | 'monthly'>('daily');
+  const [selectedDay, setSelectedDay] = useState(today);
   const [month, setMonth] = useState(officeNow);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [exporting, setExporting] = useState(false);
   const bounds = monthBounds(month);
-  const first = fromDate || bounds.first;
-  const last = toDate || bounds.last;
+  const first = isMobile && mobileMode === 'daily' ? selectedDay : fromDate || bounds.first;
+  const last = isMobile && mobileMode === 'daily' ? selectedDay : toDate || bounds.last;
   const attendance = useTeamAttendance(first, last);
+  const onLeaveDay = useLeaveOn(selectedDay);
   const directory = useEmployeeDirectory();
   const [params, setParams] = useSearchParams();
   const employeeFilter = params.get('employee') ?? '';
@@ -106,6 +121,207 @@ export default function AdminAttendancePage() {
       setExporting(false);
     }
   };
+
+  if (isMobile) {
+    const activeEmployees = employees.filter((e) => e.accountStatus === 'active' && (!employeeFilter || e.uid === employeeFilter));
+    const dayLeaveUids = new Set(onLeaveDay.data.map((l) => l.employeeUid));
+    const dayRecordByUid = new Map(attendance.data.filter((a) => a.attendanceDate === selectedDay).map((a) => [a.employeeUid, a]));
+    const isHoliday = dayType(selectedDay, config, holidays).kind === 'holiday';
+
+    const dailyItems = activeEmployees.map((emp) => {
+      const rec = dayRecordByUid.get(emp.uid) ?? null;
+      const status = rec
+        ? rec.status
+        : dayLeaveUids.has(emp.uid)
+          ? 'On leave'
+          : isHoliday
+            ? 'Holiday'
+            : 'Absent';
+      return { emp, rec, status };
+    });
+
+    const dailyCounts = {
+      present: dailyItems.filter((i) => i.rec && !i.rec.isLate && (i.rec.status === 'Present' || i.rec.status === 'Half Day' || i.rec.status === 'In Progress')).length,
+      late: dailyItems.filter((i) => i.rec?.isLate).length,
+      leave: dailyItems.filter((i) => i.status === 'On leave').length,
+      absent: dailyItems.filter((i) => i.status === 'Absent').length,
+    };
+
+    const monthlyCounts = {
+      present: rows.filter((r) => !r.isLate && (r.status === 'Present' || r.status === 'Half Day')).length,
+      late: rows.filter((r) => r.isLate).length,
+      halfOrProgress: rows.filter((r) => r.status === 'Half Day' || r.status === 'In Progress').length,
+      total: rows.length,
+    };
+
+    const openCorrection = (empUid: string, date: string, rec: WithId<Attendance> | null) => {
+      if (!canCorrect) return;
+      const p = directory.byUid.get(empUid);
+      setTarget({
+        employee: { uid: empUid, employeeId: rec?.employeeId ?? p?.employeeId ?? '', name: p?.name ?? 'Employee' },
+        date,
+        clockIn: rec ? hhmm(rec.clockInAt) : '10:00',
+        clockOut: rec ? hhmm(rec.clockOutAt) : '',
+      });
+    };
+
+    return (
+      <div className="m-stack">
+        <MobilePageHeader title="Attendance" subtitle="Tap a row to correct" />
+
+        <div className="m-segmented" role="tablist" aria-label="Attendance view">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileMode === 'daily'}
+            className={`m-seg-btn ${mobileMode === 'daily' ? 'is-active' : ''}`.trim()}
+            onClick={() => setMobileMode('daily')}
+          >
+            Daily
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileMode === 'monthly'}
+            className={`m-seg-btn ${mobileMode === 'monthly' ? 'is-active' : ''}`.trim()}
+            onClick={() => setMobileMode('monthly')}
+          >
+            Monthly
+          </button>
+        </div>
+
+        {mobileMode === 'daily' ? (
+          <div className="m-month-switcher">
+            <button
+              type="button"
+              className="m-icon-pill"
+              aria-label="Previous day"
+              onClick={() => setSelectedDay((d) => addDays(d, -1))}
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <strong>{formatDate(selectedDay, 'ddd, D MMM YYYY')}</strong>
+            <button
+              type="button"
+              className="m-icon-pill"
+              aria-label="Next day"
+              onClick={() => setSelectedDay((d) => addDays(d, 1))}
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <div className="m-month-switcher">
+            <button
+              type="button"
+              className="m-icon-pill"
+              aria-label="Previous month"
+              onClick={() => setMonth((m) => m.subtract(1, 'month'))}
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <strong>{month.format('MMMM YYYY')}</strong>
+            <button
+              type="button"
+              className="m-icon-pill"
+              aria-label="Next month"
+              onClick={() => setMonth((m) => m.add(1, 'month'))}
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {mobileMode === 'daily' ? (
+          <div className="m-grid-2">
+            <StatTile label="Present" value={String(dailyCounts.present)} tone="green" />
+            <StatTile label="Late" value={String(dailyCounts.late)} tone="amber" />
+            <StatTile label="On leave" value={String(dailyCounts.leave)} tone="blue" />
+            <StatTile label="Absent" value={String(dailyCounts.absent)} tone="red" />
+          </div>
+        ) : (
+          <div className="m-grid-2">
+            <StatTile label="On time" value={String(monthlyCounts.present)} tone="green" />
+            <StatTile label="Late" value={String(monthlyCounts.late)} tone="amber" />
+            <StatTile label="Half / Active" value={String(monthlyCounts.halfOrProgress)} tone="blue" />
+            <StatTile label="Records" value={String(monthlyCounts.total)} tone="indigo" />
+          </div>
+        )}
+
+        {(attendance.error || directory.error) && (
+          <InlineError
+            message={attendance.error ?? directory.error ?? ''}
+            onRetry={() => {
+              attendance.retry();
+              directory.retry();
+            }}
+          />
+        )}
+
+        {attendance.loading || directory.loading ? (
+          <div className="m-card">
+            <SkeletonRows rows={4} />
+          </div>
+        ) : mobileMode === 'daily' ? (
+          dailyItems.length === 0 ? (
+            <div className="m-card">
+              <EmptyState text="No active employees found." />
+            </div>
+          ) : (
+            <div className="m-list">
+              {dailyItems.map(({ emp, rec, status }) => {
+                const timeSummary = rec
+                  ? `${formatTime(rec.clockInAt)} – ${rec.clockOutAt ? formatTime(rec.clockOutAt) : 'In progress'}`
+                  : status;
+                return (
+                  <ListRow
+                    key={emp.uid}
+                    leading={<Avatar name={emp.name} size={38} />}
+                    title={emp.name}
+                    subtitle={timeSummary}
+                    trailing={<StatusChip label={status === 'On Leave' ? 'On leave' : status} />}
+                    onClick={canCorrect ? () => openCorrection(emp.uid, selectedDay, rec) : undefined}
+                  />
+                );
+              })}
+            </div>
+          )
+        ) : rows.length === 0 ? (
+          <div className="m-card">
+            <EmptyState text="No attendance records for this month." />
+          </div>
+        ) : (
+          <div className="m-list">
+            {rows.map((r) => (
+              <ListRow
+                key={r.id}
+                leading={<Avatar name={r.employeeName} size={38} />}
+                title={r.employeeName}
+                subtitle={`${formatDate(r.attendanceDate, 'ddd, D MMM')} · ${formatTime(r.clockInAt)} – ${formatTime(r.clockOutAt)}`}
+                trailing={<StatusChip label={r.status} />}
+                onClick={canCorrect ? () => openCorrection(r.employeeUid, r.attendanceDate, r) : undefined}
+              />
+            ))}
+          </div>
+        )}
+
+        {target && target.employee && target.date && (
+          <CorrectionSheet
+            key={`${target.employee.uid}_${target.date}`}
+            target={{
+              employee: target.employee,
+              date: target.date,
+              clockIn: target.clockIn,
+              clockOut: target.clockOut,
+            }}
+            today={today}
+            actorUid={user?.id ?? ''}
+            onClose={() => setTarget(null)}
+          />
+        )}
+      </div>
+    );
+  }
 
   const columns: Column<Row>[] = [
     {

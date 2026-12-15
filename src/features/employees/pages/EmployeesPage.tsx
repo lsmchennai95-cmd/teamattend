@@ -7,6 +7,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Search,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -16,11 +17,13 @@ import {
   Users,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
+import { ListRow, PageHeader as MobilePageHeader, StatusChip } from '@/components/mobile';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { Alert } from '@/components/feedback/Alert';
 import { DataTable, type Column } from '@/components/tables/DataTable';
+import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Dialog } from '@/components/ui/Dialog';
 import { StatCard } from '@/components/ui/StatCard';
@@ -28,6 +31,9 @@ import { useToast } from '@/contexts/toastContext';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { roleLabel } from '@/features/auth/roleHome';
+import { useLeaveOn } from '@/features/leave/hooks/useLeave';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import { useOfficeToday } from '@/hooks/useOfficeToday';
 import {
   approveRegistrationRequest,
   createEmployee,
@@ -41,6 +47,7 @@ import type { WithId } from '@/services/supabase/realtime';
 import type { RegistrationRequest, UserProfile } from '@/types';
 import { formatDate, formatDateTime } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
+import { AddEmployeeSheet } from '../components/AddEmployeeSheet';
 import { EditEmployeeDialog } from '../components/EditEmployeeDialog';
 import { EmployeeForm } from '../components/EmployeeForm';
 import { RoleDialog } from '../components/RoleDialog';
@@ -49,12 +56,17 @@ import { usePendingRequests, useUsers } from '../hooks/useEmployees';
 type FormState = { mode: 'create' } | { mode: 'approve'; request: RegistrationRequest } | null;
 
 export default function EmployeesPage() {
+  const isMobile = useIsMobile();
+  const today = useOfficeToday();
   const { user } = useSession();
   const canManageAdmins = useCan('manageAdmins');
   const { notify } = useToast();
   const users = useUsers();
+  const onLeaveToday = useLeaveOn(today);
   const requests = usePendingRequests();
   const [form, setForm] = useState<FormState>(null);
+  const [mobileAddOpen, setMobileAddOpen] = useState(false);
+  const [mobileFilter, setMobileFilter] = useState<'all' | 'active' | 'on_leave' | 'inactive'>('all');
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [roleEditing, setRoleEditing] = useState<UserProfile | null>(null);
@@ -129,6 +141,115 @@ export default function EmployeesPage() {
 
   const employeeIds = useMemo(() => users.data.map((u) => u.employeeId).filter(Boolean), [users.data]);
   const actorUid = user?.id ?? '';
+  const onLeaveUids = useMemo(() => new Set(onLeaveToday.data.map((l) => l.employeeUid)), [onLeaveToday.data]);
+
+  const mobilePeople = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return users.data
+      .filter((u) => {
+        if (mobileFilter === 'active' && (u.accountStatus !== 'active' || onLeaveUids.has(u.uid))) return false;
+        if (mobileFilter === 'on_leave' && !onLeaveUids.has(u.uid)) return false;
+        if (mobileFilter === 'inactive' && u.accountStatus !== 'inactive') return false;
+        if (!q) return true;
+        return (
+          u.name.toLowerCase().includes(q) ||
+          (u.employeeId ?? '').toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q) ||
+          (u.department ?? '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [users.data, mobileFilter, onLeaveUids, searchTerm]);
+
+  if (isMobile) {
+    return (
+      <div className="m-stack">
+        <MobilePageHeader
+          title="People"
+          subtitle={`${stats.active} of ${stats.total} active`}
+          action={
+            <button type="button" className="m-pill-btn primary" onClick={() => setMobileAddOpen(true)}>
+              <Plus size={15} aria-hidden="true" />
+              <span>Add</span>
+            </button>
+          }
+        />
+
+        <div className="m-search-wrap">
+          <Search size={16} className="m-search-icon" aria-hidden="true" />
+          <input
+            type="search"
+            className="m-search-input"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search by name, code or email"
+            aria-label="Search employees"
+          />
+        </div>
+
+        <div className="m-chip-bar" role="group" aria-label="Filter employees">
+          {(
+            [
+              ['all', 'All'],
+              ['active', 'Active'],
+              ['on_leave', 'On leave'],
+              ['inactive', 'Inactive'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`m-filter-chip ${mobileFilter === key ? 'is-active' : ''}`.trim()}
+              onClick={() => setMobileFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {users.error && <InlineError message={users.error} onRetry={users.retry} />}
+
+        {users.loading ? (
+          <div className="m-card">
+            <SkeletonRows rows={4} />
+          </div>
+        ) : mobilePeople.length === 0 ? (
+          <div className="m-card">
+            <EmptyState text="No employees match these filters." />
+          </div>
+        ) : (
+          <div className="m-list">
+            {mobilePeople.map((emp) => {
+              const chipLabel =
+                emp.accountStatus === 'inactive' ? 'Inactive' : onLeaveUids.has(emp.uid) ? 'On leave' : 'Active';
+              return (
+                <ListRow
+                  key={emp.uid}
+                  to={`/admin/employees/${emp.uid}`}
+                  leading={<Avatar name={emp.name} size={40} />}
+                  title={emp.name}
+                  subtitle={`${emp.employeeId || '—'} · ${emp.department || emp.employmentType}`}
+                  trailing={<StatusChip label={chipLabel} />}
+                  showChevron
+                />
+              );
+            })}
+          </div>
+        )}
+
+        <AddEmployeeSheet
+          open={mobileAddOpen}
+          onClose={() => setMobileAddOpen(false)}
+          existingEmployeeIds={employeeIds}
+          onSubmit={async (input) => {
+            await createEmployee(input, actorUid);
+            notify(`Invitation sent to ${input.email}.`);
+            await loadInviteStatuses();
+          }}
+        />
+      </div>
+    );
+  }
 
   const toggleStatus = async (employee: UserProfile) => {
     const next = employee.accountStatus === 'active' ? 'inactive' : 'active';

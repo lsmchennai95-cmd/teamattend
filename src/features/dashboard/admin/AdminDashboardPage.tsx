@@ -25,7 +25,9 @@ import { useTeamAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useUsers } from '@/features/employees/hooks/useEmployees';
 import { useAllLeave, useLeaveOn } from '@/features/leave/hooks/useLeave';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
+import AdminOverviewMobile from './AdminOverviewMobile';
 import { dayType } from '@/lib/attendanceRules';
 import { attendanceStats } from '@/services/reports/monthlyReport';
 import { formatDate, monthBounds, officeNow } from '@/utils/date';
@@ -40,6 +42,12 @@ const EmployeeBreakdownChart = lazy(() =>
 );
 
 export default function AdminDashboardPage() {
+  const isMobile = useIsMobile();
+  if (isMobile) return <AdminOverviewMobile />;
+  return <AdminDashboardDesktop />;
+}
+
+function AdminDashboardDesktop() {
   const today = useOfficeToday();
   const [month, setMonth] = useState(officeNow);
   const { first, last } = monthBounds(month);

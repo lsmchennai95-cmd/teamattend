@@ -1,15 +1,18 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, CalendarCheck2, Leaf, Pencil } from 'lucide-react';
 import { InlineError } from '@/components/feedback/InlineError';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineLoading } from '@/components/feedback/LoadingScreen';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
+import { ListRow, PageHeader as MobilePageHeader, StatusChip } from '@/components/mobile';
 import { DataTable, type Column } from '@/components/tables/DataTable';
+import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { Tabs } from '@/components/ui/Tabs';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useToast } from '@/contexts/toastContext';
 import { AttendanceStatusBadge } from '@/features/attendance/components/AttendanceStatusBadge';
 import { CorrectionDialog, type CorrectionTarget } from '@/features/attendance/components/CorrectionDialog';
@@ -52,6 +55,7 @@ const hhmm = (ts: Attendance['clockOutAt'] | undefined) => {
 
 /** Admin view of one employee: profile, balance, and tabs for attendance, leave and monthly summaries. */
 export default function EmployeeProfilePage() {
+  const isMobile = useIsMobile();
   const { uid = '' } = useParams();
   const { user } = useSession();
   const actorUid = user?.id ?? '';
@@ -79,13 +83,13 @@ export default function EmployeeProfilePage() {
 
   if (directory.loading && !employee) return <InlineLoading />;
   if (directory.error && !employee) return <InlineError message={directory.error} onRetry={directory.retry} />;
-  if (!employee || employee.role !== 'employee')
+  if (!employee)
     return (
       <>
         <Link className="inline-link" to="/admin/employees">
           <ArrowLeft size={14} /> Employees
         </Link>
-        <EmptyState title="Employee not found" text="This profile does not exist or is not an employee account." />
+        <EmptyState title="Employee not found" text="This profile does not exist." />
       </>
     );
 
@@ -101,6 +105,77 @@ export default function EmployeeProfilePage() {
       setBusy(false);
     }
   };
+
+  if (isMobile) {
+    const avail = balance.balance?.balance ?? 0;
+    const used = balance.balance?.used ?? 0;
+    const total = Math.max(avail + used, avail, 0);
+    const pct = total > 0 ? Math.min(100, Math.max(0, (avail / total) * 100)) : 0;
+    const fmtD = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+    return (
+      <div className="m-stack">
+        <MobilePageHeader backTo="/admin/employees" backLabel="Back to people" title="Employee detail" />
+
+        <div className="m-card" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <Avatar name={employee.name} size={52} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 17, fontWeight: 700 }}>{employee.name}</div>
+            <div style={{ fontSize: 13, color: 'var(--ta-m-muted)', marginBottom: 6 }}>
+              {employee.employeeId || '—'} · {employee.employmentType}
+            </div>
+            <StatusChip label={employee.accountStatus === 'active' ? 'Active' : 'Inactive'} />
+          </div>
+        </div>
+
+        <div className="m-grid-3">
+          <button type="button" className="m-pill-btn" onClick={() => setDialog('edit')}>
+            <Pencil size={14} aria-hidden="true" />
+            <span>Edit</span>
+          </button>
+          <Link className="m-pill-btn" to={`/admin/attendance?employee=${employee.uid}`}>
+            <CalendarCheck2 size={14} aria-hidden="true" />
+            <span>Attendance</span>
+          </Link>
+          <Link className="m-pill-btn" to={`/admin/leave-records?employee=${employee.uid}`}>
+            <Leaf size={14} aria-hidden="true" />
+            <span>Leave</span>
+          </Link>
+        </div>
+
+        <div className="m-list-card">
+          <ListRow title="Email" subtitle={employee.email} />
+          <ListRow title="Department" subtitle={employee.department || '—'} />
+          <ListRow title="Employment type" subtitle={employee.employmentType} />
+          <ListRow title="Joining date" subtitle={formatDate(employee.joiningDate, 'D MMM YYYY')} />
+          <ListRow
+            title="Leave policy"
+            subtitle={policyNow ? `${policyNow.policy.name} (${policyNow.version.id})` : 'No policy assigned'}
+          />
+        </div>
+
+        <div className="m-card">
+          <div className="m-row-between" style={{ marginBottom: 8 }}>
+            <strong style={{ fontSize: 14 }}>Leave balance</strong>
+            <strong style={{ fontSize: 14, color: 'var(--ta-m-accent)' }}>
+              {balance.balance ? `${fmtD(avail)} / ${fmtD(total)} days` : '—'}
+            </strong>
+          </div>
+          <div className="m-progress-bar" aria-hidden="true">
+            <div className="m-progress-fill" style={{ width: `${pct}%` }} />
+          </div>
+          {balance.error && <InlineError message={balance.error} onRetry={balance.retry} />}
+        </div>
+
+        <button type="button" className="m-pill-btn dark" disabled={busy} onClick={() => void toggle()}>
+          {employee.accountStatus === 'active' ? 'Deactivate' : 'Activate'}
+        </button>
+
+        {dialog === 'edit' && <EditEmployeeDialog employee={employee} actorUid={actorUid} onClose={() => setDialog(null)} />}
+        {dialog === 'role' && <RoleDialog user={employee} onClose={() => setDialog(null)} />}
+      </div>
+    );
+  }
 
   return (
     <>

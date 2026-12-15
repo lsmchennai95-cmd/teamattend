@@ -38,7 +38,7 @@ export default function LoginPage() {
       subtitle="Sign in to your account to continue."
       footer={
         <p className="auth-switch">
-          New to TeamAttend? <Link to="/register">Request an account</Link>
+          Need an account? Ask your office admin to invite you.
         </p>
       }
     >

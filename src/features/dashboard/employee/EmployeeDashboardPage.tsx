@@ -32,6 +32,8 @@ import { workingMinutesBetween } from '@/services/attendance/lateness';
 import { leaveDaysByDate, leaveDaysInRange } from '@/services/leave/leaveUsage';
 import { attendanceStats } from '@/services/reports/monthlyReport';
 import { formatDate, formatDuration, formatTime, monthBounds, officeNow, toJsDate } from '@/utils/date';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import EmployeeHomeMobile from './EmployeeHomeMobile';
 import { LeaveBalanceCard } from './components/LeaveBalanceCard';
 import { RecentActivityCard } from './components/RecentActivityCard';
 
@@ -43,6 +45,12 @@ const greeting = () => {
 const days = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 export default function EmployeeDashboardPage() {
+  const isMobile = useIsMobile();
+  if (isMobile) return <EmployeeHomeMobile />;
+  return <EmployeeDashboardDesktop />;
+}
+
+function EmployeeDashboardDesktop() {
   const { profile } = useSession();
   const today = useOfficeToday();
   const [month, setMonth] = useState(officeNow);
