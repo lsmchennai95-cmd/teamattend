@@ -1,18 +1,29 @@
-import { Suspense } from 'react';
+import { Suspense, useMemo } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/navigation/AppShell';
 import type { NavSection } from '@/components/navigation/types';
+import { BottomNav, MobileShell } from '@/components/mobile';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { isAdminRole, roleLabel } from '@/features/auth/roleHome';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import { useLiveQuery } from '@/hooks/useLiveQuery';
+import { subscribeAllLeave } from '@/services/supabase/leave.service';
 import { signOut } from '@/services/supabase/auth.service';
 import { OfficeConfigProvider } from '@/features/settings/OfficeConfigProvider';
 import { can } from '@/lib/permissions';
 import { EXTRA_TITLES } from '../router/navigation';
 
-/** Shared authenticated shell: AppShell (Sidebar, TopBar, BottomTabs) + routed page content. */
+/** Shared authenticated shell: desktop keeps AppShell, mobile (< 768px) uses MobileShell + BottomNav. */
 export function WorkspaceLayout({ sections: allSections }: { sections: NavSection[] }) {
   const { profile, claims } = useSession();
+  const isMobile = useIsMobile();
+  const isAdmin = profile ? isAdminRole(profile.role) : claims.isAdmin;
+  const adminLeave = useLiveQuery(isMobile && isAdmin ? subscribeAllLeave : null, []);
+  const pendingLeaveCount = useMemo(
+    () => adminLeave.data.filter((l) => l.status === 'pending').length,
+    [adminLeave.data],
+  );
   const sections = allSections
     .map((s) => ({ ...s, items: s.items.filter((i) => !i.cap || can(claims, i.cap)) }))
     .filter((s) => s.items.length);
@@ -43,21 +54,36 @@ export function WorkspaceLayout({ sections: allSections }: { sections: NavSectio
 
   return (
     <OfficeConfigProvider>
-      <AppShell
-        sections={sections}
-        title={title}
-        userName={profile?.name}
-        userCaption={
-          profile ? (isAdminRole(profile.role) ? roleLabel(profile.role) : profile.employmentType) : undefined
-        }
-        onSignOut={() => void signOut()}
-        bottomTabs={bottomTabs}
-        isMobileHome={isMobileHome}
-      >
-        <Suspense fallback={<SkeletonRows rows={4} />}>
-          <Outlet />
-        </Suspense>
-      </AppShell>
+      {isMobile ? (
+        <MobileShell
+          bottomNav={
+            <BottomNav
+              role={profile?.role ?? (isAdmin ? 'admin' : 'employee')}
+              pendingLeaveCount={pendingLeaveCount}
+            />
+          }
+        >
+          <Suspense fallback={<SkeletonRows rows={4} />}>
+            <Outlet />
+          </Suspense>
+        </MobileShell>
+      ) : (
+        <AppShell
+          sections={sections}
+          title={title}
+          userName={profile?.name}
+          userCaption={
+            profile ? (isAdminRole(profile.role) ? roleLabel(profile.role) : profile.employmentType) : undefined
+          }
+          onSignOut={() => void signOut()}
+          bottomTabs={bottomTabs}
+          isMobileHome={isMobileHome}
+        >
+          <Suspense fallback={<SkeletonRows rows={4} />}>
+            <Outlet />
+          </Suspense>
+        </AppShell>
+      )}
     </OfficeConfigProvider>
   );
 }

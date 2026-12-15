@@ -49,6 +49,7 @@ export const ADMIN_NAV: NavSection[] = [
     label: 'ADMINISTRATION',
     items: [
       { label: 'Office Settings', path: '/admin/office-settings', icon: Settings2 },
+      { label: 'Roles & Access', path: '/admin/roles', icon: ShieldCheck, cap: 'manageAdmins' },
       { label: 'Audit Logs', path: '/admin/audit-logs', icon: FileClock, cap: 'viewAuditLogs' },
     ],
   },
@@ -57,4 +58,6 @@ export const ADMIN_NAV: NavSection[] = [
 /** Breadcrumb titles for routes that are not in the sidebar. */
 export const EXTRA_TITLES: Record<string, string> = {
   '/employee/leave-history': 'Leave History',
+  '/employee/profile': 'Profile',
+  '/admin/more': 'More',
 };

@@ -67,4 +67,39 @@
   --ta-space-6: 24px;
   --ta-space-8: 32px;
   --ta-transition: 175ms cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Mobile-first tokens (< 768px, WCAG AA >= 4.5:1) */
+  --ta-m-accent: #5b4bdb;
+  --ta-m-accent-deep: #4338ca;
+  --ta-m-chip-bg: #efebfb;
+  --ta-m-chip-fg: #4338ca;
+  --ta-m-bg: linear-gradient(180deg, #fbfaff, #f2effc);
+  --ta-m-card: #ffffff;
+  --ta-m-border: #ece8f8;
+  --ta-m-radius: 18px;
+  --ta-m-shadow: 0 2px 10px rgba(91, 75, 219, 0.06);
+  --ta-m-text: #0f172a;
+  --ta-m-muted: #5b6579;
+  --ta-m-green: #1f9d55;
+  --ta-m-green-bg: #e8f8ee;
+  --ta-m-green-fg: #146c3b;
+  --ta-m-amber: #f5a524;
+  --ta-m-amber-bg: #fef5e7;
+  --ta-m-amber-fg: #8a5300;
+  --ta-m-red: #e5484d;
+  --ta-m-red-bg: #feecee;
+  --ta-m-red-fg: #b42327;
+  --ta-m-blue: #6e9bf5;
+  --ta-m-blue-bg: #ebf2fe;
+  --ta-m-blue-fg: #1d4ed8;
+  --ta-m-super-bg: #fce7f3;
+  --ta-m-super-fg: #9d174d;
+  --ta-m-grey-bg: #eef0f4;
+  --ta-m-grey-fg: #475569;
+  --ta-m-dark: #1b1740;
+  --ta-m-ring-arc: #c9b8f5;
+  --ta-m-nav-bg: #dedee6;
+  --ta-m-nav-inactive-bg: #c9c9d2;
+  --ta-m-nav-inactive-fg: #4b4b5a;
+  --ta-m-badge-red: #c62828;
 }

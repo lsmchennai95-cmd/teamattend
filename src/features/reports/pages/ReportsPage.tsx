@@ -1,10 +1,17 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
+import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
+import { ListRow, PageHeader as MobilePageHeader, StatTile, StatusChip } from '@/components/mobile';
 import { DataTable, type Column } from '@/components/tables/DataTable';
+import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Tabs } from '@/components/ui/Tabs';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useToast } from '@/contexts/toastContext';
 import { AttendanceStatusBadge } from '@/features/attendance/components/AttendanceStatusBadge';
 import { useTeamAttendance } from '@/features/attendance/hooks/useAttendance';
@@ -67,6 +74,7 @@ const SUMMARY_CSV: CsvColumn<EmployeeMonthSummary>[] = [
 ];
 
 export default function ReportsPage() {
+  const isMobile = useIsMobile();
   const { notify } = useToast();
   const { config, holidays } = useOfficeConfig();
   const [tab, setTab] = useState<ReportTab>('summary');
@@ -221,6 +229,159 @@ export default function ReportsPage() {
     leave.retry();
     directory.retry();
   };
+
+  if (isMobile) {
+    const presentTotal = summary.reduce((s, r) => s + r.presentDays, 0);
+    const lateTotal = summary.reduce((s, r) => s + r.lateDays, 0);
+    const leaveTotal = summary.reduce((s, r) => s + r.leaveDays, 0);
+    const totalWorkedDays = summary.reduce((s, r) => s + r.presentDays + r.leaveDays, 0);
+    const rate = totalWorkedDays > 0 ? Math.round((presentTotal / totalWorkedDays) * 100) : 0;
+
+    const trendData = (() => {
+      const byDate = new Map<string, number>();
+      for (const a of filteredAttendance) {
+        byDate.set(a.attendanceDate, (byDate.get(a.attendanceDate) ?? 0) + 1);
+      }
+      return [...byDate.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, count]) => ({ day: date.slice(8), count }));
+    })();
+
+    const lowestAttendance = summary
+      .slice()
+      .sort((a, b) => a.presentDays - b.presentDays || b.lateDays - a.lateDays)
+      .slice(0, 6);
+
+    return (
+      <div className="m-stack">
+        <MobilePageHeader title="Reports" subtitle="Attendance & leave analytics" />
+
+        <div className="m-month-switcher">
+          <button
+            type="button"
+            className="m-icon-pill"
+            aria-label="Previous month"
+            onClick={() => setMonth((m) => m.subtract(1, 'month'))}
+          >
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <strong>{month.format('MMMM YYYY')}</strong>
+          <button
+            type="button"
+            className="m-icon-pill"
+            aria-label="Next month"
+            onClick={() => setMonth((m) => m.add(1, 'month'))}
+          >
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="m-grid-2">
+          <StatTile label="Present days" value={String(presentTotal)} tone="green" />
+          <StatTile label="Late arrivals" value={String(lateTotal)} tone="amber" />
+          <StatTile label="Leave days" value={String(leaveTotal)} tone="blue" />
+          <StatTile label="Attendance rate" value={`${rate}%`} tone="indigo" />
+        </div>
+
+        <div className="m-card">
+          <div className="m-card-head">
+            <h2 className="m-card-title">Attendance trend</h2>
+          </div>
+          {attendance.loading ? (
+            <SkeletonRows rows={2} />
+          ) : trendData.length === 0 ? (
+            <EmptyState text="No attendance data for this month." />
+          ) : (
+            <div style={{ width: '100%', height: 180 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={trendData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ECE8F8" />
+                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#5B6579' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#5B6579' }} />
+                  <Tooltip />
+                  <Line type="monotone" dataKey="count" stroke="#5B4BDB" strokeWidth={2.5} dot={{ r: 3 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        <div className="m-grid-3">
+          <button
+            type="button"
+            className="m-pill-btn"
+            disabled={!summary.length || exporting}
+            onClick={() =>
+              void runExport(() =>
+                downloadExcelReport(summary, SUMMARY_EXPORT_COLUMNS, {
+                  filename: `teamattend-summary-${fileSuffix}.xlsx`,
+                  sheetName: 'Summary',
+                  title: 'TeamAttend Monthly Summary',
+                  subtitle: periodLabel,
+                }),
+              )
+            }
+          >
+            <FileSpreadsheet size={14} aria-hidden="true" />
+            <span>Excel</span>
+          </button>
+          <button
+            type="button"
+            className="m-pill-btn"
+            disabled={!summary.length || exporting}
+            onClick={exportSummaryCsv}
+          >
+            <Download size={14} aria-hidden="true" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            className="m-pill-btn"
+            disabled={!summary.length || exporting}
+            onClick={() =>
+              void runExport(() =>
+                downloadPdfReport(summary, SUMMARY_EXPORT_COLUMNS, {
+                  filename: `teamattend-summary-${fileSuffix}.pdf`,
+                  sheetName: 'Summary',
+                  title: 'TeamAttend Monthly Summary',
+                  subtitle: periodLabel,
+                }),
+              )
+            }
+          >
+            <FileText size={14} aria-hidden="true" />
+            <span>PDF</span>
+          </button>
+        </div>
+
+        {sharedError && <InlineError message={sharedError} onRetry={retryAll} />}
+
+        <div className="m-card">
+          <div className="m-card-head">
+            <h2 className="m-card-title">Lowest attendance</h2>
+          </div>
+          {directory.loading ? (
+            <SkeletonRows rows={3} />
+          ) : lowestAttendance.length === 0 ? (
+            <EmptyState text="No summary records for this month." />
+          ) : (
+            <div className="m-list">
+              {lowestAttendance.map((r) => (
+                <ListRow
+                  key={r.employeeUid}
+                  to={`/admin/employees/${r.employeeUid}`}
+                  leading={<Avatar name={r.name} size={36} />}
+                  title={r.name}
+                  subtitle={`${r.presentDays} present · ${r.lateDays} late · ${r.leaveDays} leave`}
+                  trailing={<StatusChip label={`${r.presentDays}d`} tone={r.presentDays === 0 ? 'red' : 'indigo'} />}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>

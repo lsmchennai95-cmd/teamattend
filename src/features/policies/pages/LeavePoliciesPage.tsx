@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
+import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PageHeader as MobilePageHeader, StatusChip } from '@/components/mobile';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
 import { Dialog } from '@/components/ui/Dialog';
@@ -10,6 +14,7 @@ import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { usePolicies } from '@/features/ledger/hooks/useLeaveBalance';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { earliestEffectiveFrom, versionInForce, type Policy, type PolicyVersion } from '@/lib/policies';
 import { monthOfKey } from '@/lib/time';
@@ -29,6 +34,7 @@ const DEFAULTS = [
 ];
 
 export default function LeavePoliciesPage() {
+  const isMobile = useIsMobile();
   const { user } = useSession();
   const actorUid = user?.id ?? '';
   const canEdit = useCan('editPolicies');
@@ -133,6 +139,74 @@ export default function LeavePoliciesPage() {
       ),
     },
   ];
+
+  if (isMobile) {
+    return (
+      <div className="m-stack">
+        <MobilePageHeader
+          title="Leave policies"
+          subtitle="Versioned rules"
+          action={
+            canEdit ? (
+              <button type="button" className="m-pill-btn primary" onClick={() => setEditor({ kind: 'create' })}>
+                <Plus size={15} aria-hidden="true" />
+                <span>New</span>
+              </button>
+            ) : undefined
+          }
+        />
+
+        {error && <InlineError message={error} onRetry={reload} />}
+
+        {loading ? (
+          <div className="m-card">
+            <SkeletonRows rows={3} />
+          </div>
+        ) : !policies || policies.length === 0 ? (
+          <div className="m-card">
+            <EmptyState text="No leave policies configured yet." />
+          </div>
+        ) : (
+          <div className="m-list">
+            {policies.map((p) => {
+              const v = versionInForce(p, month);
+              return (
+                <div key={p.id} className="m-card m-stack" style={{ gap: 10 }}>
+                  <div className="m-row-between">
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 15, fontWeight: 700 }}>{p.name}</div>
+                      <div style={{ fontSize: 12, color: 'var(--ta-m-muted)' }}>{p.employmentType}</div>
+                    </div>
+                    <StatusChip label={v.id} tone="indigo" />
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: 'var(--ta-m-muted)', display: 'grid', gap: 4 }}>
+                    <li>{v.monthlyLeaveCredit}d monthly leave credit</li>
+                    <li>{v.allowedLateCount} free late allowances / month</li>
+                    <li>{v.lateDeduction}d deduction per extra late</li>
+                    <li>Carry-forward: {carry(v)}</li>
+                  </ul>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="m-pill-btn"
+                      onClick={() => setEditor({ kind: 'version', policy: p })}
+                    >
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Edit policy</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {editor && (
+          <PolicyEditorDialog mode={editor} actorUid={actorUid} onClose={() => setEditor(null)} onSaved={reload} />
+        )}
+      </div>
+    );
+  }
 
   return (
     <>
