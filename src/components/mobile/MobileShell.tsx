@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { InstallPromptBanner } from '@/components/pwa/InstallPromptBanner';
 
 export function MobileShell({
   bottomNav,
@@ -9,7 +10,10 @@ export function MobileShell({
 }) {
   return (
     <div className="m-shell">
-      <main className="m-main">{children}</main>
+      <main className="m-main">
+        <InstallPromptBanner />
+        {children}
+      </main>
       {bottomNav}
     </div>
   );

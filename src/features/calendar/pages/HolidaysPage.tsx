@@ -136,6 +136,7 @@ function AddHolidayDialog({
   const { notify } = useToast();
   const [date, setDate] = useState('');
   const [name, setName] = useState('');
+  const [holidayType, setHolidayType] = useState<'government' | 'company'>('government');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sunday = isDateKey(date) && weekdayOfKey(date) === 0;
@@ -145,7 +146,7 @@ function AddHolidayDialog({
     if (existing.has(date)) return setError('That date already has a holiday. Restore or rename it instead.');
     setBusy(true);
     try {
-      await saveHoliday({ date, name, active: true }, actorUid);
+      await saveHoliday({ date, name, active: true, type: holidayType }, actorUid);
       notify(`${name.trim()} added.`);
       onClose();
     } catch (e) {
@@ -180,6 +181,16 @@ function AddHolidayDialog({
           <label>
             Name
             <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} required />
+          </label>
+          <label>
+            Type
+            <select
+              value={holidayType}
+              onChange={(e) => setHolidayType(e.target.value as 'government' | 'company')}
+            >
+              <option value="government">Government</option>
+              <option value="company">Company</option>
+            </select>
           </label>
         </div>
         {sunday && <p className="leave-footnote">That date is a Sunday, which is already the weekly holiday.</p>}
