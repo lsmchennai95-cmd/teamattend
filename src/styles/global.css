@@ -326,14 +326,14 @@ a {
 }
 
 .sidebar {
-  width: 248px;
+  width: 250px;
   flex-shrink: 0;
   background: var(--ta-navy);
   color: var(--ta-sidebar-text);
-  padding: 18px 14px;
+  padding: 16px 14px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   position: sticky;
   top: 0;
   height: 100dvh;
@@ -410,7 +410,7 @@ a {
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
@@ -418,11 +418,11 @@ a {
 .nav-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .workspace-label {
-  padding: 0 12px 4px;
+  padding: 2px 12px 3px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -434,9 +434,9 @@ a {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 10px 12px;
-  border-radius: 11px;
-  font-size: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--ta-sidebar-text);
   text-decoration: none;
@@ -530,7 +530,7 @@ a {
 
 .topbar {
   height: 68px;
-  padding: 0 32px;
+  padding: 0 28px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -649,12 +649,12 @@ a {
 /* ---------- Page Container & Header ---------- */
 .page {
   width: 100%;
-  max-width: 1320px;
+  max-width: 1640px;
   margin: 0 auto;
-  padding: 32px;
+  padding: 24px 28px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 .welcome-row {
@@ -1329,16 +1329,16 @@ a {
 
 /* ---------- DataTable ---------- */
 .table-card {
-  padding: 18px 20px;
+  padding: 20px;
 }
 
 .table-tools {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .search-box {
@@ -1346,14 +1346,20 @@ a {
   align-items: center;
   gap: 8px;
   min-width: 240px;
-  max-width: 340px;
-  flex: 1;
+  max-width: 360px;
+  flex: 1 1 260px;
   height: 40px;
   padding: 0 12px;
   border-radius: var(--ta-radius-control);
   border: 1px solid var(--ta-border);
   background: var(--ta-bg);
   color: var(--ta-muted);
+}
+
+.search-box:focus-within {
+  border-color: var(--ta-primary);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(36, 84, 214, 0.12);
 }
 
 .search-box input {
@@ -1411,8 +1417,12 @@ a {
 
 .table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--ta-border);
+  border-radius: 12px;
+  background: var(--ta-card);
 }
 
 .table-pagination {
@@ -1481,9 +1491,9 @@ a {
   top: 0;
   background: var(--ta-bg);
   color: var(--ta-muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 11px 12px;
+  padding: 10px 8px;
   border-bottom: 1px solid var(--ta-border);
   white-space: nowrap;
   z-index: 1;
@@ -1503,13 +1513,71 @@ a {
 
 .data-table tbody td,
 .schedule-table tbody td {
-  padding: 12px;
+  padding: 10px 8px;
   border-bottom: 1px solid var(--ta-border);
   vertical-align: middle;
+  background: var(--ta-card);
+  transition: background var(--ta-transition);
+}
+
+.data-table tbody tr:hover td {
+  background: #f8faff;
 }
 
 .data-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.data-table .sticky-col {
+  position: sticky;
+  z-index: 2;
+}
+
+.data-table thead th.sticky-col {
+  z-index: 3;
+  background: var(--ta-bg);
+}
+
+.data-table .sticky-col-last {
+  box-shadow: 3px 0 8px -4px rgba(16, 38, 91, 0.12);
+}
+
+.data-table .sticky-col-right-first {
+  box-shadow: -3px 0 8px -4px rgba(16, 38, 91, 0.12);
+}
+
+.cell-ellipsis {
+  display: block;
+  max-width: 145px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-nowrap {
+  white-space: nowrap;
+}
+
+.employees-table {
+  min-width: 920px;
+}
+
+.emp-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 185px;
+}
+
+.emp-actions .table-action {
+  min-height: 26px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  border-radius: 7px;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .table-primary {
@@ -1841,8 +1909,14 @@ a {
   font-weight: 500;
 }
 
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .section-title {
-  margin: 8px 0 0;
+  margin: 0;
   font-size: 17px;
   font-weight: 600;
   color: var(--ta-text);
@@ -1918,35 +1992,52 @@ a {
 }
 
 .empty {
-  padding: 28px 16px;
+  padding: 24px 16px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+
+.empty-compact {
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 16px 20px;
+  gap: 14px;
+}
+
+.empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .empty-symbol {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
   background: var(--ta-info-bg);
   color: var(--ta-info-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 4px;
+  flex-shrink: 0;
 }
 
+.empty b,
 .empty strong {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
+  color: var(--ta-text);
 }
 
+.empty span,
 .empty small {
   font-size: 13px;
   color: var(--ta-muted);
-  max-width: 340px;
+  max-width: 420px;
 }
 
 .empty-action {
@@ -2897,6 +2988,40 @@ a {
   .data-table td {
     display: block;
     width: 100%;
+  }
+
+  .employees-table {
+    min-width: 0;
+  }
+
+  .table-wrap {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .data-table .sticky-col {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+
+  .emp-actions {
+    max-width: none;
+  }
+
+  .cell-ellipsis {
+    max-width: 100%;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  .emp-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    white-space: normal;
   }
 
   .data-table tbody tr {

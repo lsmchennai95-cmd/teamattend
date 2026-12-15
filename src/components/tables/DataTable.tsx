@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
@@ -12,6 +12,13 @@ export interface Column<T> {
   searchValue?: (row: T) => string;
   /** Sort comparator or string/number accessor for sortable header clicks. */
   sortValue?: (row: T) => string | number;
+  width?: number;
+  minWidth?: number;
+  stickyLeft?: number;
+  stickyRight?: number;
+  isLastSticky?: boolean;
+  isFirstStickyRight?: boolean;
+  align?: 'left' | 'right';
 }
 
 interface DataTableProps<T> {
@@ -22,17 +29,21 @@ interface DataTableProps<T> {
   error?: string | null;
   onRetry?: () => void;
   emptyText: string;
+  emptyTitle?: string;
   emptyAction?: ReactNode;
   toolbar?: ReactNode;
   searchPlaceholder?: string;
   defaultPageSize?: number;
+  searchTerm?: string;
+  onSearchChange?: (term: string) => void;
+  tableClassName?: string;
 }
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
 /**
- * Presentational table with sticky header, sortable columns, client-side search,
- * pagination, skeletons, inline error with retry, empty state with next action, and stacked cards below 640px.
+ * Presentational table with sticky header, optional sticky left columns, sortable columns,
+ * client-side search, pagination, skeletons, inline error with retry, empty state, and stacked mobile cards.
  */
 export function DataTable<T>({
   rows,
@@ -42,12 +53,22 @@ export function DataTable<T>({
   error,
   onRetry,
   emptyText,
+  emptyTitle,
   emptyAction,
   toolbar,
   searchPlaceholder = 'Search records',
   defaultPageSize = 25,
+  searchTerm,
+  onSearchChange,
+  tableClassName = '',
 }: DataTableProps<T>) {
-  const [term, setTerm] = useState('');
+  const [internalTerm, setInternalTerm] = useState('');
+  const term = searchTerm !== undefined ? searchTerm : internalTerm;
+  const setTerm = (next: string) => {
+    if (onSearchChange) onSearchChange(next);
+    else setInternalTerm(next);
+  };
+
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [page, setPage] = useState(1);
@@ -89,6 +110,25 @@ export function DataTable<T>({
     );
   };
 
+  const colStyle = (c: Column<T>): CSSProperties | undefined => {
+    const style: CSSProperties = {};
+    if (c.width !== undefined) style.width = `${c.width}px`;
+    if (c.minWidth !== undefined) style.minWidth = `${c.minWidth}px`;
+    if (c.stickyLeft !== undefined) style.left = `${c.stickyLeft}px`;
+    if (c.stickyRight !== undefined) style.right = `${c.stickyRight}px`;
+    if (c.align === 'right') style.textAlign = 'right';
+    return Object.keys(style).length ? style : undefined;
+  };
+
+  const colClass = (c: Column<T>) =>
+    [
+      c.stickyLeft !== undefined || c.stickyRight !== undefined ? 'sticky-col' : '',
+      c.isLastSticky ? 'sticky-col-last' : '',
+      c.isFirstStickyRight ? 'sticky-col-right-first' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
   return (
     <section className="card table-card">
       <div className="table-tools">
@@ -112,7 +152,7 @@ export function DataTable<T>({
       ) : filtered.length ? (
         <>
           <div className="table-wrap">
-            <table className="data-table">
+            <table className={`data-table ${tableClassName}`.trim()}>
               <thead>
                 <tr>
                   {columns.map((c) => {
@@ -122,6 +162,8 @@ export function DataTable<T>({
                       <th
                         key={c.key}
                         scope="col"
+                        className={colClass(c)}
+                        style={colStyle(c)}
                         aria-sort={
                           activeDir === 'asc' ? 'ascending' : activeDir === 'desc' ? 'descending' : undefined
                         }
@@ -149,7 +191,12 @@ export function DataTable<T>({
                 {pagedRows.map((row) => (
                   <tr key={rowKey(row)}>
                     {columns.map((c) => (
-                      <td key={c.key} data-label={c.header || undefined}>
+                      <td
+                        key={c.key}
+                        className={colClass(c)}
+                        style={colStyle(c)}
+                        data-label={c.header || undefined}
+                      >
                         {c.render(row)}
                       </td>
                     ))}
@@ -211,9 +258,9 @@ export function DataTable<T>({
         </>
       ) : (
         <EmptyState
-          title={term ? 'No matches' : 'No records yet'}
-          text={term ? 'Try a different search term.' : emptyText}
-          action={!term ? emptyAction : undefined}
+          title={emptyTitle ?? (term ? 'No matches' : 'No records yet')}
+          text={term ? 'Try adjusting your search or filters.' : emptyText}
+          action={emptyAction}
         />
       )}
     </section>

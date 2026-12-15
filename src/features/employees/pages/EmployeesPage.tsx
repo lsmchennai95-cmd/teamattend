@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Plus, Send, ShieldAlert, Trash2, UserCheck, UserX, Users } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
+import {
+  Eye,
+  Inbox,
+  Mail,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserX,
+  Users,
+} from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { InlineError } from '@/components/feedback/InlineError';
+import { SkeletonRows } from '@/components/feedback/Skeleton';
+import { Alert } from '@/components/feedback/Alert';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
 import { Dialog } from '@/components/ui/Dialog';
@@ -47,6 +64,9 @@ export default function EmployeesPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pendingInviteUids, setPendingInviteUids] = useState<Set<string>>(new Set());
   const [pendingInvites, setPendingInvites] = useState<Record<string, PendingInviteInfo>>({});
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
@@ -61,6 +81,14 @@ export default function EmployeesPage() {
     void loadInviteStatuses();
   }, [loadInviteStatuses, users.data.length]);
 
+  const departments = useMemo(
+    () =>
+      [...new Set(users.data.map((u) => u.department?.trim() ?? '').filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [users.data],
+  );
+
   const stats = useMemo(() => {
     const total = users.data.length;
     const active = users.data.filter((u) => u.accountStatus === 'active').length;
@@ -74,10 +102,21 @@ export default function EmployeesPage() {
     };
   }, [users.data, requests.data.length, pendingInviteUids]);
 
+  const hasActiveFilters = Boolean(searchTerm || departmentFilter || roleFilter || type || status);
+
+  const clearAllFilters = () => {
+    setSearchTerm('');
+    setDepartmentFilter('');
+    setRoleFilter('');
+    setType('');
+    setStatus('');
+  };
+
   const rows = useMemo(
     () =>
       users.data
         .filter((u) => {
+          if (departmentFilter && (u.department?.trim() ?? '') !== departmentFilter) return false;
           if (roleFilter && u.role !== roleFilter) return false;
           if (type && u.employmentType !== type) return false;
           if (status === 'invited') return u.accountStatus === 'active' && pendingInviteUids.has(u.uid);
@@ -85,8 +124,9 @@ export default function EmployeesPage() {
           return true;
         })
         .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
-    [users.data, roleFilter, type, status, pendingInviteUids],
+    [users.data, departmentFilter, roleFilter, type, status, pendingInviteUids],
   );
+
   const employeeIds = useMemo(() => users.data.map((u) => u.employeeId).filter(Boolean), [users.data]);
   const actorUid = user?.id ?? '';
 
@@ -117,7 +157,7 @@ export default function EmployeesPage() {
   };
 
   const handlePermanentDelete = async () => {
-    if (!deleting || confirmDeleteText.trim() !== 'DELETE') return;
+    if (!deleting || confirmDeleteText.trim() !== 'DELETE' || deletingBusy) return;
     setDeletingBusy(true);
     setDeleteError(null);
     try {
@@ -141,20 +181,28 @@ export default function EmployeesPage() {
     {
       key: 'employeeId',
       header: 'Employee ID',
-      render: (r) => r.employeeId,
+      width: 88,
+      minWidth: 88,
+      stickyLeft: 0,
+      render: (r) => <span className="cell-nowrap table-primary">{r.employeeId}</span>,
       searchValue: (r) => r.employeeId ?? '',
       sortValue: (r) => r.employeeId ?? '',
     },
     {
       key: 'name',
       header: 'Employee Name',
+      minWidth: 124,
+      stickyLeft: 88,
+      isLastSticky: true,
       render: (r) =>
         r.role === 'employee' ? (
-          <Link className="link-button" to={`/admin/employees/${r.uid}`}>
+          <Link className="link-button cell-nowrap" to={`/admin/employees/${r.uid}`} title={r.name}>
             {r.name}
           </Link>
         ) : (
-          r.name
+          <span className="cell-nowrap table-primary" title={r.name}>
+            {r.name}
+          </span>
         ),
       searchValue: (r) => r.name ?? '',
       sortValue: (r) => r.name ?? '',
@@ -162,39 +210,51 @@ export default function EmployeesPage() {
     {
       key: 'email',
       header: 'Email',
-      render: (r) => r.email,
+      minWidth: 136,
+      render: (r) => (
+        <span className="cell-ellipsis" title={r.email}>
+          {r.email}
+        </span>
+      ),
       searchValue: (r) => r.email ?? '',
       sortValue: (r) => r.email ?? '',
     },
     {
       key: 'department',
       header: 'Department',
-      render: (r) => r.department || '—',
+      minWidth: 86,
+      render: (r) => <span className="cell-nowrap">{r.department || '—'}</span>,
       searchValue: (r) => r.department ?? '',
       sortValue: (r) => r.department ?? '',
     },
     {
       key: 'role',
       header: 'Role',
-      render: (r) => roleLabel(r.role),
+      minWidth: 86,
+      render: (r) => (
+        <span className="cell-nowrap">{r.role === 'super_admin' ? 'Super Admin' : roleLabel(r.role)}</span>
+      ),
       searchValue: (r) => roleLabel(r.role),
       sortValue: (r) => r.role,
     },
     {
       key: 'type',
       header: 'Employment Type',
-      render: (r) => r.employmentType ?? '—',
+      minWidth: 100,
+      render: (r) => <span className="cell-nowrap">{r.employmentType ?? '—'}</span>,
       sortValue: (r) => r.employmentType ?? '',
     },
     {
       key: 'joined',
       header: 'Joining Date',
-      render: (r) => formatDate(r.joiningDate, 'MMM D, YYYY'),
+      minWidth: 92,
+      render: (r) => <span className="cell-nowrap">{formatDate(r.joiningDate, 'MMM D, YYYY')}</span>,
       sortValue: (r) => r.joiningDate ?? '',
     },
     {
       key: 'status',
       header: 'Account Status',
+      minWidth: 110,
       render: (r) => {
         if (r.accountStatus === 'active' && pendingInviteUids.has(r.uid)) {
           const inviteInfo = pendingInvites[r.uid];
@@ -203,14 +263,21 @@ export default function EmployeesPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Badge tone="orange">Pending invite</Badge>
               {sentLabel && (
-                <small className="table-note" title="Invitation links are single-use and expire after the configured email validity window.">
+                <small
+                  className="table-note cell-nowrap"
+                  title="Invitation links are single-use and expire after the configured email validity window."
+                >
                   Sent {sentLabel}
                 </small>
               )}
             </div>
           );
         }
-        return <Badge tone={r.accountStatus === 'active' ? 'green' : 'grey'}>{r.accountStatus}</Badge>;
+        return (
+          <Badge tone={r.accountStatus === 'active' ? 'green' : 'grey'}>
+            {r.accountStatus === 'active' ? 'Active' : 'Inactive'}
+          </Badge>
+        );
       },
       searchValue: (r) => (r.accountStatus === 'active' && pendingInviteUids.has(r.uid) ? 'invited' : r.accountStatus),
       sortValue: (r) => r.accountStatus,
@@ -218,71 +285,110 @@ export default function EmployeesPage() {
     {
       key: 'actions',
       header: 'Actions',
-      render: (r) => (
-        <div className="action-row" style={{ flexWrap: 'wrap' }}>
-          {r.role === 'employee' && (
-            <>
-              <Link className="btn subtle table-action" to={`/admin/employees/${r.uid}`} title="View employee details">
-                View
-              </Link>
-              <button type="button" className="btn subtle table-action" onClick={() => setEditing(r)}>
-                Edit
-              </button>
-              {canManageAdmins && r.accountStatus === 'active' && pendingInviteUids.has(r.uid) && (
+      align: 'right',
+      minWidth: 170,
+      render: (r) => {
+        const isEmployee = r.role === 'employee';
+        const showRole = canManageAdmins && r.uid !== actorUid;
+        const showDelete = canManageAdmins && r.uid !== actorUid && r.role !== 'super_admin';
+
+        if (!isEmployee && !showRole && !showDelete) {
+          return <span className="table-note cell-nowrap">Current account</span>;
+        }
+
+        return (
+          <div className="emp-actions">
+            {isEmployee && (
+              <>
+                <Link className="btn subtle table-action" to={`/admin/employees/${r.uid}`} title="View employee details">
+                  <Eye size={13} aria-hidden="true" /> View
+                </Link>
+                <button
+                  type="button"
+                  className="btn subtle table-action"
+                  onClick={() => setEditing(r)}
+                  title="Edit employee details"
+                >
+                  <Pencil size={13} aria-hidden="true" /> Edit
+                </button>
+                {canManageAdmins && r.accountStatus === 'active' && pendingInviteUids.has(r.uid) && (
+                  <button
+                    type="button"
+                    className="btn subtle table-action"
+                    disabled={busyUid === r.uid}
+                    onClick={() => void handleResendInvite(r)}
+                    title="Resend invitation email (Super Admin only)"
+                  >
+                    <Send size={13} aria-hidden="true" /> Resend
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn subtle table-action"
                   disabled={busyUid === r.uid}
-                  onClick={() => void handleResendInvite(r)}
-                  title="Resend invitation email (Super Admin only)"
+                  onClick={() => void toggleStatus(r)}
+                  title={r.accountStatus === 'active' ? 'Deactivate employee' : 'Activate employee'}
                 >
-                  <Send size={13} aria-hidden="true" /> Resend invite
+                  {r.accountStatus === 'active' ? 'Deactivate' : 'Activate'}
                 </button>
-              )}
+              </>
+            )}
+            {showRole && (
               <button
                 type="button"
                 className="btn subtle table-action"
-                disabled={busyUid === r.uid}
-                onClick={() => void toggleStatus(r)}
+                onClick={() => setRoleEditing(r)}
+                title="Manage user role"
               >
-                {r.accountStatus === 'active' ? 'Deactivate' : 'Activate'}
+                <ShieldCheck size={13} aria-hidden="true" /> Role
               </button>
-            </>
-          )}
-          {canManageAdmins && r.uid !== actorUid && (
-            <button type="button" className="btn subtle table-action" onClick={() => setRoleEditing(r)}>
-              Role
-            </button>
-          )}
-          {canManageAdmins && r.uid !== actorUid && r.role !== 'super_admin' && (
-            <button
-              type="button"
-              className="btn danger table-action"
-              disabled={busyUid === r.uid}
-              onClick={() => {
-                setConfirmDeleteText('');
-                setDeleteError(null);
-                setDeleting(r);
-              }}
-              title="Permanently delete employee"
-            >
-              <Trash2 size={13} aria-hidden="true" /> Delete Permanently
-            </button>
-          )}
-        </div>
-      ),
+            )}
+            {showDelete && (
+              <button
+                type="button"
+                className="btn danger table-action"
+                disabled={busyUid === r.uid}
+                onClick={() => {
+                  setConfirmDeleteText('');
+                  setDeleteError(null);
+                  setDeleting(r);
+                }}
+                title="Permanently delete employee"
+                aria-label={`Permanently delete ${r.name}`}
+              >
+                <Trash2 size={13} aria-hidden="true" /> Delete
+              </button>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
   const requestColumns: Column<WithId<RegistrationRequest>>[] = [
-    { key: 'name', header: 'Name', render: (r) => r.name, searchValue: (r) => r.name },
-    { key: 'email', header: 'Email', render: (r) => r.email, searchValue: (r) => r.email },
-    { key: 'created', header: 'Requested', render: (r) => formatDateTime(r.createdAt) },
+    { key: 'name', header: 'Employee Name', render: (r) => <span className="table-primary">{r.name}</span>, searchValue: (r) => r.name },
+    {
+      key: 'email',
+      header: 'Email',
+      render: (r) => (
+        <span className="cell-ellipsis" title={r.email}>
+          {r.email}
+        </span>
+      ),
+      searchValue: (r) => r.email,
+    },
+    { key: 'created', header: 'Requested Date', render: (r) => <span className="cell-nowrap">{formatDateTime(r.createdAt)}</span> },
+    {
+      key: 'status',
+      header: 'Invitation Status',
+      render: () => <Badge tone="orange">Pending approval</Badge>,
+    },
     {
       key: 'actions',
       header: 'Actions',
+      align: 'right',
       render: (r) => (
-        <button type="button" className="btn subtle table-action" onClick={() => setForm({ mode: 'approve', request: r })}>
+        <button type="button" className="btn primary table-action" onClick={() => setForm({ mode: 'approve', request: r })}>
           Approve
         </button>
       ),
@@ -306,7 +412,7 @@ export default function EmployeesPage() {
       <PageHeader
         eyebrow="WORKSPACE"
         title="Employees"
-        description="Manage employee profiles, access and employment information."
+        description="Manage employee profiles, account access, employment details and workforce information."
         actions={
           canManageAdmins ? (
             <button type="button" className="btn primary" onClick={() => setForm({ mode: 'create' })}>
@@ -319,31 +425,31 @@ export default function EmployeesPage() {
       <div className="stats-grid">
         <StatCard
           icon={<Users size={22} />}
-          label="Total employees"
+          label="Total Employees"
           value={users.error ? '—' : String(stats.total)}
           note="Organization roster"
           tone="blue"
         />
         <StatCard
           icon={<UserCheck size={22} />}
-          label="Active employees"
+          label="Active Employees"
           value={users.error ? '—' : String(stats.active)}
           note="Currently enabled"
           tone="green"
         />
         <StatCard
-          icon={<UserX size={22} />}
-          label="Inactive employees"
-          value={users.error ? '—' : String(stats.inactive)}
-          note="Deactivated accounts"
-          tone="danger"
-        />
-        <StatCard
           icon={<Mail size={22} />}
-          label="Pending invitations"
+          label="Pending Invitations"
           value={users.error || requests.error ? '—' : String(stats.pendingInvitations)}
           note="Awaiting onboarding or approval"
           tone="orange"
+        />
+        <StatCard
+          icon={<UserX size={22} />}
+          label="Inactive Employees"
+          value={users.error ? '—' : String(stats.inactive)}
+          note="Deactivated accounts"
+          tone="danger"
         />
       </div>
 
@@ -427,54 +533,121 @@ export default function EmployeesPage() {
         loading={users.loading}
         error={users.error}
         onRetry={users.retry}
-        searchPlaceholder="Search by name, ID or email"
+        tableClassName="employees-table"
+        searchPlaceholder="Search by employee name, ID or email..."
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        emptyTitle={hasActiveFilters ? 'No matching employees' : 'No employee profiles yet'}
         emptyText={
-          roleFilter || type || status
-            ? 'No profiles match these filters.'
-            : 'No employee profiles yet. Use Add Employee to create the first one.'
+          hasActiveFilters
+            ? 'No employee records match your active search or filters.'
+            : 'Use Add Employee to create and invite your first team member.'
+        }
+        emptyAction={
+          hasActiveFilters ? (
+            <button type="button" className="btn subtle" onClick={clearAllFilters}>
+              <RotateCcw size={14} aria-hidden="true" /> Clear filters
+            </button>
+          ) : undefined
         }
         toolbar={
           <div className="filters">
+            {departments.length > 0 && (
+              <label>
+                Department
+                <select
+                  value={departmentFilter}
+                  onChange={(e) => setDepartmentFilter(e.target.value)}
+                  aria-label="Filter by department"
+                >
+                  <option value="">All</option>
+                  {departments.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Role
               <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role">
-                <option value="">All roles</option>
+                <option value="">All</option>
                 <option value="employee">Employee</option>
                 <option value="admin">Admin</option>
                 <option value="super_admin">Super Admin</option>
               </select>
             </label>
             <label>
-              Type
-              <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by employment type">
+              Employment Type
+              <select
+                value={type}
+                onChange={(e) => setType(e.target.value)}
+                aria-label="Filter by employment type"
+              >
                 <option value="">All</option>
                 <option>Trainee</option>
                 <option>Permanent</option>
               </select>
             </label>
             <label>
-              Status
-              <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
+              Account Status
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                aria-label="Filter by account status"
+              >
                 <option value="">All</option>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
                 <option value="invited">Pending Invite</option>
               </select>
             </label>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ height: 40, padding: '0 12px', fontSize: 13 }}
+                onClick={clearAllFilters}
+              >
+                <RotateCcw size={14} aria-hidden="true" /> Clear filters
+              </button>
+            )}
           </div>
         }
       />
 
-      <h2 className="section-title">Pending access requests</h2>
-      <DataTable
-        rows={requests.data}
-        columns={requestColumns}
-        rowKey={(r) => r.id}
-        loading={requests.loading}
-        error={requests.error}
-        onRetry={requests.retry}
-        emptyText="No pending access requests."
-      />
+      <div className="section-head">
+        <h2 className="section-title">Pending Access Requests</h2>
+        {requests.data.length > 0 && <Badge tone="orange">{requests.data.length} pending</Badge>}
+      </div>
+
+      {requests.error ? (
+        <section className="card table-card">
+          <InlineError message={requests.error} onRetry={requests.retry} />
+        </section>
+      ) : requests.loading ? (
+        <section className="card table-card">
+          <SkeletonRows rows={2} />
+        </section>
+      ) : requests.data.length > 0 ? (
+        <DataTable
+          rows={requests.data}
+          columns={requestColumns}
+          rowKey={(r) => r.id}
+          searchPlaceholder="Search pending requests..."
+          emptyText="No pending access requests."
+        />
+      ) : (
+        <section className="card">
+          <EmptyState
+            compact
+            icon={<Inbox size={20} />}
+            title="No pending access requests."
+            text="All employee access requests will appear here."
+          />
+        </section>
+      )}
     </>
   );
 }

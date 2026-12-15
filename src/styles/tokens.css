@@ -1,13 +1,13 @@
 :root {
-  /* Core palette (Phase 4 Enterprise SaaS Tokens, WCAG AA verified) */
-  --ta-navy: #10265b;
+  /* Core palette (Enterprise HRMS Design Tokens, WCAG AA verified) */
+  --ta-navy: #10265c;
   --ta-navy-card: #183476;
   --ta-sidebar-text: #d7e0fa;
   --ta-sidebar-muted: #b4c2ea;
   --ta-sidebar-heading: #ffffff;
 
-  --ta-primary: #3157d5;
-  --ta-primary-hover: #2447be;
+  --ta-primary: #2454d6;
+  --ta-primary-hover: #1b42b0;
   --ta-violet: #6d4ae0;
   --ta-hero-gradient: linear-gradient(120deg, var(--ta-primary), var(--ta-violet));
   --ta-mobile-gradient: linear-gradient(135deg, var(--ta-primary), var(--ta-violet));
@@ -15,19 +15,19 @@
   --ta-bg: #f5f7fc;
   --ta-card: #ffffff;
   --ta-border: #e5eaf2;
-  --ta-shadow: 0 6px 24px rgba(16, 38, 91, 0.06);
+  --ta-shadow: 0 4px 18px rgba(16, 38, 91, 0.05);
 
-  --ta-text: #17233f;
-  --ta-muted: #5b6a82;
+  --ta-text: #17243a;
+  --ta-muted: #596880;
   --ta-slate: #64748b;
 
   /* Semantic tokens */
-  --ta-success: #16a36a;
+  --ta-success: #15803d;
   --ta-warning: #e9a23b;
-  --ta-danger: #dc4545;
+  --ta-danger: #dc2626;
 
   --ta-present-bg: #e7f6ee;
-  --ta-present-fg: #116f48;
+  --ta-present-fg: #137438;
   --ta-present-cal-bg: #cdeedc;
   --ta-present-cal-fg: #0b4d31;
 
@@ -41,20 +41,20 @@
   --ta-leave-fg: #5b3bc4;
 
   --ta-info-bg: #e4ecff;
-  --ta-info-fg: #1b3aae;
+  --ta-info-fg: #1b42b0;
 
   --ta-holiday-bg: #e3e7f2;
   --ta-holiday-fg: #44506e;
 
   --ta-danger-bg: #feecec;
-  --ta-danger-fg: #b42318;
-  --ta-danger-solid: #c93434;
+  --ta-danger-fg: #b91c1c;
+  --ta-danger-solid: #dc2626;
 
   /* Radii & typography */
-  --ta-radius-card: 18px;
+  --ta-radius-card: 16px;
   --ta-radius-hero: 20px;
-  --ta-radius-control: 12px;
-  --ta-radius-tile: 16px;
+  --ta-radius-control: 10px;
+  --ta-radius-tile: 14px;
   --ta-radius-pill: 9999px;
   --ta-font: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
