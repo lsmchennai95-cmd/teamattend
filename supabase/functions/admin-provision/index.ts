@@ -114,9 +114,9 @@ Deno.serve(async (req) => {
       } catch (cfgErr) {
         return json(500, { error: cfgErr instanceof Error ? cfgErr.message : 'SITE_URL is not configured.' });
       }
-      const redirectTo = `${siteUrl}/auth/callback?next=/auth/set-password`;
+      const redirectTo = `${siteUrl}/auth/reset-password`;
       const { data: invited, error: invErr } = await adminClient.auth.admin.inviteUserByEmail(email, {
-        data: { employee_id: code, full_name: fullName },
+        data: { employee_id: code, full_name: fullName, password_set: false },
         redirectTo,
       });
       if (invErr || !invited.user) return json(400, { error: invErr?.message ?? 'Could not invite user.' });
@@ -234,9 +234,11 @@ Deno.serve(async (req) => {
     if (authLookupErr || !authUserRes?.user) {
       return json(404, { error: 'Auth account not found for this employee.' });
     }
+    const meta = (authUserRes.user.user_metadata ?? {}) as Record<string, unknown>;
     const onboardingDone =
-      Boolean(authUserRes.user.last_sign_in_at) ||
-      Boolean((authUserRes.user.user_metadata as Record<string, unknown> | undefined)?.onboarding_completed);
+      meta.password_set === true ||
+      Boolean(meta.onboarding_completed) ||
+      (meta.password_set !== false && Boolean(authUserRes.user.last_sign_in_at));
     if (onboardingDone) {
       return json(409, {
         error: 'This employee has already activated their account. Ask them to use Forgot password if needed.',
@@ -248,10 +250,11 @@ Deno.serve(async (req) => {
     const fullName = (profile?.full_name ?? '').trim();
     if (!email) return json(400, { error: 'Employee email address is missing.' });
 
-    const redirectTo = `${siteUrl}/auth/callback?next=/auth/set-password`;
+    const redirectTo = `${siteUrl}/auth/reset-password`;
     const { error: invErr } = await adminClient.auth.admin.inviteUserByEmail(email, {
       data: {
         employee_id: empRow.employee_code,
+        password_set: false,
         ...(fullName ? { full_name: fullName } : {}),
       },
       redirectTo,
