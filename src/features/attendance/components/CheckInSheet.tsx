@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Clock3, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Clock3 } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet, StatusChip } from '@/components/mobile';
 import { OFFICE_TIMEZONE } from '@/lib/constants';
@@ -24,8 +24,6 @@ export function CheckInSheet({
   holidays,
   onConfirm,
   busy,
-  autoWeekday = '19:10',
-  autoSaturday = '15:10',
 }: {
   open: boolean;
   onClose: () => void;
@@ -34,17 +32,17 @@ export function CheckInSheet({
   holidays: HolidayMap;
   onConfirm: () => Promise<string | null>;
   busy: boolean;
-  autoWeekday?: string;
-  autoSaturday?: string;
 }) {
   const [offsetMs, setOffsetMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const submitLockRef = useRef(false);
 
   useEffect(() => {
     if (!open) return undefined;
     let active = true;
+    submitLockRef.current = false;
     setNowMs(Date.now());
     setErrorMsg(null);
     void fetchServerTimeOffsetMs().then((offset) => {
@@ -91,7 +89,8 @@ export function CheckInSheet({
     : `On time · grace till ${graceTimeText}`;
 
   const handleConfirm = async () => {
-    if (submitting || busy) return;
+    if (submitLockRef.current || submitting || busy) return;
+    submitLockRef.current = true;
     setSubmitting(true);
     setErrorMsg(null);
     try {
@@ -102,6 +101,7 @@ export function CheckInSheet({
         onClose();
       }
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -154,18 +154,9 @@ export function CheckInSheet({
           </div>
         </div>
 
-        <div className="m-checkin-auto-box">
-          <div className="m-checkin-auto-head">
-            <ShieldCheck size={16} aria-hidden="true" />
-            <strong>Auto check-out</strong>
-          </div>
-          <p>
-            If you forget to check out, the system automatically checks you out at{' '}
-            <b>{to12Hour(autoWeekday)} IST</b> on weekdays or <b>{to12Hour(autoSaturday)} IST</b> on Saturdays.
-          </p>
+        <div aria-live="polite">
+          {errorMsg && <Alert tone="error">{errorMsg}</Alert>}
         </div>
-
-        {errorMsg && <Alert tone="error">{errorMsg}</Alert>}
       </div>
     </BottomSheet>
   );

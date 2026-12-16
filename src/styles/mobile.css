@@ -1824,6 +1824,10 @@
   background: #22c55e;
 }
 
+.m-hero-status-chip.is-out .m-hero-status-dot {
+  background: #c4b5fd;
+}
+
 .m-hero-pre {
   position: relative;
   z-index: 1;
@@ -1990,6 +1994,23 @@
   color: #ffffff;
 }
 
+.m-hero-complete-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.m-hero-complete-total {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
 .m-hero-ring-meta {
   font-size: 10px;
   color: rgba(255, 255, 255, 0.8);
@@ -2041,9 +2062,19 @@
   touch-action: manipulation;
 }
 
-.m-hero-checkout-btn:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
+.m-hero-checkedout-bar {
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  user-select: none;
 }
 
 .m-hero-err {
@@ -3064,12 +3095,190 @@
 
   .m-theme-svg,
   .m-theme-svg *,
-  .m-auth-spinner {
+  .m-auth-spinner,
+  .m-confirm-card {
     animation: none !important;
   }
 
   .m-auth-input,
   .m-pw-seg {
     transition: none !important;
+  }
+}
+
+/* ---------- Centered Confirmation Modals ---------- */
+.m-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 24px;
+  background: rgba(11, 22, 53, 0.52);
+}
+
+.m-confirm-card {
+  width: 100%;
+  max-width: 360px;
+  border-radius: 26px;
+  padding: 24px 20px 20px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(11, 22, 53, 0.35);
+  text-align: center;
+  color: #0f172a;
+  animation: ta-confirm-enter 160ms ease-out;
+}
+
+.m-confirm-icon {
+  width: 60px;
+  height: 60px;
+  margin: 0 auto 14px;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.m-confirm-title {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.m-confirm-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.m-confirm-extra {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.m-confirm-chip-row {
+  display: flex;
+  justify-content: center;
+}
+
+.m-confirm-info-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 10px;
+  border-radius: 14px;
+  background: #f6f3ff;
+}
+
+.m-confirm-info-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.m-confirm-info-cell + .m-confirm-info-cell {
+  border-left: 1px solid #e4def7;
+  padding-left: 8px;
+}
+
+.m-confirm-info-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5b6579;
+}
+
+.m-confirm-info-val {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.m-confirm-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.m-confirm-error {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fde8e8;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.m-confirm-actions {
+  margin-top: 18px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.m-confirm-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 50px;
+  min-height: 50px;
+  padding: 0 12px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-confirm-btn.is-cancel {
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.m-confirm-btn.is-purple {
+  border: 0;
+  background: linear-gradient(160deg, #8b5cf6, #5b2fd1);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(91, 47, 209, 0.25);
+}
+
+.m-confirm-btn.is-danger {
+  border: 0;
+  background: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(220, 38, 38, 0.22);
+}
+
+.m-confirm-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+@keyframes ta-confirm-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }

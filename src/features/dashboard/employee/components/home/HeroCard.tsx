@@ -1,4 +1,4 @@
-import { Fingerprint, LogOut } from 'lucide-react';
+import { Check, CheckCircle2, Fingerprint, LogOut } from 'lucide-react';
 import { ProgressRing } from './ProgressRing';
 
 function formatHms(totalSeconds: number): string {
@@ -9,9 +9,9 @@ function formatHms(totalSeconds: number): string {
   return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
-function formatHmDuration(totalSeconds: number): string {
-  const mins = Math.max(0, Math.floor(totalSeconds / 60));
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+function formatTotalHours(totalMinutes: number): string {
+  const safe = Math.max(0, Math.floor(totalMinutes));
+  return `${Math.floor(safe / 60)}h ${String(safe % 60).padStart(2, '0')}m`;
 }
 
 export function HeroCard({
@@ -23,7 +23,7 @@ export function HeroCard({
   targetSeconds,
   checkInText,
   checkOutText,
-  autoCheckoutText,
+  totalMinutes,
   blockedReason,
   busy,
   loading,
@@ -40,7 +40,7 @@ export function HeroCard({
   targetSeconds: number;
   checkInText: string;
   checkOutText: string;
-  autoCheckoutText: string;
+  totalMinutes: number;
   blockedReason: string | null;
   busy: boolean;
   loading: boolean;
@@ -49,20 +49,21 @@ export function HeroCard({
   onCheckIn: () => void;
   onCheckOut: () => void;
 }) {
-  const rawProgress = targetSeconds > 0 ? Math.min(1, Math.max(0, workedSeconds / targetSeconds)) : 0;
+  const rawProgress = clockedOut
+    ? 1
+    : targetSeconds > 0
+      ? Math.min(1, Math.max(0, workedSeconds / targetSeconds))
+      : 0;
   const pct = Math.round(rawProgress * 100);
   const workedWholeMinutes = Math.max(0, Math.floor(workedSeconds / 60));
   const remainingMinutes = Math.max(0, Math.ceil((targetSeconds - workedSeconds) / 60));
-  const targetLabel = formatHmDuration(targetSeconds);
-  const workedLabel = formatHmDuration(workedWholeMinutes * 60);
+  const targetLabel = `${Math.floor(Math.max(0, targetSeconds) / 3600)}h ${Math.floor((Math.max(0, targetSeconds) % 3600) / 60)}m`;
+  const workedLabel = formatTotalHours(workedWholeMinutes);
+  const completedTotalText = formatTotalHours(totalMinutes);
 
   const remHours = Math.floor(remainingMinutes / 60);
   const remMins = remainingMinutes % 60;
-  const remainingText = clockedOut
-    ? 'Completed'
-    : remainingMinutes > 0
-      ? `${remHours}h ${remMins}m`
-      : 'Target met';
+  const remainingText = `${remHours}h ${String(remMins).padStart(2, '0')}m`;
 
   const statusChipLabel = clockedOut
     ? `Checked out · ${checkOutText}`
@@ -70,11 +71,13 @@ export function HeroCard({
       ? `Checked in · ${checkInText}`
       : 'Not Checked In';
 
+  const statusToneClass = clockedOut ? ' is-out' : clockedIn ? ' is-in' : '';
+
   const srTimerText = clockedOut
-    ? `Work duration ${Math.floor(workedWholeMinutes / 60)} hours ${workedWholeMinutes % 60} minutes, checked out`
+    ? `Day complete. Total hours ${Math.floor(Math.max(0, totalMinutes) / 60)} hours ${Math.max(0, totalMinutes) % 60} minutes`
     : remainingMinutes > 0
-      ? `Work duration ${Math.floor(workedWholeMinutes / 60)} hours ${workedWholeMinutes % 60} minutes, ${remHours} hours ${remMins} minutes left today`
-      : `Work duration ${Math.floor(workedWholeMinutes / 60)} hours ${workedWholeMinutes % 60} minutes, shift target met`;
+      ? `Work duration ${Math.floor(workedWholeMinutes / 60)} hours ${workedWholeMinutes % 60} minutes, ${remHours} hours ${remMins} minutes remaining`
+      : `Work duration ${Math.floor(workedWholeMinutes / 60)} hours ${workedWholeMinutes % 60} minutes, 0h 00m remaining`;
 
   if (loading) {
     return (
@@ -111,7 +114,7 @@ export function HeroCard({
           <strong className="m-hero-shift-title">{shiftTitle}</strong>
           <span className="m-hero-shift-range">{shiftRange}</span>
         </div>
-        <span className={`m-hero-status-chip${clockedIn ? ' is-in' : ''}`}>
+        <span className={`m-hero-status-chip${statusToneClass}`}>
           <span className="m-hero-status-dot" aria-hidden="true" />
           <span>{statusChipLabel}</span>
         </span>
@@ -157,49 +160,73 @@ export function HeroCard({
         <div className="m-hero-live">
           <div className="m-hero-live-grid">
             <ProgressRing progress={rawProgress}>
-              <div className="m-hero-ring-content">
-                <span className="m-hero-working-pill">
-                  <span className="m-hero-working-dot" aria-hidden="true" />
-                  <span>{clockedOut ? 'Done' : 'Working'}</span>
-                </span>
-                <strong className="m-hero-timer-hms" aria-hidden="true">
-                  {formatHms(workedSeconds)}
-                </strong>
-                <span className="m-hero-ring-meta" aria-hidden="true">
-                  {pct}% of {workedLabel} / {targetLabel}
-                </span>
-                <span className="sr-only" aria-live="polite" aria-atomic="true">
-                  {srTimerText}
-                </span>
-              </div>
+              {clockedOut ? (
+                <div className="m-hero-ring-content">
+                  <span className="m-hero-complete-kicker">
+                    <Check size={14} strokeWidth={2.6} aria-hidden="true" />
+                    <span>Day complete</span>
+                  </span>
+                  <strong className="m-hero-complete-total">{completedTotalText}</strong>
+                  <span className="m-hero-ring-meta">Total hours</span>
+                </div>
+              ) : (
+                <div className="m-hero-ring-content">
+                  <span className="m-hero-working-pill">
+                    <span className="m-hero-working-dot" aria-hidden="true" />
+                    <span>Working</span>
+                  </span>
+                  <strong className="m-hero-timer-hms" aria-hidden="true">
+                    {formatHms(workedSeconds)}
+                  </strong>
+                  <span className="m-hero-ring-meta" aria-hidden="true">
+                    {pct}% of {workedLabel} / {targetLabel}
+                  </span>
+                  <span className="sr-only" aria-live="polite" aria-atomic="true">
+                    {srTimerText}
+                  </span>
+                </div>
+              )}
             </ProgressRing>
 
             <div className="m-hero-live-rows">
               <div className="m-hero-kv">
-                <span className="m-hero-k">Check-in time</span>
+                <span className="m-hero-k">Check-in</span>
                 <strong className="m-hero-v">{checkInText}</strong>
               </div>
               <div className="m-hero-kv">
-                <span className="m-hero-k">Auto check-out time</span>
-                <strong className="m-hero-v">{autoCheckoutText}</strong>
+                <span className="m-hero-k">Check-out</span>
+                <strong className="m-hero-v">
+                  {clockedOut ? (
+                    checkOutText
+                  ) : (
+                    <>
+                      <span aria-hidden="true">—:—</span>
+                      <span className="sr-only">not recorded yet</span>
+                    </>
+                  )}
+                </strong>
               </div>
               <div className="m-hero-kv">
-                <span className="m-hero-k">Remaining time</span>
-                <strong className="m-hero-v">{remainingText}</strong>
+                <span className="m-hero-k">{clockedOut ? 'Total' : 'Remaining'}</span>
+                <strong className="m-hero-v">{clockedOut ? completedTotalText : remainingText}</strong>
               </div>
             </div>
           </div>
 
-          {!clockedOut && (
+          {!clockedOut ? (
             <button
               type="button"
               className="m-hero-checkout-btn"
-              disabled={busy}
               onClick={onCheckOut}
             >
               <LogOut size={18} aria-hidden="true" />
-              <span>{busy ? 'Checking out…' : 'Check-out'}</span>
+              <span>Check-out</span>
             </button>
+          ) : (
+            <div className="m-hero-checkedout-bar" role="status">
+              <CheckCircle2 size={18} aria-hidden="true" />
+              <span>Checked out for today</span>
+            </div>
           )}
         </div>
       )}

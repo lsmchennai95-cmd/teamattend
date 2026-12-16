@@ -114,8 +114,20 @@ export function subscribePasswordRecoverySession(
 }
 
 export async function signOut(): Promise<void> {
-  if (!supabase) return;
-  await supabase.auth.signOut();
+  if (supabase) {
+    const { error } = await supabase.auth.signOut();
+    if (error) throw toServiceError(error, 'Could not sign out.');
+    void supabase.removeAllChannels();
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      for (const key of Object.keys(window.localStorage ?? {})) {
+        if (key.startsWith('ta.')) window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage access failures
+    }
+  }
 }
 
 export function subscribeToAuth(listener: (user: User | null) => void): Unsubscribe {

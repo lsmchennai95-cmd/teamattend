@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
-import { BottomSheet, ListRow, PageHeader as MobilePageHeader, StatusChip } from '@/components/mobile';
+import { BottomSheet, ListRow, PageHeader as MobilePageHeader, SignOutModal, StatusChip } from '@/components/mobile';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
 import { useToast } from '@/contexts/toastContext';
@@ -35,6 +35,7 @@ export default function AdminMorePage() {
 
   const [pwOpen, setPwOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
@@ -247,11 +248,12 @@ export default function AdminMorePage() {
           />
         </div>
 
-        <button type="button" className="m-pill-btn dark" onClick={() => void signOut()}>
+        <button type="button" className="m-pill-btn dark" onClick={() => setSignOutOpen(true)}>
           <LogOut size={16} aria-hidden="true" />
           <span>Sign out</span>
         </button>
 
+        <SignOutModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
         {sheets}
       </div>
     );

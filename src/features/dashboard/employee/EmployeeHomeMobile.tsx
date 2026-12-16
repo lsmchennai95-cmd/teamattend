@@ -3,6 +3,7 @@ import { BellRing, CalendarCheck2, Clock3, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { BottomSheet, StatusChip } from '@/components/mobile';
 import { CheckInSheet } from '@/features/attendance/components/CheckInSheet';
+import { CheckOutModal } from '@/features/attendance/components/CheckOutModal';
 import { DayDetailSheet } from '@/features/attendance/components/DayDetailSheet';
 import { useAttendanceDay, useEmployeeAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useClock } from '@/features/attendance/hooks/useClock';
@@ -47,23 +48,19 @@ function buildShiftMeta(
   today: string,
   config: OfficeConfig,
   holidays: ReadonlyMap<string, string>,
-): { title: string; range: string; autoCheckout: string } {
+): { title: string; range: string } {
   const dt = dayType(today, config, holidays);
   const weekday = weekdayOfKey(today);
-  const autoCutoff =
-    weekday === 6 ? config.autoCheckoutSaturday || '15:10' : config.autoCheckoutWeekday || '19:10';
   if (dt.kind === 'holiday') {
     return {
       title: dt.name,
       range: 'Office Closed',
-      autoCheckout: format12Hour(autoCutoff),
     };
   }
   const title = weekday === 6 ? 'Saturday Shift' : 'General Shift';
   return {
     title,
     range: `${format12Hour(dt.schedule.start)} – ${format12Hour(dt.schedule.end)}`,
-    autoCheckout: format12Hour(autoCutoff),
   };
 }
 
@@ -114,6 +111,7 @@ export default function EmployeeHomeMobile() {
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [checkInOpen, setCheckInOpen] = useState(false);
+  const [checkOutOpen, setCheckOutOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState<MobileCalendarDayEntry | null>(null);
   const [daySheetOpen, setDaySheetOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -246,6 +244,12 @@ export default function EmployeeHomeMobile() {
   const jobTitle = profile?.employmentType || profile?.department || 'Team Member';
   const themeMeta = useMemo(() => getHomeTheme(today, holidayRows), [today, holidayRows]);
 
+  const checkInDateObj = activeTodayRow?.clockInAt ? toJsDate(activeTodayRow.clockInAt) : null;
+  const clockInMs = checkInDateObj ? checkInDateObj.getTime() : null;
+  const totalMinutes = activeTodayRow?.clockOutAt
+    ? Math.max(0, activeTodayRow.workingMinutes)
+    : Math.max(0, Math.floor(workedSeconds / 60));
+
   const handleSelectWeekDay = (entry: MobileCalendarDayEntry) => {
     setSelectedDay(entry);
     setDaySheetOpen(true);
@@ -323,7 +327,7 @@ export default function EmployeeHomeMobile() {
         targetSeconds={targetSeconds}
         checkInText={checkInText}
         checkOutText={checkOutText}
-        autoCheckoutText={shiftMeta.autoCheckout}
+        totalMinutes={totalMinutes}
         blockedReason={clock.blockedReason}
         busy={clock.busy}
         loading={todayRow.loading || configLoading}
@@ -333,7 +337,7 @@ export default function EmployeeHomeMobile() {
           retryConfig();
         }}
         onCheckIn={() => setCheckInOpen(true)}
-        onCheckOut={() => void clock.clockOut()}
+        onCheckOut={() => setCheckOutOpen(true)}
       />
 
       <CheckInSheet
@@ -344,8 +348,18 @@ export default function EmployeeHomeMobile() {
         holidays={holidays}
         busy={clock.busy}
         onConfirm={clock.clockIn}
-        autoWeekday={config.autoCheckoutWeekday}
-        autoSaturday={config.autoCheckoutSaturday}
+      />
+
+      <CheckOutModal
+        open={checkOutOpen}
+        onClose={() => setCheckOutOpen(false)}
+        today={today}
+        config={config}
+        holidays={holidays}
+        clockInMs={clockInMs}
+        checkInText={checkInText}
+        busy={clock.busy}
+        onConfirm={clock.clockOut}
       />
 
       <WeekStrip
