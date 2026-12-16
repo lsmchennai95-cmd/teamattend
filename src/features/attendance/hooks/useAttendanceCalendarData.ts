@@ -16,6 +16,15 @@ import type { WithId } from '@/services/supabase/realtime';
 import type { Attendance, Holiday, LeaveRecord, TamilCalendarDay } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
 
+const calendarInvalidationListeners = new Set<(months?: string[]) => void>();
+
+/** Broadcasts attendance cache invalidation across mounted mobile calendar hooks (e.g. after Excel import/undo). */
+export function invalidateAttendanceCalendarMonths(months?: string[]): void {
+  for (const listener of calendarInvalidationListeners) {
+    listener(months);
+  }
+}
+
 /**
  * Fetches and caches employee attendance & leave per month (`YYYY-MM`) and approved active holidays
  * per calendar year (`YYYY`). Switching between Month / Week / Day within cached months triggers
@@ -58,6 +67,21 @@ export function useAttendanceCalendarData({
     leaveCacheRef.current.clear();
     inFlightMonthsRef.current.clear();
     setVersion((v) => v + 1);
+  }, [uid]);
+
+  useEffect(() => {
+    const handler = (months?: string[]) => {
+      if (!months || months.length === 0) {
+        attendanceCacheRef.current.clear();
+      } else if (uid) {
+        for (const m of months) attendanceCacheRef.current.delete(`${uid}:${m}`);
+      }
+      setRefreshNonce((n) => n + 1);
+    };
+    calendarInvalidationListeners.add(handler);
+    return () => {
+      calendarInvalidationListeners.delete(handler);
+    };
   }, [uid]);
 
   // Fetch any uncached months needed by the visible view.

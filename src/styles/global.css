@@ -3296,4 +3296,314 @@ a {
   .filters input {
     font-size: 16px;
   }
+
+  .dialog.drawer.wide:has(.ta-import-wizard) {
+    width: 100%;
+    border-radius: 0;
+  }
+
+  .ta-import-map-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .ta-import-done-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   Historical Attendance Excel Import Wizard
+   ========================================================================== */
+.dialog.drawer.wide:has(.ta-import-wizard) {
+  width: min(860px, 95vw);
+}
+
+.ta-import-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ta-import-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ta-import-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ta-border);
+  background: var(--ta-bg);
+  color: var(--ta-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ta-import-step.is-active {
+  border-color: #713de2;
+  background: #f4f0ff;
+  color: #4b2bc4;
+}
+
+.ta-import-step.is-done {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.ta-import-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.ta-import-step.is-active .ta-import-step-num {
+  background: linear-gradient(135deg, #8b5cf6, #5b2fd1);
+  color: #ffffff;
+}
+
+.ta-import-step.is-done .ta-import-step-num {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.ta-import-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ta-import-dropzone {
+  padding: 28px 20px;
+  border: 2px dashed #c4b5fd;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #faf8ff, #f4f0ff);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ta-import-dropzone.is-drag {
+  border-color: #5b2fd1;
+  background: #ede9fe;
+}
+
+.ta-import-drop-ico {
+  color: #5b2fd1;
+}
+
+.ta-import-dropzone p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ta-muted);
+}
+
+.ta-import-spec-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--ta-border);
+  background: #faf9ff;
+}
+
+.ta-import-spec-card h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.ta-import-spec-card p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #312e81;
+}
+
+.ta-import-spec-card ul {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--ta-muted);
+}
+
+.ta-import-privacy {
+  margin: 0 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #4b4a7a !important;
+}
+
+.ta-import-file-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ta-bg);
+  border: 1px solid var(--ta-border);
+  font-size: 13.5px;
+}
+
+.ta-import-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ta-import-map-row {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--ta-border);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-import-map-info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ta-import-map-info span {
+  color: var(--ta-muted);
+  font-size: 12px;
+}
+
+.ta-import-map-controls {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+.ta-import-map-controls input,
+.ta-import-map-controls select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ta-border);
+  font-size: 14px;
+}
+
+.ta-import-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ta-import-toggle input {
+  width: auto;
+}
+
+.ta-import-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ta-import-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--ta-border);
+  background: #ffffff;
+  color: #312e81;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ta-import-chip.is-active {
+  border-color: transparent;
+  background: linear-gradient(135deg, #8b5cf6, #5b2fd1);
+  color: #ffffff;
+}
+
+.ta-import-table-wrap {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--ta-border);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.ta-import-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.ta-import-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f6f4fc;
+  color: #312e81;
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--ta-border);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ta-import-table tbody td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+
+.ta-import-done-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ta-import-done-grid > div {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--ta-border);
+  background: #faf9ff;
+}
+
+.ta-import-done-grid span {
+  display: block;
+  font-size: 12px;
+  color: var(--ta-muted);
+}
+
+.ta-import-done-grid strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta-import-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
 }

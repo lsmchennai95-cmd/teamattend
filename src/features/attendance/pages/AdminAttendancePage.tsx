@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Plus, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
@@ -31,6 +31,7 @@ import type { Attendance, AttendanceStatus } from '@/types';
 import { formatDate, formatDuration, formatTime, monthBounds, officeNow, toJsDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
 import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
+import { AttendanceImportWizard } from '../components/AttendanceImportWizard';
 import { CorrectionDialog, type CorrectionTarget } from '../components/CorrectionDialog';
 import { CorrectionSheet } from '../components/CorrectionSheet';
 import { useTeamAttendance } from '../hooks/useAttendance';
@@ -54,6 +55,8 @@ export default function AdminAttendancePage() {
   const { user } = useSession();
   const { notify } = useToast();
   const canCorrect = useCan('correctAttendance');
+  const isSuperAdmin = useCan('manageAdmins');
+  const [importOpen, setImportOpen] = useState(false);
   const { config, holidays } = useOfficeConfig();
   const [mobileMode, setMobileMode] = useState<'daily' | 'monthly'>('daily');
   const [selectedDay, setSelectedDay] = useState(today);
@@ -175,7 +178,17 @@ export default function AdminAttendancePage() {
 
     return (
       <div className="m-stack">
-        <MobilePageHeader title="Attendance" subtitle="Tap a row to correct" />
+        <MobilePageHeader
+          title="Attendance"
+          subtitle="Tap a row to correct"
+          action={
+            isSuperAdmin ? (
+              <button type="button" className="m-icon-pill" aria-label="Import Excel" onClick={() => setImportOpen(true)}>
+                <Upload size={17} aria-hidden="true" />
+              </button>
+            ) : undefined
+          }
+        />
 
         <div className="m-segmented" role="tablist" aria-label="Attendance view">
           <button
@@ -352,6 +365,19 @@ export default function AdminAttendancePage() {
             onClose={() => setTarget(null)}
           />
         )}
+        {isSuperAdmin && (
+          <AttendanceImportWizard
+            open={importOpen}
+            employees={employees}
+            onClose={() => setImportOpen(false)}
+            onImported={() => attendance.retry()}
+            onViewImportedRange={(firstDate, lastDate) => {
+              setMobileMode('monthly');
+              setFromDate(firstDate);
+              setToDate(lastDate);
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -492,6 +518,11 @@ export default function AdminAttendancePage() {
             >
               <FileText size={15} aria-hidden="true" /> PDF
             </button>
+            {isSuperAdmin && (
+              <button type="button" className="btn ghost" onClick={() => setImportOpen(true)}>
+                <Upload size={15} aria-hidden="true" /> Import Excel
+              </button>
+            )}
             {canCorrect && (
               <button type="button" className="btn primary" onClick={() => setTarget({})}>
                 <Plus size={16} aria-hidden="true" /> Add missing day
@@ -564,6 +595,18 @@ export default function AdminAttendancePage() {
           employees={employees}
           actorUid={user?.id ?? ''}
           onClose={() => setTarget(null)}
+        />
+      )}
+      {isSuperAdmin && (
+        <AttendanceImportWizard
+          open={importOpen}
+          employees={employees}
+          onClose={() => setImportOpen(false)}
+          onImported={() => attendance.retry()}
+          onViewImportedRange={(firstDate, lastDate) => {
+            setFromDate(firstDate);
+            setToDate(lastDate);
+          }}
         />
       )}
     </>

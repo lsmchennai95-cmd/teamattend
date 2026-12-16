@@ -12,7 +12,7 @@ interface AttendanceDbRow {
   id: string;
   employee_id: string;
   attendance_date: string;
-  clock_in_at: string;
+  clock_in_at: string | null;
   clock_out_at: string | null;
   check_out_source?: string | null;
   auto_checked_out?: boolean | null;
@@ -66,7 +66,7 @@ function mapAttendanceRow(r: AttendanceDbRow): WithId<Attendance> {
     employeeUid: r.employee?.profile_id ?? r.employee_id,
     employeeId: r.employee?.employee_code,
     attendanceDate: r.attendance_date,
-    clockInAt: r.clock_in_at,
+    clockInAt: r.clock_in_at ?? undefined,
     clockOutAt: r.clock_out_at,
     checkOutSource,
     autoCheckedOut: Boolean(r.auto_checked_out || checkOutSource === 'auto'),
