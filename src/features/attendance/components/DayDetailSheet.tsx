@@ -4,6 +4,7 @@ import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet, StatTile, StatusChip } from '@/components/mobile';
 import { useToast } from '@/contexts/toastContext';
 import { formatHHmm, istMinutesOfDay } from '@/lib/time';
+import type { TamilCalendarDay } from '@/types';
 import { formatDate, formatDuration, formatTime, toJsDate } from '@/utils/date';
 import type { MobileCalendarDayEntry } from '../utils/mobileCalendarMap';
 
@@ -14,11 +15,19 @@ export function DayDetailSheet({
   open,
   onClose,
   balanceAvailable,
+  policySummary,
+  openInCorrectionMode = false,
+  tamilDay = null,
+  showTamilCalendar = true,
 }: {
   entry: MobileCalendarDayEntry | null;
   open: boolean;
   onClose: () => void;
   balanceAvailable: number | null;
+  policySummary?: { name: string; monthlyCredit: number; carryForwardEnabled: boolean } | null;
+  openInCorrectionMode?: boolean;
+  tamilDay?: TamilCalendarDay | null;
+  showTamilCalendar?: boolean;
 }) {
   const { notify } = useToast();
   const [correctionForKey, setCorrectionForKey] = useState<string | null>(null);
@@ -27,7 +36,9 @@ export function DayDetailSheet({
   const [reqReason, setReqReason] = useState('');
   const [feedbackText, setFeedbackText] = useState<{ dateKey: string; text: string } | null>(null);
 
-  const correctionMode = Boolean(entry && correctionForKey === entry.dateKey);
+  const correctionMode = Boolean(
+    entry && (correctionForKey === entry.dateKey || (openInCorrectionMode && correctionForKey !== '__cancelled__')),
+  );
   const reqFeedback = entry && feedbackText?.dateKey === entry.dateKey ? feedbackText.text : null;
 
   const startCorrection = () => {
@@ -76,26 +87,90 @@ export function DayDetailSheet({
     >
       {entry && (
         <div className="m-stack">
+          {showTamilCalendar && tamilDay && (
+            <div className="m-att-tamil-row">
+              <span>Tamil date</span>
+              <strong className="ta-tamil-text">
+                {tamilDay.tamilMonth} {tamilDay.tamilDay} · {tamilDay.tamilMonthTa} {tamilDay.tamilDay}
+              </strong>
+            </div>
+          )}
+
           {entry.kind === 'holiday' && entry.holiday && (
             <>
               <div className="m-row-between">
-                <strong style={{ fontSize: 16 }}>{entry.holiday.name}</strong>
+                <div>
+                  <strong style={{ fontSize: 16 }}>{entry.holiday.name}</strong>
+                  {entry.holiday.nameTa && (
+                    <div className="ta-tamil-text" style={{ fontSize: 13, color: '#4b4a7a', marginTop: 2 }}>
+                      {entry.holiday.nameTa}
+                    </div>
+                  )}
+                </div>
                 <span
                   className={`m-chip ${
-                    entry.holiday.holidayType === 'company' ? 'tone-teal' : 'tone-pink'
+                    entry.holiday.holidayType === 'company'
+                      ? 'tone-teal'
+                      : entry.holiday.holidayType === 'optional'
+                        ? 'tone-amber'
+                        : 'tone-pink'
                   }`}
                 >
-                  {entry.holiday.holidayType === 'company' ? 'Company holiday' : 'Government holiday'}
+                  {entry.holiday.holidayType === 'company'
+                    ? 'Company holiday'
+                    : entry.holiday.holidayType === 'optional'
+                      ? 'Optional / Festival holiday'
+                      : 'Government holiday'}
                 </span>
               </div>
               <div className="m-list-card">
-                <div className="m-list-row">
-                  <div className="m-list-row-body">
-                    <div className="m-list-row-title">Office closed</div>
-                    <div className="m-list-row-sub">Paid, no leave deducted</div>
+                {entry.holiday.isOptional ? (
+                  <>
+                    <div className="m-list-row">
+                      <div className="m-list-row-body">
+                        <div className="m-list-row-title">Optional holiday policy</div>
+                        <div className="m-list-row-sub">
+                          {policySummary
+                            ? `${policySummary.name} · ${policySummary.monthlyCredit} day(s)/month${
+                                policySummary.carryForwardEnabled ? ', carry-forward enabled' : ''
+                              }`
+                            : 'Office remains open; apply via Leave if observing this optional holiday.'}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">Office closed</div>
+                      <div className="m-list-row-sub">No attendance required · Paid, no leave deducted</div>
+                    </div>
                   </div>
-                </div>
+                )}
+                {entry.holiday.description && (
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">Notes</div>
+                      <div className="m-list-row-sub">{entry.holiday.description}</div>
+                    </div>
+                  </div>
+                )}
               </div>
+              {entry.attendance && (
+                <div className="m-grid-3">
+                  <StatTile label="Check-in" value={formatTime(entry.attendance.clockInAt)} tone="green" />
+                  <StatTile
+                    label="Check-out"
+                    value={entry.attendance.clockOutAt ? formatTime(entry.attendance.clockOutAt) : '—:—'}
+                    tone="indigo"
+                  />
+                  <StatTile
+                    label="Total"
+                    value={entry.workingMinutes ? formatDuration(entry.workingMinutes) : '—:—'}
+                    tone="blue"
+                  />
+                </div>
+              )}
             </>
           )}
 
@@ -238,7 +313,11 @@ export function DayDetailSheet({
                 />
               </label>
               <div className="m-grid-2">
-                <button type="button" className="m-pill-btn" onClick={() => setCorrectionForKey(null)}>
+                <button
+                  type="button"
+                  className="m-pill-btn"
+                  onClick={() => setCorrectionForKey(openInCorrectionMode ? '__cancelled__' : null)}
+                >
                   Cancel
                 </button>
                 <button type="submit" className="m-pill-btn primary">

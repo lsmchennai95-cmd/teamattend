@@ -29,7 +29,7 @@ export function CheckOutSheet({
   holidays: HolidayMap;
   clockInMs: number | null;
   checkInText: string;
-  onConfirm: (customTime?: Date | null) => Promise<string | null>;
+  onConfirm: (customTime?: Date | string | null) => Promise<string | null>;
   busy: boolean;
 }) {
   const [offsetMs, setOffsetMs] = useState(0);
@@ -115,7 +115,7 @@ export function CheckOutSheet({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const customTime = editMode ? editValidation.customTime : null;
+      const customTime = editMode ? editValidation.customTimeIso : null;
       const err = await onConfirm(customTime);
       if (err) {
         setErrorMsg(err);

@@ -127,10 +127,11 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(component).toContain('Upcoming Holidays');
     expect(component).toContain('Approved Leave');
     expect(component).toContain('Pending Leave');
-    expect(component).toContain('Gov Holiday');
+    expect(component).toContain('Govt. Holiday');
     expect(component).toContain('Company Holiday');
-    expect(component).toContain('<Landmark');
-    expect(component).toContain('<TreePalm');
+    expect(component).toContain('Festival / Optional Holiday');
+    expect(component).toContain('<HolidayCategoryIcon');
+    expect(component).toContain('<DiyaIcon');
     expect(component).toContain("if (day.isToday) parts.push('today');");
 
     expect(css).toContain('linear-gradient(180deg, #e3f8ec, #c7f0d8)');

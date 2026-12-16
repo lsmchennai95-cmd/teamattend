@@ -174,18 +174,26 @@ export function clockInBlockedReason(today: string, config: OfficeConfig, holida
   return t.kind === 'holiday' ? `${t.name}: no clock-in today.` : null;
 }
 
-export async function clockIn(customTime?: Date | null): Promise<void> {
+function formatCustomTimestampArg(customTime?: Date | string | null): string | null {
+  if (!customTime) return null;
+  if (typeof customTime === 'string') return customTime.trim() || null;
+  return customTime.toISOString();
+}
+
+export async function clockIn(customTime?: Date | string | null): Promise<void> {
   const client = requireSupabase();
-  const { error } = customTime
-    ? await client.rpc('clock_in', { p_custom_time: customTime.toISOString() })
+  const iso = formatCustomTimestampArg(customTime);
+  const { error } = iso
+    ? await client.rpc('clock_in', { p_custom_time: iso })
     : await client.rpc('clock_in');
   if (error) throw toServiceError(error, 'Could not clock in.');
 }
 
-export async function clockOut(customTime?: Date | null): Promise<void> {
+export async function clockOut(customTime?: Date | string | null): Promise<void> {
   const client = requireSupabase();
-  const { error } = customTime
-    ? await client.rpc('clock_out', { p_custom_time: customTime.toISOString() })
+  const iso = formatCustomTimestampArg(customTime);
+  const { error } = iso
+    ? await client.rpc('clock_out', { p_custom_time: iso })
     : await client.rpc('clock_out');
   if (error) throw toServiceError(error, 'Could not clock out.');
 }

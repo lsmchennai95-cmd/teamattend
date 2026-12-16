@@ -118,3 +118,10 @@ export const formatHHmm = (minutes: number): string => `${pad2(Math.floor(minute
 /** The instant at which IST wall-clock `HH:mm` occurs on `dateKey` (used for admin corrections). */
 export const istInstant = (dateKey: string, hhmm: string): Date =>
   new Date(keyToUtcMs(dateKey) + (parseHHmm(hhmm) - IST_OFFSET_MINUTES) * MS_PER_MINUTE);
+
+/** Explicit ISO-8601 timestamp carrying the Asia/Kolkata offset (`YYYY-MM-DDTHH:mm:00+05:30`). */
+export function istIsoTimestamp(dateKey: string, hhmm: string): string {
+  assertDateKey(dateKey);
+  parseHHmm(hhmm);
+  return `${dateKey}T${hhmm}:00+05:30`;
+}

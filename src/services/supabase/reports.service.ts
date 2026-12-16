@@ -61,3 +61,9 @@ export async function downloadPdfReport<T>(rows: T[], columns: ExportColumn<T>[]
   const { exportToPdf } = await import('@/services/reports/exports');
   exportToPdf(rows, columns, meta);
 }
+
+/** Lazy-loads CSV formatter without loading heavy Excel/PDF bundles. */
+export async function downloadCsvReport<T>(rows: T[], columns: ExportColumn<T>[], filename: string): Promise<void> {
+  const { exportToCsv } = await import('@/services/reports/exports');
+  exportToCsv(rows, columns, filename);
+}

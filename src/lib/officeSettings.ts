@@ -36,6 +36,8 @@ export interface OfficeConfig {
   autoCheckoutWeekday: string;
   /** Saturday automatic check-out cutoff time (`HH:mm`, IST). */
   autoCheckoutSaturday: string;
+  /** Display Tamil calendar month/day headings on mobile Attendance & sheets (default on). */
+  showTamilCalendar: boolean;
 }
 
 const WEEKDAY: DaySchedule = { working: true, start: '10:00', end: '19:00', breakMinutes: 60, graceMinutes: 15 };
@@ -54,6 +56,7 @@ export const DEFAULT_OFFICE_CONFIG: OfficeConfig = Object.freeze({
   lastClosedMonth: '',
   autoCheckoutWeekday: '19:10',
   autoCheckoutSaturday: '15:10',
+  showTamilCalendar: true,
 }) as OfficeConfig;
 
 type Raw = Record<string, unknown>;
@@ -103,6 +106,7 @@ export function normalizeOfficeSettings(raw: Raw | null | undefined): OfficeConf
     autoCheckoutSaturday: isHHmm(r.autoCheckoutSaturday)
       ? r.autoCheckoutSaturday
       : DEFAULT_OFFICE_CONFIG.autoCheckoutSaturday,
+    showTamilCalendar: bool(r.showTamilCalendar, DEFAULT_OFFICE_CONFIG.showTamilCalendar),
   };
 }
 
@@ -118,6 +122,7 @@ export function officeConfigToFirestore(config: OfficeConfig): Raw {
     lastClosedMonth: config.lastClosedMonth,
     autoCheckoutWeekday: config.autoCheckoutWeekday,
     autoCheckoutSaturday: config.autoCheckoutSaturday,
+    showTamilCalendar: config.showTamilCalendar,
   };
 }
 

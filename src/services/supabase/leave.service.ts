@@ -179,6 +179,20 @@ export async function fetchMyLeave(uid: string): Promise<Rows> {
   return ((data ?? []) as unknown as LeaveRequestDbRow[]).map(mapLeaveRow);
 }
 
+export async function fetchMyLeaveRange(uid: string, first: string, last: string): Promise<Rows> {
+  const client = requireSupabase();
+  const empId = await resolveEmployeeDbId(uid);
+  const { data, error } = await client
+    .from('leave_requests')
+    .select(LEAVE_SELECT)
+    .eq('employee_id', empId)
+    .lte('start_date', last)
+    .gte('end_date', first)
+    .order('start_date', { ascending: false });
+  if (error) throw toServiceError(error, 'Could not load leave records.');
+  return ((data ?? []) as unknown as LeaveRequestDbRow[]).map(mapLeaveRow);
+}
+
 export function subscribeMyLeave(uid: string, onData: (rows: Rows) => void, onError: OnError): Unsubscribe {
   return subscribeTable(
     `leave_requests?uid=${uid}`,

@@ -3,7 +3,7 @@ import { attendanceFacts, leaveDatesOf } from '@/lib/normalize';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { addDays, monthLast, weekdayOfKey } from '@/lib/time';
 import type { WithId } from '@/services/supabase/realtime';
-import type { Attendance, Holiday, LeaveRecord } from '@/types';
+import type { Attendance, Holiday, HolidayCategory, LeaveRecord, TamilCalendarDay } from '@/types';
 
 export type CalendarDotKind =
   | 'present'
@@ -12,7 +12,21 @@ export type CalendarDotKind =
   | 'approved_leave'
   | 'pending_leave'
   | 'gov_holiday'
-  | 'company_holiday';
+  | 'company_holiday'
+  | 'optional_holiday';
+
+export type HolidayKind = 'government' | 'company' | 'optional';
+
+export interface MobileCalendarHolidayInfo {
+  name: string;
+  nameTa?: string;
+  holidayType: HolidayKind;
+  category: HolidayCategory;
+  state?: string;
+  description?: string;
+  sourceNotification?: string;
+  isOptional: boolean;
+}
 
 export interface MobileCalendarDayEntry {
   dateKey: string;
@@ -22,9 +36,10 @@ export interface MobileCalendarDayEntry {
   isSunday: boolean;
   kind: 'holiday' | 'leave' | 'worked' | 'absent' | 'weekly_off' | 'future';
   dotKind: CalendarDotKind | null;
-  tint: 'indigo' | 'pink' | 'teal' | null;
+  indicators: CalendarDotKind[];
+  tint: 'indigo' | 'pink' | 'teal' | 'amber' | null;
   summaryLabel: string;
-  holiday?: { name: string; holidayType: 'government' | 'company' };
+  holiday?: MobileCalendarHolidayInfo;
   leave?: WithId<LeaveRecord>;
   attendance?: WithId<Attendance>;
   workingMinutes: number;
@@ -55,8 +70,31 @@ export interface MobileMonthCalendarModel {
   monthHolidays: WithId<Holiday>[];
 }
 
-export function normalizeHolidayType(raw?: string): 'government' | 'company' {
-  return raw?.trim().toLowerCase() === 'company' ? 'company' : 'government';
+export function normalizeHolidayType(raw?: string, category?: HolidayCategory, isOptional?: boolean): HolidayKind {
+  const cat = category?.trim().toLowerCase();
+  const typ = raw?.trim().toLowerCase();
+  if (isOptional || cat === 'optional' || cat === 'religious' || typ === 'optional') {
+    return 'optional';
+  }
+  if (cat === 'company' || typ === 'company') {
+    return 'company';
+  }
+  return 'government';
+}
+
+function toHolidayCategory(h: Partial<Holiday>): HolidayCategory {
+  if (h.category) return h.category;
+  if (h.isOptional) return 'optional';
+  if (h.type?.trim().toLowerCase() === 'company') return 'company';
+  return 'state';
+}
+
+function isApprovedActiveHoliday(h: Partial<Holiday>): boolean {
+  return (
+    h.active !== false &&
+    h.approvalStatus !== 'pending' &&
+    h.approvalStatus !== 'rejected'
+  );
 }
 
 function formatShiftLabel(dateKey: string, config: OfficeConfig): string {
@@ -65,9 +103,295 @@ function formatShiftLabel(dateKey: string, config: OfficeConfig): string {
   return `${sched.start} – ${sched.end} IST`;
 }
 
+function indexHolidayMap(holidayRows: WithId<Holiday>[]): Map<string, MobileCalendarHolidayInfo> {
+  const map = new Map<string, MobileCalendarHolidayInfo>();
+  for (const h of holidayRows) {
+    if (!h.date || !isApprovedActiveHoliday(h)) continue;
+    const category = toHolidayCategory(h);
+    const isOptional = Boolean(h.isOptional || category === 'optional');
+    const holidayType = normalizeHolidayType(h.type, category, isOptional);
+    map.set(h.date, {
+      name: h.name || 'Holiday',
+      nameTa: h.nameTa || undefined,
+      holidayType,
+      category,
+      state: h.state,
+      description: h.description,
+      sourceNotification: h.sourceNotification,
+      isOptional,
+    });
+  }
+  return map;
+}
+
+function indexLeaveMap(leaveRows: WithId<LeaveRecord>[]): Map<string, WithId<LeaveRecord>> {
+  const map = new Map<string, WithId<LeaveRecord>>();
+  for (const r of leaveRows) {
+    if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') continue;
+    for (const d of leaveDatesOf(r)) {
+      const existing = map.get(d);
+      if (!existing || (existing.status === 'pending' && r.status !== 'pending')) {
+        map.set(d, r);
+      }
+    }
+  }
+  return map;
+}
+
+function indexAttendanceMap(attendanceRows: WithId<Attendance>[]): Map<string, WithId<Attendance>> {
+  const map = new Map<string, WithId<Attendance>>();
+  for (const a of attendanceRows) {
+    map.set(a.attendanceDate, a);
+  }
+  return map;
+}
+
+function buildSingleCalendarDayEntry(params: {
+  dateKey: string;
+  today: string;
+  joiningDate?: string;
+  holiday?: MobileCalendarHolidayInfo;
+  leave?: WithId<LeaveRecord>;
+  att?: WithId<Attendance>;
+  holidaysMap: HolidayMap;
+  config: OfficeConfig;
+}): MobileCalendarDayEntry {
+  const { dateKey, today, joiningDate, holiday, leave, att, holidaysMap, config } = params;
+  const dayNumber = Number(dateKey.slice(8, 10));
+  const isToday = dateKey === today;
+  const isFuture = dateKey > today;
+  const isSunday = weekdayOfKey(dateKey) === 0;
+  const shiftLabel = formatShiftLabel(dateKey, config);
+
+  const evaluated = evaluateDay(
+    {
+      dateKey,
+      today,
+      record: att ? attendanceFacts(att) : null,
+      leavePortion: leave && leave.status !== 'pending' ? (leave.leaveType === 'Half Day' ? 0.5 : 1) : 0,
+      joiningDate,
+    },
+    config,
+    holidaysMap,
+  );
+
+  // Build applicable multi-indicator dots for past & today dates.
+  const indicators: CalendarDotKind[] = [];
+  if (!isFuture) {
+    if (holiday) {
+      indicators.push(
+        holiday.holidayType === 'company'
+          ? 'company_holiday'
+          : holiday.holidayType === 'optional'
+            ? 'optional_holiday'
+            : 'gov_holiday',
+      );
+    }
+    if (att) {
+      const late = evaluated.isLate || att.isLate;
+      indicators.push(late ? 'late' : 'present');
+    }
+    if (leave) {
+      indicators.push(leave.status === 'pending' ? 'pending_leave' : 'approved_leave');
+    }
+    if (!holiday && !att && !leave && !isSunday && evaluated.status === 'Absent') {
+      indicators.push('absent');
+    }
+  }
+
+  // Mandatory approved holidays (government / company) take precedence over absent/leave/attendance dots.
+  if (holiday && !holiday.isOptional) {
+    const dotKind: CalendarDotKind | null = isFuture
+      ? null
+      : holiday.holidayType === 'company'
+        ? 'company_holiday'
+        : 'gov_holiday';
+    return {
+      dateKey,
+      dayNumber,
+      isToday,
+      isFuture,
+      isSunday,
+      kind: 'holiday',
+      dotKind,
+      indicators,
+      tint: holiday.holidayType === 'company' ? 'teal' : 'pink',
+      summaryLabel: `${holiday.holidayType === 'company' ? 'Company' : 'Government'} holiday: ${holiday.name}`,
+      holiday,
+      leave,
+      attendance: att,
+      workingMinutes: evaluated.workingMinutes,
+      isLate: false,
+      lateMinutes: 0,
+      shiftLabel,
+    };
+  }
+
+  // Optional/festival holiday with no worked record or with optional info: preserve optional holiday card/tint.
+  if (holiday && holiday.isOptional && !att && !leave) {
+    return {
+      dateKey,
+      dayNumber,
+      isToday,
+      isFuture,
+      isSunday,
+      kind: 'holiday',
+      dotKind: isFuture ? null : 'optional_holiday',
+      indicators,
+      tint: 'amber',
+      summaryLabel: `Optional holiday: ${holiday.name}`,
+      holiday,
+      leave,
+      attendance: att,
+      workingMinutes: evaluated.workingMinutes,
+      isLate: false,
+      lateMinutes: 0,
+      shiftLabel,
+    };
+  }
+
+  // Leave applies when approved or when pending with no attendance record yet.
+  if (leave && (leave.status !== 'pending' || !att)) {
+    const isPending = leave.status === 'pending';
+    return {
+      dateKey,
+      dayNumber,
+      isToday,
+      isFuture,
+      isSunday,
+      kind: 'leave',
+      dotKind: isFuture ? null : isPending ? 'pending_leave' : 'approved_leave',
+      indicators,
+      tint: isPending ? null : 'indigo',
+      summaryLabel: isPending ? 'Pending leave' : 'Approved leave',
+      holiday,
+      leave,
+      attendance: att,
+      workingMinutes: evaluated.workingMinutes,
+      isLate: evaluated.isLate,
+      lateMinutes: evaluated.lateMinutes,
+      shiftLabel,
+    };
+  }
+
+  if (att) {
+    const late = evaluated.isLate || att.isLate;
+    return {
+      dateKey,
+      dayNumber,
+      isToday,
+      isFuture,
+      isSunday,
+      kind: 'worked',
+      dotKind: isFuture ? null : late ? 'late' : 'present',
+      indicators,
+      tint: holiday?.isOptional ? 'amber' : null,
+      summaryLabel: late ? 'Late' : evaluated.status ?? att.status,
+      holiday,
+      leave,
+      attendance: att,
+      workingMinutes: evaluated.workingMinutes || att.workingMinutes,
+      isLate: late,
+      lateMinutes: evaluated.lateMinutes || att.lateMinutes,
+      shiftLabel,
+    };
+  }
+
+  if (isSunday) {
+    return {
+      dateKey,
+      dayNumber,
+      isToday,
+      isFuture,
+      isSunday: true,
+      kind: 'weekly_off',
+      dotKind: null,
+      indicators: [],
+      tint: null,
+      summaryLabel: 'Weekly off',
+      holiday,
+      workingMinutes: 0,
+      isLate: false,
+      lateMinutes: 0,
+      shiftLabel,
+    };
+  }
+
+  if (isFuture) {
+    return {
+      dateKey,
+      dayNumber,
+      isToday,
+      isFuture: true,
+      isSunday: false,
+      kind: 'future',
+      dotKind: null,
+      indicators: [],
+      tint: null,
+      summaryLabel: 'Scheduled',
+      holiday,
+      workingMinutes: 0,
+      isLate: false,
+      lateMinutes: 0,
+      shiftLabel,
+    };
+  }
+
+  const isAbsent = evaluated.status === 'Absent';
+  return {
+    dateKey,
+    dayNumber,
+    isToday,
+    isFuture: false,
+    isSunday: false,
+    kind: 'absent',
+    dotKind: isAbsent ? 'absent' : null,
+    indicators,
+    tint: null,
+    summaryLabel: isAbsent ? 'Absent' : 'No clock-in recorded',
+    holiday,
+    workingMinutes: 0,
+    isLate: false,
+    lateMinutes: 0,
+    shiftLabel,
+  };
+}
+
+/**
+ * Evaluates a specific list of YYYY-MM-DD dates (used by Week view & Day view across month boundaries).
+ */
+export function buildMobileAttendanceDaysList(params: {
+  dates: string[];
+  today: string;
+  joiningDate?: string;
+  attendanceRows: WithId<Attendance>[];
+  leaveRows: WithId<LeaveRecord>[];
+  holidayRows: WithId<Holiday>[];
+  holidaysMap: HolidayMap;
+  config: OfficeConfig;
+}): MobileCalendarDayEntry[] {
+  const { dates, today, joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config } = params;
+  const holidayByDate = indexHolidayMap(holidayRows);
+  const leaveByDate = indexLeaveMap(leaveRows);
+  const attendanceByDate = indexAttendanceMap(attendanceRows);
+
+  return dates.map((dateKey) =>
+    buildSingleCalendarDayEntry({
+      dateKey,
+      today,
+      joiningDate,
+      holiday: holidayByDate.get(dateKey),
+      leave: leaveByDate.get(dateKey),
+      att: attendanceByDate.get(dateKey),
+      holidaysMap,
+      config,
+    }),
+  );
+}
+
 /**
  * Builds one YYYY-MM-DD map combining attendance, employee leave requests (approved + pending),
- * and holidays (government / company) with priority: holiday > leave > attendance status.
+ * and holidays (government / company / optional) with priority: mandatory holiday > leave > attendance status.
  */
 export function buildMobileAttendanceMonthMap(params: {
   month: string;
@@ -86,30 +410,9 @@ export function buildMobileAttendanceMonthMap(params: {
   const firstWeekday = weekdayOfKey(firstKey); // 0 = Sun, 1 = Mon ... 6 = Sat
   const leadingEmptyCells = firstWeekday === 0 ? 6 : firstWeekday - 1;
 
-  const holidayByDate = new Map<string, { name: string; holidayType: 'government' | 'company' }>();
-  for (const h of holidayRows) {
-    if (h.active === false || !h.date.startsWith(`${month}-`)) continue;
-    holidayByDate.set(h.date, { name: h.name || 'Holiday', holidayType: normalizeHolidayType(h.type) });
-  }
-
-  const leaveByDate = new Map<string, WithId<LeaveRecord>>();
-  for (const r of leaveRows) {
-    if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') continue;
-    for (const d of leaveDatesOf(r)) {
-      if (!d.startsWith(`${month}-`)) continue;
-      const existing = leaveByDate.get(d);
-      if (!existing || (existing.status === 'pending' && r.status !== 'pending')) {
-        leaveByDate.set(d, r);
-      }
-    }
-  }
-
-  const attendanceByDate = new Map<string, WithId<Attendance>>();
-  for (const a of attendanceRows) {
-    if (a.attendanceDate.startsWith(`${month}-`)) {
-      attendanceByDate.set(a.attendanceDate, a);
-    }
-  }
+  const holidayByDate = indexHolidayMap(holidayRows);
+  const leaveByDate = indexLeaveMap(leaveRows);
+  const attendanceByDate = indexAttendanceMap(attendanceRows);
 
   const days: MobileCalendarDayEntry[] = [];
   const gridCells: MobileCalendarGridCell[] = [];
@@ -130,8 +433,9 @@ export function buildMobileAttendanceMonthMap(params: {
     const dateKey = `${month}-${String(i).padStart(2, '0')}`;
     const sched = config.schedule[weekdayOfKey(dateKey)];
     const isWeeklyOff = weekdayOfKey(dateKey) === 0 || !sched?.working;
-    const hasHoliday = holidayByDate.has(dateKey) || holidaysMap.has(dateKey);
-    if (!isWeeklyOff && !hasHoliday) {
+    const hInfo = holidayByDate.get(dateKey);
+    const hasMandatoryHoliday = Boolean((hInfo && !hInfo.isOptional) || holidaysMap.has(dateKey));
+    if (!isWeeklyOff && !hasMandatoryHoliday) {
       workingDays += 1;
     }
 
@@ -139,7 +443,7 @@ export function buildMobileAttendanceMonthMap(params: {
       dateKey,
       today,
       joiningDate,
-      holiday: holidayByDate.get(dateKey),
+      holiday: hInfo,
       leave: leaveByDate.get(dateKey),
       att: attendanceByDate.get(dateKey),
       holidaysMap,
@@ -175,7 +479,7 @@ export function buildMobileAttendanceMonthMap(params: {
   }
 
   const monthHolidays = holidayRows
-    .filter((h) => h.active !== false && h.date.startsWith(`${month}-`))
+    .filter((h) => isApprovedActiveHoliday(h) && h.date.startsWith(`${month}-`))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const attendancePct = workingDays > 0 ? Math.min(100, Math.round((summary.present / workingDays) * 100)) : 0;
@@ -193,159 +497,9 @@ export function buildMobileAttendanceMonthMap(params: {
   };
 }
 
-function buildSingleCalendarDayEntry(params: {
-  dateKey: string;
-  today: string;
-  joiningDate?: string;
-  holiday?: { name: string; holidayType: 'government' | 'company' };
-  leave?: WithId<LeaveRecord>;
-  att?: WithId<Attendance>;
-  holidaysMap: HolidayMap;
-  config: OfficeConfig;
-}): MobileCalendarDayEntry {
-  const { dateKey, today, joiningDate, holiday, leave, att, holidaysMap, config } = params;
-  const dayNumber = Number(dateKey.slice(8, 10));
-  const isToday = dateKey === today;
-  const isFuture = dateKey > today;
-  const isSunday = weekdayOfKey(dateKey) === 0;
-  const shiftLabel = formatShiftLabel(dateKey, config);
-
-  const evaluated = evaluateDay(
-    {
-      dateKey,
-      today,
-      record: att ? attendanceFacts(att) : null,
-      leavePortion: leave && leave.status !== 'pending' ? (leave.leaveType === 'Half Day' ? 0.5 : 1) : 0,
-      joiningDate,
-    },
-    config,
-    holidaysMap,
-  );
-
-  if (holiday) {
-    const dotKind: CalendarDotKind | null = isFuture
-      ? null
-      : holiday.holidayType === 'company'
-        ? 'company_holiday'
-        : 'gov_holiday';
-    return {
-      dateKey,
-      dayNumber,
-      isToday,
-      isFuture,
-      isSunday,
-      kind: 'holiday',
-      dotKind,
-      tint: holiday.holidayType === 'company' ? 'teal' : 'pink',
-      summaryLabel: `${holiday.holidayType === 'company' ? 'Company' : 'Government'} holiday: ${holiday.name}`,
-      holiday,
-      leave,
-      attendance: att,
-      workingMinutes: evaluated.workingMinutes,
-      isLate: false,
-      lateMinutes: 0,
-      shiftLabel,
-    };
-  }
-
-  if (leave) {
-    const isPending = leave.status === 'pending';
-    return {
-      dateKey,
-      dayNumber,
-      isToday,
-      isFuture,
-      isSunday,
-      kind: 'leave',
-      dotKind: isFuture ? null : isPending ? 'pending_leave' : 'approved_leave',
-      tint: isPending ? null : 'indigo',
-      summaryLabel: isPending ? 'Pending leave' : 'Approved leave',
-      leave,
-      attendance: att,
-      workingMinutes: evaluated.workingMinutes,
-      isLate: evaluated.isLate,
-      lateMinutes: evaluated.lateMinutes,
-      shiftLabel,
-    };
-  }
-
-  if (att) {
-    const late = evaluated.isLate || att.isLate;
-    return {
-      dateKey,
-      dayNumber,
-      isToday,
-      isFuture,
-      isSunday,
-      kind: 'worked',
-      dotKind: isFuture ? null : late ? 'late' : 'present',
-      tint: null,
-      summaryLabel: late ? 'Late' : evaluated.status ?? att.status,
-      attendance: att,
-      workingMinutes: evaluated.workingMinutes || att.workingMinutes,
-      isLate: late,
-      lateMinutes: evaluated.lateMinutes || att.lateMinutes,
-      shiftLabel,
-    };
-  }
-
-  if (isSunday) {
-    return {
-      dateKey,
-      dayNumber,
-      isToday,
-      isFuture,
-      isSunday: true,
-      kind: 'weekly_off',
-      dotKind: null,
-      tint: null,
-      summaryLabel: 'Weekly off',
-      workingMinutes: 0,
-      isLate: false,
-      lateMinutes: 0,
-      shiftLabel,
-    };
-  }
-
-  if (isFuture) {
-    return {
-      dateKey,
-      dayNumber,
-      isToday,
-      isFuture: true,
-      isSunday: false,
-      kind: 'future',
-      dotKind: null,
-      tint: null,
-      summaryLabel: 'Scheduled',
-      workingMinutes: 0,
-      isLate: false,
-      lateMinutes: 0,
-      shiftLabel,
-    };
-  }
-
-  const isAbsent = evaluated.status === 'Absent';
-  return {
-    dateKey,
-    dayNumber,
-    isToday,
-    isFuture: false,
-    isSunday: false,
-    kind: 'absent',
-    dotKind: isAbsent ? 'absent' : null,
-    tint: null,
-    summaryLabel: isAbsent ? 'Absent' : 'No clock-in recorded',
-    workingMinutes: 0,
-    isLate: false,
-    lateMinutes: 0,
-    shiftLabel,
-  };
-}
-
-/** Computes Monday–Sunday YYYY-MM-DD bounds for the week containing `today` (IST date key). */
-export function currentWeekBounds(today: string): { startKey: string; endKey: string; keys: string[] } {
-  const [y, m, d] = today.split('-').map(Number);
+/** Computes Monday–Sunday YYYY-MM-DD bounds for the week containing `dateKey` (IST date key). */
+export function currentWeekBounds(dateKey: string): { startKey: string; endKey: string; keys: string[] } {
+  const [y, m, d] = dateKey.split('-').map(Number);
   const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   const offsetToMon = utcDay === 0 ? -6 : 1 - utcDay;
   const monMs = Date.UTC(y, m - 1, d + offsetToMon);
@@ -355,6 +509,41 @@ export function currentWeekBounds(today: string): { startKey: string; endKey: st
     keys.push(dt.toISOString().slice(0, 10));
   }
   return { startKey: keys[0], endKey: keys[6], keys };
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Formats the Month-view Tamil calendar summary line from approved database rows (e.g.
+ * left: "தமிழ் · மார்கழி → தை", right: "Thai 1 · Jan 15"). Returns null when no Tamil data exists.
+ */
+export function buildMonthTamilBanner(
+  monthKey: string,
+  tamilDaysByDate?: ReadonlyMap<string, TamilCalendarDay>,
+): { leftLabel: string; rightLabel: string } | null {
+  if (!tamilDaysByDate || tamilDaysByDate.size === 0) return null;
+  const rows: TamilCalendarDay[] = [];
+  for (const row of tamilDaysByDate.values()) {
+    if (row.date.startsWith(`${monthKey}-`)) {
+      rows.push(row);
+    }
+  }
+  if (rows.length === 0) return null;
+  rows.sort((a, b) => a.date.localeCompare(b.date));
+
+  const seenTa: string[] = [];
+  for (const r of rows) {
+    if (!seenTa.includes(r.tamilMonthTa)) seenTa.push(r.tamilMonthTa);
+  }
+  const leftLabel = `தமிழ் · ${seenTa.join(' → ')}`;
+
+  const anchor = rows.find((r) => r.tamilDay === 1) ?? rows[0];
+  const monName = SHORT_MONTHS[Number(anchor.date.slice(5, 7)) - 1] ?? '';
+  const dayNum = Number(anchor.date.slice(8, 10));
+  return {
+    leftLabel,
+    rightLabel: `${anchor.tamilMonth} ${anchor.tamilDay} · ${monName} ${dayNum}`,
+  };
 }
 
 /** Builds the Monday–Sunday week strip items using the same holiday > leave > attendance precedence. */
@@ -367,47 +556,10 @@ export function buildMobileWeekDays(params: {
   holidaysMap: HolidayMap;
   config: OfficeConfig;
 }): { startKey: string; endKey: string; days: MobileCalendarDayEntry[] } {
-  const { today, joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config } = params;
-  const { startKey, endKey, keys } = currentWeekBounds(today);
-  const keySet = new Set(keys);
-
-  const holidayByDate = new Map<string, { name: string; holidayType: 'government' | 'company' }>();
-  for (const h of holidayRows) {
-    if (h.active === false || !keySet.has(h.date)) continue;
-    holidayByDate.set(h.date, { name: h.name || 'Holiday', holidayType: normalizeHolidayType(h.type) });
-  }
-
-  const leaveByDate = new Map<string, WithId<LeaveRecord>>();
-  for (const r of leaveRows) {
-    if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') continue;
-    for (const d of leaveDatesOf(r)) {
-      if (!keySet.has(d)) continue;
-      const existing = leaveByDate.get(d);
-      if (!existing || (existing.status === 'pending' && r.status !== 'pending')) {
-        leaveByDate.set(d, r);
-      }
-    }
-  }
-
-  const attendanceByDate = new Map<string, WithId<Attendance>>();
-  for (const a of attendanceRows) {
-    if (keySet.has(a.attendanceDate)) {
-      attendanceByDate.set(a.attendanceDate, a);
-    }
-  }
-
-  const days = keys.map((dateKey) =>
-    buildSingleCalendarDayEntry({
-      dateKey,
-      today,
-      joiningDate,
-      holiday: holidayByDate.get(dateKey),
-      leave: leaveByDate.get(dateKey),
-      att: attendanceByDate.get(dateKey),
-      holidaysMap,
-      config,
-    }),
-  );
-
-  return { startKey, endKey, days };
+  const { startKey, endKey, keys } = currentWeekBounds(params.today);
+  return {
+    startKey,
+    endKey,
+    days: buildMobileAttendanceDaysList({ ...params, dates: keys }),
+  };
 }

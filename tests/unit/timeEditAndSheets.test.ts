@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { lateInfo } from '@/lib/attendanceRules';
 import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
-import { istInstant } from '@/lib/time';
+import { istInstant, istIsoTimestamp } from '@/lib/time';
 import {
   splitHHmmTo12h,
   to24hHHmm,
@@ -89,6 +89,7 @@ describe('Edited check-in / check-out client & lateness validation', () => {
     });
     expect(unchanged.valid).toBe(true);
     expect(unchanged.customTime).toBeNull();
+    expect(unchanged.customTimeIso).toBeNull();
 
     const editedOnTime = validateEditedAttendanceTime({
       kind: 'check_in',
@@ -98,6 +99,8 @@ describe('Edited check-in / check-out client & lateness validation', () => {
       nowMs,
     });
     expect(editedOnTime.valid).toBe(true);
+    expect(editedOnTime.customTimeIso).toBe('2026-12-16T10:05:00+05:30');
+    expect(istIsoTimestamp('2026-12-16', '10:05')).toBe('2026-12-16T10:05:00+05:30');
     expect(editedOnTime.customTime?.getTime()).toBe(istInstant('2026-12-16', '10:05').getTime());
     expect(lateInfo(editedOnTime.customTime!, DEFAULT_OFFICE_CONFIG.schedule[3]).isLate).toBe(false);
 
@@ -168,5 +171,40 @@ describe('Edit time UI, server SQL RPC enforcement, and admin/detail visibility'
     expect(migration).toContain('attendance.check_out_time_edited');
     expect(migration).toContain('REVOKE ALL ON FUNCTION public.clock_in(TIMESTAMPTZ) FROM PUBLIC');
     expect(migration).toContain('REVOKE ALL ON FUNCTION public.clock_out(TIMESTAMPTZ) FROM PUBLIC');
+  });
+
+  it('replaces clock_in/clock_out cleanly with single PostgREST signatures, 1m tolerance, IST checks, and schema reload', () => {
+    const fixSql = readFileSync(
+      path.resolve('supabase/migrations/202612160005_fix_clock_rpc_custom_time.sql'),
+      'utf8',
+    );
+    const serviceSrc = readFileSync(
+      path.resolve('src/services/supabase/attendance.service.ts'),
+      'utf8',
+    );
+    const autoCheckoutSql = readFileSync(
+      path.resolve('supabase/migrations/202612160001_auto_checkout_and_themes.sql'),
+      'utf8',
+    );
+
+    expect(fixSql).toContain('DROP FUNCTION IF EXISTS public.clock_in();');
+    expect(fixSql).toContain('DROP FUNCTION IF EXISTS public.clock_in(TIMESTAMPTZ);');
+    expect(fixSql).toContain('DROP FUNCTION IF EXISTS public.clock_out();');
+    expect(fixSql).toContain('DROP FUNCTION IF EXISTS public.clock_out(TIMESTAMPTZ);');
+    expect(fixSql).toContain('CREATE OR REPLACE FUNCTION public.clock_in(p_custom_time TIMESTAMPTZ DEFAULT NULL)');
+    expect(fixSql).toContain('CREATE OR REPLACE FUNCTION public.clock_out(p_custom_time TIMESTAMPTZ DEFAULT NULL)');
+    expect(fixSql).toContain("p_custom_time > (v_now + INTERVAL '1 minute')");
+    expect(fixSql).toContain("ABS(EXTRACT(EPOCH FROM (v_now - v_candidate))) > 60");
+    expect(fixSql).toContain("(p_custom_time AT TIME ZONE 'Asia/Kolkata')::DATE <> v_today");
+    expect(fixSql).toContain('IF v_candidate <= v_existing.clock_in_at THEN');
+    expect(fixSql).toContain('You have already clocked in today');
+    expect(fixSql).toContain('REVOKE ALL ON FUNCTION public.clock_in(TIMESTAMPTZ) FROM PUBLIC, anon;');
+    expect(fixSql).toContain('REVOKE ALL ON FUNCTION public.clock_out(TIMESTAMPTZ) FROM PUBLIC, anon;');
+    expect(fixSql).toContain('GRANT EXECUTE ON FUNCTION public.clock_in(TIMESTAMPTZ) TO authenticated;');
+    expect(fixSql).toContain('GRANT EXECUTE ON FUNCTION public.clock_out(TIMESTAMPTZ) TO authenticated;');
+    expect(fixSql).toContain("NOTIFY pgrst, 'reload schema';");
+
+    expect(serviceSrc).toContain("{ p_custom_time: iso }");
+    expect(autoCheckoutSql).toContain('FUNCTION public.run_auto_checkout(');
   });
 });

@@ -14,6 +14,7 @@ import { useSession } from '@/features/auth/hooks/useSession';
 import { MonthCalendar } from '@/features/calendar/components/MonthCalendar';
 import { useMyLeave } from '@/features/leave/hooks/useLeave';
 import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
+import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import {
@@ -24,13 +25,15 @@ import {
 import type { WithId } from '@/services/supabase/realtime';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Attendance } from '@/types';
-import { isMonthKey } from '@/lib/time';
+import { isMonthKey, monthOfKey } from '@/lib/time';
 import { formatDate, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
 import { dayjs } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
 import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
-import { MobileAttendanceCalendar } from '../components/MobileAttendanceCalendar';
+import { MobileAttendanceCalendar, type AttendanceViewMode } from '../components/MobileAttendanceCalendar';
 import { useEmployeeAttendance } from '../hooks/useAttendance';
+import { useAttendanceCalendarData } from '../hooks/useAttendanceCalendarData';
+import { currentWeekBounds } from '../utils/mobileCalendarMap';
 
 type Row = WithId<Attendance> & { breakMinutes: number; earlyDepartureMinutes: number };
 
@@ -82,12 +85,49 @@ export default function MyAttendancePage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [mobileView, setMobileView] = useState<AttendanceViewMode>('month');
+  const [selectedDate, setSelectedDate] = useState<string>(today);
+  const monthKey = month.format('YYYY-MM');
+
+  const neededMonths = useMemo(() => {
+    const set = new Set<string>([monthKey, monthOfKey(selectedDate)]);
+    if (mobileView === 'week') {
+      const wb = currentWeekBounds(selectedDate);
+      set.add(monthOfKey(wb.startKey));
+      set.add(monthOfKey(wb.endKey));
+    }
+    return [...set].sort();
+  }, [monthKey, selectedDate, mobileView]);
+
+  const neededYears = useMemo(() => {
+    const set = new Set<string>(neededMonths.map((m) => m.slice(0, 4)));
+    set.add(today.slice(0, 4));
+    return [...set].sort();
+  }, [neededMonths, today]);
+
+  const mobileCalData = useAttendanceCalendarData({
+    uid: isMobile ? profile?.uid : undefined,
+    neededMonths,
+    neededYears,
+    config,
+    today,
+    initialHolidays: holidayRows,
+  });
+
   const monthRange = monthBounds(month);
   const first = fromDate || monthRange.first;
   const last = toDate || monthRange.last;
-  const { data, loading, error, retry } = useEmployeeAttendance(profile?.uid, first, last);
-  const leave = useMyLeave(profile?.uid);
+  const { data, loading, error, retry } = useEmployeeAttendance(isMobile ? undefined : profile?.uid, first, last);
+  const leave = useMyLeave(isMobile ? undefined : profile?.uid);
   const balance = useLeaveBalance(profile);
+  const policy = useEmployeePolicy(profile, monthKey);
+  const policySummary = policy.resolved
+    ? {
+        name: policy.resolved.policy.name,
+        monthlyCredit: policy.resolved.version.monthlyLeaveCredit,
+        carryForwardEnabled: policy.resolved.version.carryForwardEnabled,
+      }
+    : null;
   const leaveByDate = useMemo(() => leaveDaysByDate(leave.data), [leave.data]);
   const rows = useMemo<Row[]>(
     () =>
@@ -124,18 +164,22 @@ export default function MyAttendancePage() {
         month={month}
         onChangeMonth={setMonth}
         today={today}
-        attendanceRows={data}
-        leaveRows={leave.data}
-        holidayRows={holidayRows}
-        holidaysMap={holidays}
+        attendanceRows={mobileCalData.attendanceRows}
+        leaveRows={mobileCalData.leaveRows}
+        holidayRows={mobileCalData.holidayRows}
+        holidaysMap={mobileCalData.holidaysMap}
         config={config}
         balanceAvailable={balance.balance?.balance ?? null}
-        loading={loading || leave.loading}
-        error={error ?? leave.error}
-        onRetry={() => {
-          retry();
-          leave.retry();
-        }}
+        policySummary={policySummary}
+        tamilDaysByDate={mobileCalData.tamilDaysByDate}
+        showTamilCalendar={config.showTamilCalendar}
+        loading={mobileCalData.loading}
+        error={mobileCalData.error}
+        onRetry={mobileCalData.retry}
+        view={mobileView}
+        onChangeView={setMobileView}
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
       />
     );
   }

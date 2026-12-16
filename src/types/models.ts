@@ -19,6 +19,7 @@ export interface UserProfile {
   accountStatus: AccountStatus;
   leavePolicyAssignments?: { policyId: string; effectiveFrom: string }[];
   department?: string;
+  locationId?: string;
   createdAt?: TimestampValue;
   createdBy?: string;
   updatedAt?: TimestampValue;
@@ -164,14 +165,49 @@ export interface MonthlySummary {
   closedAt?: TimestampValue;
 }
 
+export type HolidayCategory = 'national' | 'state' | 'religious' | 'optional' | 'company';
+export type HolidayApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface Holiday {
   name: string;
+  nameTa?: string;
   date: string;
   type?: string;
+  category?: HolidayCategory;
+  state?: string;
+  description?: string;
+  sourceNotification?: string;
+  year?: number;
+  isOptional?: boolean;
+  needsVerification?: boolean;
+  approvalStatus?: HolidayApprovalStatus;
+  applicableLocations?: string[];
   theme?: 'diwali' | 'christmas' | null;
   active?: boolean;
   updatedBy?: string;
   updatedAt?: TimestampValue;
+}
+
+export interface OfficeLocation {
+  id: string;
+  code: string;
+  name: string;
+  state: string;
+  officeType?: 'normal' | 'bank';
+  isActive: boolean;
+  updatedAt?: TimestampValue;
+}
+
+export interface TamilCalendarDay {
+  date: string;
+  tamilMonth: string;
+  tamilMonthTa: string;
+  tamilDay: number;
+  tamilYearName?: string | null;
+  tithi?: string | null;
+  source?: string;
+  approvalStatus?: HolidayApprovalStatus;
+  active?: boolean;
 }
 
 export interface AuditLog {

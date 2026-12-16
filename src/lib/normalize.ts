@@ -82,10 +82,23 @@ export function attendanceView<T extends Attendance>(
   };
 }
 
-/** Active holidays as a date → name map. Legacy holiday docs (any id, no `active`) are included. */
+/**
+ * Approved, active, non-optional holidays as a date → name map for attendance/working-day rules.
+ * Pending, rejected, retired, and optional holidays do not block clock-in or turn working days into closures.
+ */
 export function holidayMap(rows: Partial<Holiday>[]): Map<string, string> {
   const map = new Map<string, string>();
-  for (const h of rows) if (isDateKey(h.date) && h.active !== false) map.set(h.date, h.name || 'Holiday');
+  for (const h of rows) {
+    if (
+      isDateKey(h.date) &&
+      h.active !== false &&
+      h.approvalStatus !== 'pending' &&
+      h.approvalStatus !== 'rejected' &&
+      !h.isOptional
+    ) {
+      map.set(h.date, h.name || 'Holiday');
+    }
+  }
   return map;
 }
 

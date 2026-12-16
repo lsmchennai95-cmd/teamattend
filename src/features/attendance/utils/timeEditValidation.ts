@@ -1,4 +1,4 @@
-import { istInstant } from '@/lib/time';
+import { istInstant, istIsoTimestamp } from '@/lib/time';
 import { formatTime } from '@/utils/date';
 
 export interface Split12h {
@@ -29,13 +29,14 @@ export interface EditedTimeValidationResult {
   error: string | null;
   candidateDate: Date;
   customTime: Date | null;
+  customTimeIso: string | null;
 }
 
 /**
  * Validates employee-edited check-in / check-out time (HH:mm IST for `dateKey`).
  * - Both check-in and check-out cannot be in the future relative to `nowMs`.
  * - Check-out must be strictly after `clockInMs`.
- * - `customTime` is non-null only when the picked time differs from `initialHHmm`.
+ * - `customTime` / `customTimeIso` are non-null only when the picked time differs from `initialHHmm`.
  */
 export function validateEditedAttendanceTime(params: {
   kind: 'check_in' | 'check_out';
@@ -55,6 +56,7 @@ export function validateEditedAttendanceTime(params: {
       error: "Time can't be in the future",
       candidateDate,
       customTime: null,
+      customTimeIso: null,
     };
   }
 
@@ -64,13 +66,16 @@ export function validateEditedAttendanceTime(params: {
       error: `Must be after your check-in (${formatTime(new Date(clockInMs))})`,
       candidateDate,
       customTime: null,
+      customTimeIso: null,
     };
   }
 
+  const changed = pickedHHmm !== initialHHmm;
   return {
     valid: true,
     error: null,
     candidateDate,
-    customTime: pickedHHmm !== initialHHmm ? candidateDate : null,
+    customTime: changed ? candidateDate : null,
+    customTimeIso: changed ? istIsoTimestamp(dateKey, pickedHHmm) : null,
   };
 }

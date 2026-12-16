@@ -100,6 +100,10 @@ function SettingsView({ config }: { config: OfficeConfig }) {
             <dd>{config.prorateFirstMonth ? 'Prorated' : 'Full entitlement'}</dd>
           </div>
           <div className="kv-row">
+            <dt>Show Tamil calendar</dt>
+            <dd>{config.showTamilCalendar ? 'Enabled' : 'Hidden'}</dd>
+          </div>
+          <div className="kv-row">
             <dt>Last closed month</dt>
             <dd>{config.lastClosedMonth || 'None yet'}</dd>
           </div>
@@ -283,6 +287,14 @@ function SettingsEditor({
               onChange={(e) => setC((s) => ({ ...s, prorateFirstMonth: e.target.checked }))}
             />
             Prorate the joining month&apos;s leave entitlement
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={c.showTamilCalendar}
+              onChange={(e) => setC((s) => ({ ...s, showTamilCalendar: e.target.checked }))}
+            />
+            Show Tamil calendar (month &amp; day views)
           </label>
           <p className="leave-footnote">Last closed month: {c.lastClosedMonth || 'none'} (changed only by month close).</p>
           {errors.length > 0 && <Alert tone="error">{errors.join(' ')}</Alert>}

@@ -99,3 +99,31 @@ export function exportToPdf<T>(rows: T[], columns: ExportColumn<T>[], meta: Expo
   const file = meta.filename.endsWith('.pdf') ? meta.filename : `${meta.filename}.pdf`;
   doc.save(file);
 }
+
+function escapeCsvCell(value: string): string {
+  // Guard against spreadsheet formula injection as well as quoting commas/quotes/newlines.
+  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+export function buildCsvContent<T>(rows: T[], columns: ExportColumn<T>[]): string {
+  const header = columns.map((c) => escapeCsvCell(c.header)).join(',');
+  const lines = rows.map((row) =>
+    columns
+      .map((c) => {
+        const v = c.value(row);
+        return escapeCsvCell(v === null || v === undefined ? '' : String(v));
+      })
+      .join(','),
+  );
+  return [header, ...lines].join('\r\n');
+}
+
+export function exportToCsv<T>(rows: T[], columns: ExportColumn<T>[], filename: string): void {
+  const csv = buildCsvContent(rows, columns);
+  const file = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), file);
+}
