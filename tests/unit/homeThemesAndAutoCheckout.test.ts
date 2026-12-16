@@ -146,10 +146,18 @@ describe('Brand assets, static preloader, and viewport safeguards', () => {
     const mobileCss = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
     const globalCss = readFileSync(path.resolve('src/styles/global.css'), 'utf8');
     const heroCode = readFileSync(path.resolve('src/features/dashboard/employee/components/home/HeroCard.tsx'), 'utf8');
+    const detailSheet = readFileSync(path.resolve('src/features/attendance/components/DayDetailSheet.tsx'), 'utf8');
     expect(globalCss).toContain('prefers-reduced-motion: reduce');
     expect(mobileCss).toContain('prefers-reduced-motion: reduce');
     expect(globalCss).toContain('font-size: 16px');
     expect(globalCss).toContain('ta-preloader-retry');
     expect(heroCode).toContain('Check-out');
+
+    expect(detailSheet).toContain('Auto check-out');
+    expect(detailSheet).toContain('Request correction');
+    expect(detailSheet).toContain('Close');
+    expect(detailSheet).not.toContain('m-checkin-auto-box');
+    expect(detailSheet).not.toContain('You did not check out');
+    expect(mobileCss).not.toContain('m-checkin-auto-box');
   });
 });

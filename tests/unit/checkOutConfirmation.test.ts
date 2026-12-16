@@ -61,7 +61,7 @@ describe('Check-out before/after shift end logic', () => {
   });
 });
 
-describe('ConfirmModal, CheckOutModal & SignOutModal contracts', () => {
+describe('ConfirmModal, CheckOutSheet & SignOutModal contracts', () => {
   it('implements accessible ConfirmModal with focus trap, Esc, backdrop lock, scroll lock & double-tap guard', () => {
     const modalCode = readFileSync(path.resolve('src/components/mobile/ConfirmModal.tsx'), 'utf8');
     const mobileCss = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
@@ -84,32 +84,37 @@ describe('ConfirmModal, CheckOutModal & SignOutModal contracts', () => {
     expect(mobileCss).toContain('prefers-reduced-motion: reduce');
   });
 
-  it('implements CheckOutModal & HeroCard empty-until-recorded and day-complete states', () => {
+  it('implements CheckOutSheet & HeroCard empty-until-recorded and day-complete states', () => {
     const heroCode = readFileSync(
       path.resolve('src/features/dashboard/employee/components/home/HeroCard.tsx'),
       'utf8',
     );
-    const checkOutModal = readFileSync(
-      path.resolve('src/features/attendance/components/CheckOutModal.tsx'),
+    const checkOutSheet = readFileSync(
+      path.resolve('src/features/attendance/components/CheckOutSheet.tsx'),
       'utf8',
     );
+    const mobileCss = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
 
     expect(heroCode).not.toContain('Auto check-out');
     expect(heroCode).toContain('not recorded yet');
     expect(heroCode).toContain('—:—');
+    expect(heroCode).toContain('{pct}% done');
+    expect(heroCode).not.toContain('{pct}% of');
     expect(heroCode).toContain('Day complete');
     expect(heroCode).toContain('Checked out for today');
     expect(heroCode).not.toMatch(/className="m-hero-checkout-btn"[^>]*disabled/);
 
-    expect(checkOutModal).toContain('title="Check out now?"');
-    expect(checkOutModal).toContain('Once you confirm, your check-out time is saved.');
-    expect(checkOutModal).toContain('#EAE7FB');
-    expect(checkOutModal).toContain('#5B2FD1');
-    expect(checkOutModal).toContain('Before shift end');
-    expect(checkOutModal).toContain('Worked so far');
-    expect(checkOutModal).toContain('confirmLabel="Check out"');
-    expect(checkOutModal).toContain('confirmTone="purple"');
-    expect(checkOutModal).toContain('lockRef');
+    expect(mobileCss).toContain('inset: 16px;');
+    expect(mobileCss).toContain('color: #ddd6fe;');
+    expect(mobileCss).toContain('white-space: nowrap;');
+
+    expect(checkOutSheet).toContain("editMode ? 'Edit check-out time' : 'Confirm check-out'");
+    expect(checkOutSheet).toContain('Your check-out time (IST)');
+    expect(checkOutSheet).toContain('Before shift end');
+    expect(checkOutSheet).toContain('Worked so far');
+    expect(checkOutSheet).toContain('Confirm check-out');
+    expect(checkOutSheet).toContain('submitLockRef');
+    expect(checkOutSheet).toContain('<LogOut');
   });
 
   it('reuses SignOutModal on both Employee Profile and Admin More with cache cleanup & login redirect', () => {

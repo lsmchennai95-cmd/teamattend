@@ -2,6 +2,7 @@ import { StrictMode, Suspense, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { BootPreloaderGate } from '@/components/feedback/BootPreloaderGate';
 import { Preloader } from '@/components/feedback/Preloader';
+import { RouteErrorBoundary } from '@/components/feedback/RouteErrorBoundary';
 import { ToastProvider } from '@/contexts/ToastProvider';
 import { SessionProvider } from '@/features/auth/components/SessionProvider';
 
@@ -12,7 +13,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <SessionProvider>
           <ToastProvider>
             <BootPreloaderGate>
-              <Suspense fallback={<Preloader />}>{children}</Suspense>
+              <RouteErrorBoundary>
+                <Suspense fallback={<Preloader />}>{children}</Suspense>
+              </RouteErrorBoundary>
             </BootPreloaderGate>
           </ToastProvider>
         </SessionProvider>

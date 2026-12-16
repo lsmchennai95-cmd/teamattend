@@ -1,7 +1,7 @@
 import { evaluateDay, type HolidayMap } from '@/lib/attendanceRules';
 import { attendanceFacts, leaveDatesOf } from '@/lib/normalize';
 import type { OfficeConfig } from '@/lib/officeSettings';
-import { weekdayOfKey } from '@/lib/time';
+import { addDays, monthLast, weekdayOfKey } from '@/lib/time';
 import type { WithId } from '@/services/supabase/realtime';
 import type { Attendance, Holiday, LeaveRecord } from '@/types';
 
@@ -33,12 +33,26 @@ export interface MobileCalendarDayEntry {
   shiftLabel: string;
 }
 
+export interface MobileCalendarOutsideCell {
+  dateKey: string;
+  dayNumber: number;
+  inCurrentMonth: false;
+}
+
+export type MobileCalendarGridCell =
+  | (MobileCalendarDayEntry & { inCurrentMonth: true })
+  | MobileCalendarOutsideCell;
+
 export interface MobileMonthCalendarModel {
   monthKey: string;
   leadingEmptyCells: number;
   days: MobileCalendarDayEntry[];
+  gridCells: MobileCalendarGridCell[];
   byDate: ReadonlyMap<string, MobileCalendarDayEntry>;
   summary: { present: number; late: number; leave: number; absent: number };
+  workingDays: number;
+  attendancePct: number;
+  monthHolidays: WithId<Holiday>[];
 }
 
 export function normalizeHolidayType(raw?: string): 'government' | 'company' {
@@ -98,11 +112,29 @@ export function buildMobileAttendanceMonthMap(params: {
   }
 
   const days: MobileCalendarDayEntry[] = [];
+  const gridCells: MobileCalendarGridCell[] = [];
   const byDate = new Map<string, MobileCalendarDayEntry>();
   const summary = { present: 0, late: 0, leave: 0, absent: 0 };
+  let workingDays = 0;
+
+  for (let offset = leadingEmptyCells; offset >= 1; offset -= 1) {
+    const prevKey = addDays(firstKey, -offset);
+    gridCells.push({
+      dateKey: prevKey,
+      dayNumber: Number(prevKey.slice(8, 10)),
+      inCurrentMonth: false,
+    });
+  }
 
   for (let i = 1; i <= daysInMonth; i += 1) {
     const dateKey = `${month}-${String(i).padStart(2, '0')}`;
+    const sched = config.schedule[weekdayOfKey(dateKey)];
+    const isWeeklyOff = weekdayOfKey(dateKey) === 0 || !sched?.working;
+    const hasHoliday = holidayByDate.has(dateKey) || holidaysMap.has(dateKey);
+    if (!isWeeklyOff && !hasHoliday) {
+      workingDays += 1;
+    }
+
     const entry = buildSingleCalendarDayEntry({
       dateKey,
       today,
@@ -114,17 +146,51 @@ export function buildMobileAttendanceMonthMap(params: {
       config,
     });
     if (!entry.isFuture) {
-      if (entry.dotKind === 'present') summary.present += 1;
-      else if (entry.dotKind === 'late') summary.late += 1;
-      else if (entry.dotKind === 'approved_leave') summary.leave += 1;
-      else if (entry.dotKind === 'absent') summary.absent += 1;
+      if (entry.dotKind === 'present') {
+        summary.present += 1;
+      } else if (entry.dotKind === 'late') {
+        summary.present += 1;
+        summary.late += 1;
+      } else if (entry.dotKind === 'approved_leave') {
+        summary.leave += 1;
+      } else if (entry.dotKind === 'absent') {
+        summary.absent += 1;
+      }
     }
 
     days.push(entry);
+    gridCells.push({ ...entry, inCurrentMonth: true });
     byDate.set(dateKey, entry);
   }
 
-  return { monthKey: month, leadingEmptyCells, days, byDate, summary };
+  const lastKey = monthLast(month);
+  const trailingCount = Math.max(0, 42 - gridCells.length);
+  for (let i = 1; i <= trailingCount; i += 1) {
+    const nextKey = addDays(lastKey, i);
+    gridCells.push({
+      dateKey: nextKey,
+      dayNumber: Number(nextKey.slice(8, 10)),
+      inCurrentMonth: false,
+    });
+  }
+
+  const monthHolidays = holidayRows
+    .filter((h) => h.active !== false && h.date.startsWith(`${month}-`))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const attendancePct = workingDays > 0 ? Math.min(100, Math.round((summary.present / workingDays) * 100)) : 0;
+
+  return {
+    monthKey: month,
+    leadingEmptyCells,
+    days,
+    gridCells,
+    byDate,
+    summary,
+    workingDays,
+    attendancePct,
+    monthHolidays,
+  };
 }
 
 function buildSingleCalendarDayEntry(params: {

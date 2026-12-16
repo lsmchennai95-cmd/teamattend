@@ -212,13 +212,29 @@ export default function ReportsPage() {
   const dailyColumns: Column<DailyRow>[] = [
     { key: 'date', header: 'Date', render: (r) => formatDate(r.attendanceDate), searchValue: (r) => r.attendanceDate, sortValue: (r) => r.attendanceDate },
     { key: 'emp', header: 'Employee', render: (r) => r.employeeName, searchValue: (r) => `${r.employeeName} ${r.employeeId ?? ''}`, sortValue: (r) => r.employeeName },
-    { key: 'in', header: 'Clock in', render: (r) => formatTime(r.clockInAt) },
+    {
+      key: 'in',
+      header: 'Clock in',
+      render: (r) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span>{formatTime(r.clockInAt)}</span>
+          {r.checkInEdited && <Badge tone="purple">Edited</Badge>}
+          {r.checkInEdited && r.checkInOriginal && (
+            <span className="table-note">Original: {formatTime(r.checkInOriginal)}</span>
+          )}
+        </span>
+      ),
+    },
     {
       key: 'out',
       header: 'Clock out',
       render: (r) => (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span>{formatTime(r.clockOutAt)}</span>
+          {r.checkOutEdited && <Badge tone="purple">Edited</Badge>}
+          {r.checkOutEdited && r.checkOutOriginal && (
+            <span className="table-note">Original: {formatTime(r.checkOutOriginal)}</span>
+          )}
           {(r.autoCheckedOut || r.checkOutSource === 'auto') && <Badge tone="orange">Auto</Badge>}
         </span>
       ),

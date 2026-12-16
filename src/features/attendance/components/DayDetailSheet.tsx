@@ -3,32 +3,22 @@ import { ClipboardCheck } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet, StatTile, StatusChip } from '@/components/mobile';
 import { useToast } from '@/contexts/toastContext';
-import { formatHHmm, istMinutesOfDay, weekdayOfKey } from '@/lib/time';
-import { DEFAULT_OFFICE_CONFIG, type OfficeConfig } from '@/lib/officeSettings';
+import { formatHHmm, istMinutesOfDay } from '@/lib/time';
 import { formatDate, formatDuration, formatTime, toJsDate } from '@/utils/date';
 import type { MobileCalendarDayEntry } from '../utils/mobileCalendarMap';
 
 const fmtDays = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
-
-function to12Hour(hhmm: string): string {
-  const [hRaw, mRaw] = hhmm.split(':').map(Number);
-  const period = hRaw >= 12 ? 'PM' : 'AM';
-  const h12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
-  return `${h12}:${String(mRaw).padStart(2, '0')} ${period}`;
-}
 
 export function DayDetailSheet({
   entry,
   open,
   onClose,
   balanceAvailable,
-  config = DEFAULT_OFFICE_CONFIG,
 }: {
   entry: MobileCalendarDayEntry | null;
   open: boolean;
   onClose: () => void;
   balanceAvailable: number | null;
-  config?: OfficeConfig;
 }) {
   const { notify } = useToast();
   const [correctionForKey, setCorrectionForKey] = useState<string | null>(null);
@@ -80,8 +70,8 @@ export function DayDetailSheet({
   return (
     <BottomSheet
       open={open && entry !== null}
-      title={entry ? formatDate(entry.dateKey, 'dddd, D MMMM YYYY') : 'Day details'}
-      subtitle="IST office calendar"
+      title={entry ? formatDate(entry.dateKey, 'ddd, D MMMM') : 'Day details'}
+      subtitle={entry ? entry.shiftLabel : 'IST office calendar'}
       onClose={handleClose}
     >
       {entry && (
@@ -158,11 +148,8 @@ export function DayDetailSheet({
 
           {entry.kind === 'worked' && entry.attendance && (() => {
             const isAuto = Boolean(entry.attendance.autoCheckedOut || entry.attendance.checkOutSource === 'auto');
+            const isEdited = Boolean(entry.attendance.checkInEdited || entry.attendance.checkOutEdited);
             const isFlaggedOpen = !entry.attendance.clockOutAt && entry.attendance.status === 'Incomplete';
-            const isSaturday = weekdayOfKey(entry.dateKey) === 6;
-            const defaultCutoff = isSaturday
-              ? config.autoCheckoutSaturday || '15:10'
-              : config.autoCheckoutWeekday || '19:10';
             return (
               <>
                 <div className="m-row-between">
@@ -171,9 +158,9 @@ export function DayDetailSheet({
                       label={entry.isLate ? `Late (+${entry.lateMinutes}m)` : entry.summaryLabel}
                       tone={entry.isLate || isFlaggedOpen ? 'amber' : 'green'}
                     />
+                    {isEdited && <StatusChip label="Edited" tone="indigo" />}
                     {isAuto && <StatusChip label="Auto check-out" tone="amber" />}
                   </div>
-                  <span style={{ fontSize: 12, color: 'var(--ta-m-muted)' }}>{entry.shiftLabel}</span>
                 </div>
                 <div className="m-grid-3">
                   <StatTile label="Check-in" value={formatTime(entry.attendance.clockInAt)} tone="green" />
@@ -183,32 +170,20 @@ export function DayDetailSheet({
                     tone={isAuto ? 'amber' : 'indigo'}
                   />
                   <StatTile
-                    label="Total hours"
+                    label="Total"
                     value={entry.workingMinutes ? formatDuration(entry.workingMinutes) : '—:—'}
                     tone="blue"
                   />
                 </div>
-                {isAuto && (
-                  <div className="m-checkin-auto-box" role="note">
-                    <p>
-                      You did not check out, so the system set it to the{' '}
-                      {isSaturday ? 'Saturday' : 'weekday'} default of <b>{to12Hour(defaultCutoff)}</b>. Ask your
-                      admin if your real time was different.
-                    </p>
-                  </div>
-                )}
-                {isFlaggedOpen && (
-                  <div className="m-checkin-auto-box" role="note">
-                    <p>
-                      You checked in after the auto check-out cutoff, so this record stayed open and needs admin
-                      correction.
-                    </p>
-                  </div>
-                )}
                 {!correctionMode && (
-                  <button type="button" className="m-pill-btn" onClick={startCorrection}>
-                    Request correction
-                  </button>
+                  <div className="m-grid-2">
+                    <button type="button" className="m-pill-btn" onClick={handleClose}>
+                      Close
+                    </button>
+                    <button type="button" className="m-pill-btn primary" onClick={startCorrection}>
+                      Request correction
+                    </button>
+                  </div>
                 )}
               </>
             );

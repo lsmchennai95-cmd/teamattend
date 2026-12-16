@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { buildMobileAttendanceMonthMap } from '@/features/attendance/utils/mobileCalendarMap';
+import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
+import { istInstant } from '@/lib/time';
+
+describe('Mobile Attendance calendar redesign and calculations', () => {
+  it('builds a 42-cell (6-row) grid with working days, counts, attendance %, and month holidays in IST', () => {
+    // December 2026: 31 days total; Sundays on 6, 13, 20, 27 (4 Sundays).
+    // Two holidays on weekdays (Dec 3 Thursday Gov, Dec 25 Friday Company) => 31 - 4 - 2 = 25 working days.
+    const model = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-16',
+      joiningDate: '2026-12-01',
+      attendanceRows: [
+        {
+          id: 'a1',
+          employeeUid: 'u1',
+          attendanceDate: '2026-12-01',
+          clockInAt: istInstant('2026-12-01', '10:02').toISOString(),
+          clockOutAt: istInstant('2026-12-01', '19:05').toISOString(),
+          status: 'Present',
+          isLate: false,
+          lateMinutes: 0,
+          workingMinutes: 483,
+        },
+        {
+          id: 'a2',
+          employeeUid: 'u1',
+          attendanceDate: '2026-12-02',
+          clockInAt: istInstant('2026-12-02', '10:35').toISOString(),
+          clockOutAt: istInstant('2026-12-02', '19:10').toISOString(),
+          status: 'Late',
+          isLate: true,
+          lateMinutes: 35,
+          workingMinutes: 455,
+        },
+        {
+          id: 'a3',
+          employeeUid: 'u1',
+          attendanceDate: '2026-12-16',
+          clockInAt: istInstant('2026-12-16', '09:58').toISOString(),
+          clockOutAt: null,
+          status: 'Present',
+          isLate: false,
+          lateMinutes: 0,
+          workingMinutes: 0,
+        },
+      ],
+      leaveRows: [
+        {
+          id: 'l1',
+          employeeUid: 'u1',
+          startDate: '2026-12-04',
+          endDate: '2026-12-04',
+          leaveType: 'Full Day',
+          duration: 1,
+          reason: 'Family event',
+          status: 'approved',
+          dates: ['2026-12-04'],
+        },
+        {
+          id: 'l2',
+          employeeUid: 'u1',
+          startDate: '2026-12-05',
+          endDate: '2026-12-05',
+          leaveType: 'Full Day',
+          duration: 1,
+          reason: 'Errand',
+          status: 'pending',
+          dates: ['2026-12-05'],
+        },
+      ],
+      holidayRows: [
+        { id: '2026-12-03', date: '2026-12-03', name: 'State Day', type: 'government', active: true },
+        { id: '2026-12-25', date: '2026-12-25', name: 'Year-End Break', type: 'company', active: true },
+        { id: '2027-01-26', date: '2027-01-26', name: 'Republic Day', type: 'government', active: true },
+      ],
+      holidaysMap: new Map([
+        ['2026-12-03', 'State Day'],
+        ['2026-12-25', 'Year-End Break'],
+      ]),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    // 7 columns x 6 rows = 42 cells
+    expect(model.gridCells).toHaveLength(42);
+    expect(model.gridCells[0]).toEqual({ dateKey: '2026-11-30', dayNumber: 30, inCurrentMonth: false });
+    expect(model.gridCells[32]).toEqual({ dateKey: '2027-01-01', dayNumber: 1, inCurrentMonth: false });
+    expect(model.gridCells[41]).toEqual({ dateKey: '2027-01-10', dayNumber: 10, inCurrentMonth: false });
+
+    // Working days exclude 4 Sundays + 2 holidays = 25
+    expect(model.workingDays).toBe(25);
+
+    // Worked days: Dec 1 (Present), Dec 2 (Late), Dec 16 (Present, today) => 3 present, 1 late, 1 approved leave
+    expect(model.summary.present).toBe(3);
+    expect(model.summary.late).toBe(1);
+    expect(model.summary.leave).toBe(1);
+    // Elapsed working days before today (Dec 16) with neither attendance, holiday, nor leave:
+    // Dec 7..12 (6 days) + Dec 14..15 (2 days) => 8 (Dec 5 has pending leave dot).
+    expect(model.summary.absent).toBe(8);
+    expect(model.attendancePct).toBe(Math.round((3 / 25) * 100));
+
+    // Only current month holidays included in monthHolidays
+    expect(model.monthHolidays.map((h) => h.date)).toEqual(['2026-12-03', '2026-12-25']);
+
+    // Today entry flags (clocked in without clock-out => 'In Progress', still counts as present)
+    const todayCell = model.byDate.get('2026-12-16');
+    expect(todayCell?.isToday).toBe(true);
+    expect(todayCell?.summaryLabel).toBe('In Progress');
+    expect(model.byDate.get('2026-12-01')?.summaryLabel).toBe('Present');
+  });
+
+  it('keeps required Attendance UI structure, tokens, accessibility labels, and clean DayDetailSheet', () => {
+    const component = readFileSync(
+      path.resolve('src/features/attendance/components/MobileAttendanceCalendar.tsx'),
+      'utf8',
+    );
+    const css = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
+    const detailSheet = readFileSync(path.resolve('src/features/attendance/components/DayDetailSheet.tsx'), 'utf8');
+
+    expect(component).toContain('Track your daily attendance');
+    expect(component).toContain('aria-label="Jump to date"');
+    expect(component).toContain('This Month Summary');
+    expect(component).toContain('Total Working Days:');
+    expect(component).toContain('Upcoming Holidays');
+    expect(component).toContain('Approved Leave');
+    expect(component).toContain('Pending Leave');
+    expect(component).toContain('Gov Holiday');
+    expect(component).toContain('Company Holiday');
+    expect(component).toContain('<Landmark');
+    expect(component).toContain('<TreePalm');
+    expect(component).toContain("if (day.isToday) parts.push('today');");
+
+    expect(css).toContain('linear-gradient(180deg, #e3f8ec, #c7f0d8)');
+    expect(css).toContain('linear-gradient(180deg, #fff3dc, #ffe2b0)');
+    expect(css).toContain('linear-gradient(180deg, #f1eefd, #ddd5f8)');
+    expect(css).toContain('linear-gradient(180deg, #ffe8ee, #ffcfdb)');
+    expect(css).toContain('linear-gradient(160deg, #7c5cf0, #4b2bc4)');
+    expect(css).toContain('linear-gradient(135deg, #8f70f4, #5b3fd6)');
+    expect(css).toContain('background: #f6f4fc;');
+    expect(css).toContain('background: #f3f1fa;');
+    expect(css).toContain('background: #d7f5e4;');
+    expect(css).toContain('0 0 0 2px #7c5cf0');
+    expect(css).toContain('flex-wrap: nowrap;');
+
+    expect(detailSheet).not.toContain('m-checkin-auto-box');
+    expect(detailSheet).not.toContain('You did not check out');
+    expect(detailSheet).toContain('Auto check-out');
+    expect(detailSheet).toContain('Request correction');
+  });
+});

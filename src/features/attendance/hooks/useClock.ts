@@ -37,13 +37,13 @@ export function useClock() {
     busy,
     /** Why clock-in is unavailable today (Sunday or a holiday), or null. */
     blockedReason: clockInBlockedReason(today, config, holidays),
-    clockIn: () =>
+    clockIn: (customTime?: Date | null) =>
       profile
-        ? run(() => clockIn(), 'Clocked in successfully.', 'Could not clock in.')
+        ? run(() => clockIn(customTime), 'Clocked in successfully.', 'Could not clock in.')
         : Promise.resolve('Your profile is not ready yet.'),
-    clockOut: () =>
+    clockOut: (customTime?: Date | null) =>
       profile
-        ? run(() => clockOut(), 'Clocked out successfully.', 'Could not clock out.')
+        ? run(() => clockOut(customTime), 'Clocked out successfully.', 'Could not clock out.')
         : Promise.resolve('Your profile is not ready yet.'),
   };
 }

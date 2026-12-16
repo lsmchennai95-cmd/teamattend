@@ -16,6 +16,10 @@ interface AttendanceDbRow {
   clock_out_at: string | null;
   check_out_source?: string | null;
   auto_checked_out?: boolean | null;
+  check_in_edited?: boolean | null;
+  check_in_original?: string | null;
+  check_out_edited?: boolean | null;
+  check_out_original?: string | null;
   working_minutes: number;
   is_late: boolean;
   late_minutes: number;
@@ -66,6 +70,10 @@ function mapAttendanceRow(r: AttendanceDbRow): WithId<Attendance> {
     clockOutAt: r.clock_out_at,
     checkOutSource,
     autoCheckedOut: Boolean(r.auto_checked_out || checkOutSource === 'auto'),
+    checkInEdited: Boolean(r.check_in_edited),
+    checkInOriginal: r.check_in_original ?? null,
+    checkOutEdited: Boolean(r.check_out_edited),
+    checkOutOriginal: r.check_out_original ?? null,
     status: r.status,
     isLate: r.is_late,
     lateMinutes: r.late_minutes,
@@ -166,15 +174,19 @@ export function clockInBlockedReason(today: string, config: OfficeConfig, holida
   return t.kind === 'holiday' ? `${t.name}: no clock-in today.` : null;
 }
 
-export async function clockIn(): Promise<void> {
+export async function clockIn(customTime?: Date | null): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client.rpc('clock_in');
+  const { error } = customTime
+    ? await client.rpc('clock_in', { p_custom_time: customTime.toISOString() })
+    : await client.rpc('clock_in');
   if (error) throw toServiceError(error, 'Could not clock in.');
 }
 
-export async function clockOut(): Promise<void> {
+export async function clockOut(customTime?: Date | null): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client.rpc('clock_out');
+  const { error } = customTime
+    ? await client.rpc('clock_out', { p_custom_time: customTime.toISOString() })
+    : await client.rpc('clock_out');
   if (error) throw toServiceError(error, 'Could not clock out.');
 }
 

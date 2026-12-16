@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock3 } from 'lucide-react';
+import { Clock3, Pencil } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet, StatusChip } from '@/components/mobile';
 import { OFFICE_TIMEZONE } from '@/lib/constants';
@@ -8,6 +8,8 @@ import type { OfficeConfig } from '@/lib/officeSettings';
 import { formatHHmm, parseHHmm, weekdayOfKey } from '@/lib/time';
 import { fetchServerTimeOffsetMs } from '@/services/supabase/serverTime';
 import { dayjs, formatDate } from '@/utils/date';
+import { validateEditedAttendanceTime } from '../utils/timeEditValidation';
+import { TimeStepperEditor } from './TimeStepperEditor';
 
 function to12Hour(hhmm: string): string {
   const [hRaw, mRaw] = hhmm.split(':').map(Number);
@@ -30,21 +32,28 @@ export function CheckInSheet({
   today: string;
   config: OfficeConfig;
   holidays: HolidayMap;
-  onConfirm: () => Promise<string | null>;
+  onConfirm: (customTime?: Date | null) => Promise<string | null>;
   busy: boolean;
 }) {
   const [offsetMs, setOffsetMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [editMode, setEditMode] = useState(false);
+  const [initialHHmm, setInitialHHmm] = useState('10:00');
+  const [editedHHmm, setEditedHHmm] = useState('10:00');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const submitLockRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      setEditMode(false);
+      return undefined;
+    }
     let active = true;
     submitLockRef.current = false;
     setNowMs(Date.now());
     setErrorMsg(null);
+    setEditMode(false);
     void fetchServerTimeOffsetMs().then((offset) => {
       if (active) setOffsetMs(offset);
     });
@@ -68,6 +77,7 @@ export function CheckInSheet({
 
   const effectiveMs = nowMs + offsetMs;
   const effectiveDate = new Date(effectiveMs);
+  const currentHHmm = dayjs(effectiveMs).tz(OFFICE_TIMEZONE).format('HH:mm');
   const istTimeText = dayjs(effectiveMs).tz(OFFICE_TIMEZONE).format('hh:mm A');
   const istDateHeading = formatDate(today, 'dddd, D MMMM YYYY');
 
@@ -88,16 +98,44 @@ export function CheckInSheet({
     ? `Late (+${late.lateMinutes}m)`
     : `On time · grace till ${graceTimeText}`;
 
+  const editValidation = validateEditedAttendanceTime({
+    kind: 'check_in',
+    dateKey: today,
+    pickedHHmm: editedHHmm,
+    initialHHmm,
+    nowMs: effectiveMs,
+  });
+
+  const enterEditMode = () => {
+    setInitialHHmm(currentHHmm);
+    setEditedHHmm(currentHHmm);
+    setErrorMsg(null);
+    setEditMode(true);
+  };
+
+  const cancelEditOrClose = () => {
+    if (submitting || busy) return;
+    if (editMode) {
+      setEditMode(false);
+      setErrorMsg(null);
+      return;
+    }
+    onClose();
+  };
+
   const handleConfirm = async () => {
     if (submitLockRef.current || submitting || busy) return;
+    if (editMode && !editValidation.valid) return;
     submitLockRef.current = true;
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const err = await onConfirm();
+      const customTime = editMode ? editValidation.customTime : null;
+      const err = await onConfirm(customTime);
       if (err) {
         setErrorMsg(err);
       } else {
+        setEditMode(false);
         onClose();
       }
     } finally {
@@ -106,20 +144,20 @@ export function CheckInSheet({
     }
   };
 
-  const isDisabled = submitting || busy || dt.kind !== 'working';
+  const isDisabled = submitting || busy || dt.kind !== 'working' || (editMode && !editValidation.valid);
 
   return (
     <BottomSheet
       open={open}
-      title="Confirm check-in"
+      title={editMode ? 'Edit check-in time' : 'Confirm check-in'}
       subtitle={istDateHeading}
-      onClose={submitting ? () => undefined : onClose}
+      onClose={cancelEditOrClose}
       footer={
         <div className="m-grid-2">
           <button
             type="button"
             className="m-pill-btn"
-            onClick={onClose}
+            onClick={cancelEditOrClose}
             disabled={submitting}
           >
             Cancel
@@ -136,23 +174,37 @@ export function CheckInSheet({
       }
     >
       <div className="m-stack">
-        <div className="m-checkin-hero">
-          <span className="m-checkin-kicker">Your check-in time (IST)</span>
-          <strong className="m-checkin-clock">{istTimeText}</strong>
-          <StatusChip label={statusChipLabel} tone={late.isLate ? 'amber' : 'green'} />
-        </div>
-
-        <div className="m-list-card">
-          <div className="m-list-row">
-            <span className="m-checkin-row-ico" aria-hidden="true">
-              <Clock3 size={16} />
-            </span>
-            <div className="m-list-row-body">
-              <div className="m-list-row-title">Shift</div>
-              <div className="m-list-row-sub">{shiftLabel}</div>
+        {editMode ? (
+          <TimeStepperEditor
+            valueHHmm={editedHHmm}
+            onChangeHHmm={setEditedHHmm}
+            error={editValidation.error}
+          />
+        ) : (
+          <>
+            <div className="m-checkin-hero">
+              <strong className="m-checkin-clock">{istTimeText}</strong>
+              <span className="m-checkin-kicker">Your check-in time (IST)</span>
+              <button type="button" className="m-edit-time-pill" onClick={enterEditMode}>
+                <Pencil size={13} aria-hidden="true" />
+                <span>Edit time</span>
+              </button>
+              <StatusChip label={statusChipLabel} tone={late.isLate ? 'amber' : 'green'} />
             </div>
-          </div>
-        </div>
+
+            <div className="m-list-card">
+              <div className="m-list-row">
+                <span className="m-checkin-row-ico" aria-hidden="true">
+                  <Clock3 size={16} />
+                </span>
+                <div className="m-list-row-body">
+                  <div className="m-list-row-title">Shift</div>
+                  <div className="m-list-row-sub">{shiftLabel}</div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         <div aria-live="polite">
           {errorMsg && <Alert tone="error">{errorMsg}</Alert>}

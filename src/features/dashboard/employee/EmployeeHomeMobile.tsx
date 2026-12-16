@@ -3,7 +3,7 @@ import { BellRing, CalendarCheck2, Clock3, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { BottomSheet, StatusChip } from '@/components/mobile';
 import { CheckInSheet } from '@/features/attendance/components/CheckInSheet';
-import { CheckOutModal } from '@/features/attendance/components/CheckOutModal';
+import { CheckOutSheet } from '@/features/attendance/components/CheckOutSheet';
 import { DayDetailSheet } from '@/features/attendance/components/DayDetailSheet';
 import { useAttendanceDay, useEmployeeAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useClock } from '@/features/attendance/hooks/useClock';
@@ -350,7 +350,7 @@ export default function EmployeeHomeMobile() {
         onConfirm={clock.clockIn}
       />
 
-      <CheckOutModal
+      <CheckOutSheet
         open={checkOutOpen}
         onClose={() => setCheckOutOpen(false)}
         today={today}
@@ -376,7 +376,6 @@ export default function EmployeeHomeMobile() {
         open={daySheetOpen && selectedDay !== null}
         onClose={() => setDaySheetOpen(false)}
         balanceAvailable={balance.balance?.balance ?? null}
-        config={config}
       />
 
       <BottomSheet open={notifOpen} title="Notifications" onClose={() => setNotifOpen(false)}>

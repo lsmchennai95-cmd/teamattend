@@ -279,11 +279,15 @@ export default function AdminAttendancePage() {
             <div className="m-list">
               {dailyItems.map(({ emp, rec, status }) => {
                 const isAuto = Boolean(rec?.autoCheckedOut || rec?.checkOutSource === 'auto');
+                const isEdited = Boolean(rec?.checkInEdited || rec?.checkOutEdited);
                 const isFlagged = Boolean(rec && !rec.clockOutAt && rec.status === 'Incomplete');
+                const origParts: string[] = [];
+                if (rec?.checkInEdited && rec.checkInOriginal) origParts.push(`Orig in ${formatTime(rec.checkInOriginal)}`);
+                if (rec?.checkOutEdited && rec.checkOutOriginal) origParts.push(`Orig out ${formatTime(rec.checkOutOriginal)}`);
                 const timeSummary = rec
                   ? `${formatTime(rec.clockInAt)} – ${rec.clockOutAt ? formatTime(rec.clockOutAt) : 'In progress'}${
                       isAuto ? ' · Auto' : isFlagged ? ' · Needs correction' : ''
-                    }`
+                    }${origParts.length ? ` · ${origParts.join(', ')}` : ''}`
                   : status;
                 return (
                   <ListRow
@@ -293,8 +297,8 @@ export default function AdminAttendancePage() {
                     subtitle={timeSummary}
                     trailing={
                       <StatusChip
-                        label={isAuto ? 'Auto' : status === 'On Leave' ? 'On leave' : status}
-                        tone={isAuto || isFlagged ? 'amber' : undefined}
+                        label={isEdited ? 'Edited' : isAuto ? 'Auto' : status === 'On Leave' ? 'On leave' : status}
+                        tone={isAuto || isFlagged ? 'amber' : isEdited ? 'indigo' : undefined}
                       />
                     }
                     onClick={canCorrect ? () => openCorrection(emp.uid, selectedDay, rec) : undefined}
@@ -311,13 +315,22 @@ export default function AdminAttendancePage() {
           <div className="m-list">
             {rows.map((r) => {
               const isAuto = Boolean(r.autoCheckedOut || r.checkOutSource === 'auto');
+              const isEdited = Boolean(r.checkInEdited || r.checkOutEdited);
+              const origParts: string[] = [];
+              if (r.checkInEdited && r.checkInOriginal) origParts.push(`Orig in ${formatTime(r.checkInOriginal)}`);
+              if (r.checkOutEdited && r.checkOutOriginal) origParts.push(`Orig out ${formatTime(r.checkOutOriginal)}`);
               return (
                 <ListRow
                   key={r.id}
                   leading={<Avatar name={r.employeeName} size={38} />}
                   title={r.employeeName}
-                  subtitle={`${formatDate(r.attendanceDate, 'ddd, D MMM')} · ${formatTime(r.clockInAt)} – ${formatTime(r.clockOutAt)}${isAuto ? ' · Auto' : ''}`}
-                  trailing={<StatusChip label={isAuto ? 'Auto' : r.status} tone={isAuto ? 'amber' : undefined} />}
+                  subtitle={`${formatDate(r.attendanceDate, 'ddd, D MMM')} · ${formatTime(r.clockInAt)} – ${formatTime(r.clockOutAt)}${isAuto ? ' · Auto' : ''}${origParts.length ? ` · ${origParts.join(', ')}` : ''}`}
+                  trailing={
+                    <StatusChip
+                      label={isEdited ? 'Edited' : isAuto ? 'Auto' : r.status}
+                      tone={isAuto ? 'amber' : isEdited ? 'indigo' : undefined}
+                    />
+                  }
                   onClick={canCorrect ? () => openCorrection(r.employeeUid, r.attendanceDate, r) : undefined}
                 />
               );
@@ -364,13 +377,29 @@ export default function AdminAttendancePage() {
       render: (r) => r.employeeId ?? '—',
       sortValue: (r) => r.employeeId ?? '',
     },
-    { key: 'in', header: 'Clock in', render: (r) => formatTime(r.clockInAt) },
+    {
+      key: 'in',
+      header: 'Clock in',
+      render: (r) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span>{formatTime(r.clockInAt)}</span>
+          {r.checkInEdited && <Badge tone="purple">Edited</Badge>}
+          {r.checkInEdited && r.checkInOriginal && (
+            <span className="table-note">Original: {formatTime(r.checkInOriginal)}</span>
+          )}
+        </span>
+      ),
+    },
     {
       key: 'out',
       header: 'Clock out',
       render: (r) => (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span>{formatTime(r.clockOutAt)}</span>
+          {r.checkOutEdited && <Badge tone="purple">Edited</Badge>}
+          {r.checkOutEdited && r.checkOutOriginal && (
+            <span className="table-note">Original: {formatTime(r.checkOutOriginal)}</span>
+          )}
           {(r.autoCheckedOut || r.checkOutSource === 'auto') && <Badge tone="orange">Auto</Badge>}
           {!r.clockOutAt && r.status === 'Incomplete' && <Badge tone="orange">Needs correction</Badge>}
         </span>

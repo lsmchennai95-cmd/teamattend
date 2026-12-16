@@ -62,6 +62,10 @@ export interface Attendance {
   clockOutAt?: TimestampValue | null;
   checkOutSource?: CheckOutSource;
   autoCheckedOut?: boolean;
+  checkInEdited?: boolean;
+  checkInOriginal?: TimestampValue | null;
+  checkOutEdited?: boolean;
+  checkOutOriginal?: TimestampValue | null;
   status: AttendanceStatus;
   isLate: boolean;
   lateMinutes: number;

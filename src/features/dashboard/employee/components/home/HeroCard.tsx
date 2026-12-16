@@ -54,11 +54,10 @@ export function HeroCard({
     : targetSeconds > 0
       ? Math.min(1, Math.max(0, workedSeconds / targetSeconds))
       : 0;
-  const pct = Math.round(rawProgress * 100);
+  const pct = Math.min(100, Math.round(rawProgress * 100));
   const workedWholeMinutes = Math.max(0, Math.floor(workedSeconds / 60));
   const remainingMinutes = Math.max(0, Math.ceil((targetSeconds - workedSeconds) / 60));
   const targetLabel = `${Math.floor(Math.max(0, targetSeconds) / 3600)}h ${Math.floor((Math.max(0, targetSeconds) % 3600) / 60)}m`;
-  const workedLabel = formatTotalHours(workedWholeMinutes);
   const completedTotalText = formatTotalHours(totalMinutes);
 
   const remHours = Math.floor(remainingMinutes / 60);
@@ -179,7 +178,7 @@ export function HeroCard({
                     {formatHms(workedSeconds)}
                   </strong>
                   <span className="m-hero-ring-meta" aria-hidden="true">
-                    {pct}% of {workedLabel} / {targetLabel}
+                    {pct}% done
                   </span>
                   <span className="sr-only" aria-live="polite" aria-atomic="true">
                     {srTimerText}

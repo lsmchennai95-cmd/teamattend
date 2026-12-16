@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/navigation/AppShell';
 import type { NavSection } from '@/components/navigation/types';
 import { BottomNav, MobileShell } from '@/components/mobile';
+import { RouteErrorBoundary } from '@/components/feedback/RouteErrorBoundary';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { isAdminRole, roleLabel } from '@/features/auth/roleHome';
@@ -63,9 +64,11 @@ export function WorkspaceLayout({ sections: allSections }: { sections: NavSectio
             />
           }
         >
-          <Suspense fallback={<SkeletonRows rows={4} />}>
-            <Outlet />
-          </Suspense>
+          <RouteErrorBoundary>
+            <Suspense fallback={<SkeletonRows rows={4} />}>
+              <Outlet />
+            </Suspense>
+          </RouteErrorBoundary>
         </MobileShell>
       ) : (
         <AppShell
@@ -79,9 +82,11 @@ export function WorkspaceLayout({ sections: allSections }: { sections: NavSectio
           bottomTabs={bottomTabs}
           isMobileHome={isMobileHome}
         >
-          <Suspense fallback={<SkeletonRows rows={4} />}>
-            <Outlet />
-          </Suspense>
+          <RouteErrorBoundary>
+            <Suspense fallback={<SkeletonRows rows={4} />}>
+              <Outlet />
+            </Suspense>
+          </RouteErrorBoundary>
         </AppShell>
       )}
     </OfficeConfigProvider>
