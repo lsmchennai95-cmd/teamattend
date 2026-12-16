@@ -6,10 +6,19 @@
   box-sizing: border-box;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
   min-height: 100%;
   font-family: var(--ta-font);
   font-size: 14px;
@@ -23,6 +32,7 @@ body {
 img,
 svg {
   display: block;
+  max-width: 100%;
 }
 
 button,
@@ -31,6 +41,26 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+button,
+a,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+@media (min-width: 768px) {
+  input,
+  select,
+  textarea {
+    font-size: 14px;
+  }
 }
 
 a {
@@ -1768,13 +1798,14 @@ a {
   background: var(--ta-card);
   color: var(--ta-text);
   box-shadow: 0 24px 64px rgba(15, 27, 61, 0.24);
-  width: min(540px, calc(100vw - 24px));
+  width: min(540px, calc(100% - 24px));
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow: hidden;
 }
 
 .dialog.wide {
-  width: min(740px, calc(100vw - 24px));
+  width: min(740px, calc(100% - 24px));
 }
 
 .dialog::backdrop {
@@ -1785,13 +1816,15 @@ a {
 .dialog.drawer {
   margin: 0 0 0 auto;
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
-  width: min(460px, 100vw);
+  max-height: 100dvh;
+  width: min(460px, 100%);
   border-radius: 20px 0 0 20px;
 }
 
 .dialog.drawer.wide {
-  width: min(580px, 100vw);
+  width: min(580px, 100%);
 }
 
 .dialog-body {
@@ -2130,6 +2163,7 @@ a {
 .loading-screen,
 .setup-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2182,8 +2216,9 @@ a {
 /* ---------- Auth Layout & Cards ---------- */
 .auth-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(340px, 0.92fr) minmax(0, 1.08fr);
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
   background: var(--ta-bg);
 }
 
@@ -2336,9 +2371,15 @@ a {
   border-radius: var(--ta-radius-control);
   border: 1px solid var(--ta-border);
   background: #ffffff;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 400;
   transition: border-color var(--ta-transition);
+}
+
+@media (min-width: 768px) {
+  .input-wrap input {
+    font-size: 14px;
+  }
 }
 
 .input-wrap input:focus {
@@ -3110,5 +3151,11 @@ a {
     min-width: 0;
     max-width: none;
     width: 100%;
+  }
+
+  .search-box input,
+  .filters select,
+  .filters input {
+    font-size: 16px;
   }
 }

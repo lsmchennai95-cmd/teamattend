@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { FileSpreadsheet, FileText } from 'lucide-react';
 import { InlineError } from '@/components/feedback/InlineError';
 import { MonthPicker } from '@/components/common/MonthPicker';
@@ -23,7 +24,9 @@ import {
 import type { WithId } from '@/services/supabase/realtime';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Attendance } from '@/types';
+import { isMonthKey } from '@/lib/time';
 import { formatDate, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
+import { dayjs } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
 import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
 import { MobileAttendanceCalendar } from '../components/MobileAttendanceCalendar';
@@ -71,7 +74,11 @@ export default function MyAttendancePage() {
   const { notify } = useToast();
   const { config, holidays, holidayRows } = useOfficeConfig();
   const today = useOfficeToday();
-  const [month, setMonth] = useState(officeNow);
+  const [searchParams] = useSearchParams();
+  const initialMonthParam = searchParams.get('month');
+  const [month, setMonth] = useState(() =>
+    initialMonthParam && isMonthKey(initialMonthParam) ? dayjs(`${initialMonthParam}-01`) : officeNow(),
+  );
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [exporting, setExporting] = useState(false);

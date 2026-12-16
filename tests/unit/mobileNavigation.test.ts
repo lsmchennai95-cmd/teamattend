@@ -161,5 +161,10 @@ describe('Mobile-first role-based navigation and guards', () => {
     const homeSource = readFileSync(path.resolve('src/features/dashboard/employee/EmployeeHomeMobile.tsx'), 'utf8');
     expect(homeSource).not.toContain('Registered location');
     expect(homeSource).not.toContain('Working from home');
+    expect(homeSource).not.toContain('DayStrip');
+    expect(homeSource).toContain('HomeHeader');
+    expect(homeSource).toContain('LateCard');
+    expect(homeSource).toContain('LeaveCard');
+    expect(homeSource).toContain('HeroCard');
   });
 });
