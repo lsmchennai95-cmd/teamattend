@@ -54,3 +54,43 @@ export function evaluatePasswordStrength(password: string): {
   if (passed === 3) return { score: 82, label: 'Good', tone: 'blue', checks: { length, caseMix, digitOrSymbol } };
   return { score: 100, label: 'Strong', tone: 'green', checks: { length, caseMix, digitOrSymbol } };
 }
+
+export interface MobilePasswordAssessment {
+  filledSegments: 0 | 1 | 2 | 3 | 4;
+  label: 'Weak' | 'Fair' | 'Good' | 'Strong';
+  rules: {
+    minLength: boolean;
+    hasNumber: boolean;
+    matches: boolean;
+  };
+  allRulesMet: boolean;
+}
+
+/** Evaluates password strength across 4 visual segments plus the required 3-rule mobile checklist. */
+export function assessMobilePassword(password: string, confirmPassword: string): MobilePasswordAssessment {
+  const minLength = password.length >= 8;
+  const hasNumber = /\d/.test(password);
+  const matches = password.length > 0 && confirmPassword === password;
+  const hasCaseMix = /[a-z]/.test(password) && /[A-Z]/.test(password);
+  const hasExtraLengthOrSymbol = password.length >= 12 || /[^a-zA-Z0-9]/.test(password);
+
+  let filledSegments: 0 | 1 | 2 | 3 | 4 = 0;
+  if (password.length > 0) {
+    if (!minLength) {
+      filledSegments = 1;
+    } else {
+      const score = [minLength, hasNumber, hasCaseMix, hasExtraLengthOrSymbol].filter(Boolean).length;
+      filledSegments = score <= 1 ? 1 : score === 2 ? 2 : score === 3 ? 3 : 4;
+    }
+  }
+
+  const label: MobilePasswordAssessment['label'] =
+    filledSegments <= 1 ? 'Weak' : filledSegments === 2 ? 'Fair' : filledSegments === 3 ? 'Good' : 'Strong';
+
+  return {
+    filledSegments,
+    label,
+    rules: { minLength, hasNumber, matches },
+    allRulesMet: minLength && hasNumber && matches,
+  };
+}

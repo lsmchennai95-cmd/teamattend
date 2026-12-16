@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { EmailOtpType, User } from '@supabase/supabase-js';
-import { ArrowRight, LockKeyhole } from 'lucide-react';
+import { ArrowRight, Check, LockKeyhole } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import {
   exchangeAuthCode,
   signOut,
@@ -13,6 +14,8 @@ import {
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
+import { MobileAuthShell } from '../components/MobileAuthShell';
+import { MobilePasswordSetupForm } from '../components/MobilePasswordSetupForm';
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
 
 const SESSION_WAIT_MS = 2500;
@@ -28,7 +31,19 @@ function isInvitedAccount(user: User | null, urlType: string | null): boolean {
   return !user.last_sign_in_at;
 }
 
+function extractFirstName(user: User | null): string {
+  const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
+  const rawName =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    '';
+  const trimmed = rawName.trim();
+  if (!trimmed) return '';
+  return trimmed.split(/\s+/)[0] ?? '';
+}
+
 export default function ResetPasswordPage() {
+  const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -69,6 +84,7 @@ export default function ResetPasswordPage() {
   const [busy, setBusy] = useState(false);
 
   const isInvite = isInvitedAccount(sessionUser, initialUrlRef.current.type);
+  const firstName = extractFirstName(sessionUser);
 
   useEffect(() => {
     const snapshot = initialUrlRef.current;
@@ -184,6 +200,62 @@ export default function ResetPasswordPage() {
       setBusy(false);
     }
   };
+
+  if (isMobile) {
+    const mobileTitle = isInvite
+      ? firstName
+        ? `Welcome, ${firstName}`
+        : 'Welcome, there'
+      : 'Reset your password';
+    const mobileBadge = isInvite ? (
+      <span className="m-auth-invite-chip">
+        <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+        <span>Invitation accepted</span>
+      </span>
+    ) : undefined;
+
+    return (
+      <MobileAuthShell
+        logoWidth={200}
+        badge={mobileBadge}
+        title={mobileTitle}
+        subtitle="Choose a password to finish setting up your TeamAttend account."
+        footer={
+          <Link to="/auth/login" className="m-auth-back-signin">
+            Back to sign in
+          </Link>
+        }
+      >
+        {checking ? (
+          <div className="m-auth-checking" aria-live="polite">
+            <div className="spinner" aria-hidden="true" />
+            <span>Verifying your secure link…</span>
+          </div>
+        ) : !hasSession ? (
+          <div className="m-auth-form" aria-live="polite">
+            <div className="m-auth-error" role="alert">
+              {INVALID_LINK_MESSAGE}
+            </div>
+            <Link className="m-auth-submit" to="/auth/forgot-password">
+              <span>Request a new link</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+        ) : (
+          <MobilePasswordSetupForm
+            newPassword={newPassword}
+            confirmPassword={confirmPassword}
+            onChangeNewPassword={setNewPassword}
+            onChangeConfirmPassword={setConfirmPassword}
+            onSubmit={submit}
+            error={error}
+            success={success}
+            busy={busy}
+          />
+        )}
+      </MobileAuthShell>
+    );
+  }
 
   const title = isInvite ? 'Set your password' : 'Reset your password';
   const subtitle = isInvite

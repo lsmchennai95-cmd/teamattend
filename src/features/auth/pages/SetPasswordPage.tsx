@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, LockKeyhole } from 'lucide-react';
+import { ArrowRight, Check, LockKeyhole } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import { useSession } from '../hooks/useSession';
 import {
   signOut,
   subscribePasswordRecoverySession,
@@ -10,11 +12,15 @@ import {
 import { toErrorMessage } from '@/utils/errors';
 import { AuthCard } from '../components/AuthCard';
 import { AuthField } from '../components/AuthField';
+import { MobileAuthShell } from '../components/MobileAuthShell';
+import { MobilePasswordSetupForm } from '../components/MobilePasswordSetupForm';
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
 
 const SESSION_WAIT_MS = 1800;
 
 export default function SetPasswordPage() {
+  const isMobile = useIsMobile();
+  const { user } = useSession();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(true);
   const [hasSession, setHasSession] = useState(false);
@@ -24,6 +30,13 @@ export default function SetPasswordPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
+  const rawName =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    '';
+  const firstName = rawName.trim().split(/\s+/)[0] ?? '';
 
   useEffect(() => {
     let resolved = false;
@@ -94,6 +107,55 @@ export default function SetPasswordPage() {
       setBusy(false);
     }
   };
+
+  if (isMobile) {
+    return (
+      <MobileAuthShell
+        logoWidth={200}
+        badge={
+          <span className="m-auth-invite-chip">
+            <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+            <span>Invitation accepted</span>
+          </span>
+        }
+        title={firstName ? `Welcome, ${firstName}` : 'Welcome, there'}
+        subtitle="Choose a password to finish setting up your TeamAttend account."
+        footer={
+          <Link to="/auth/login" className="m-auth-back-signin">
+            Back to sign in
+          </Link>
+        }
+      >
+        {checking ? (
+          <div className="m-auth-checking" aria-live="polite">
+            <div className="spinner" aria-hidden="true" />
+            <span>Verifying your invitation session…</span>
+          </div>
+        ) : !hasSession ? (
+          <div className="m-auth-form" aria-live="polite">
+            <div className="m-auth-error" role="alert">
+              Your invitation link has expired. Please contact your administrator to receive a new invitation.
+            </div>
+            <Link className="m-auth-submit" to="/auth/login">
+              <span>Back to sign in</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+        ) : (
+          <MobilePasswordSetupForm
+            newPassword={newPassword}
+            confirmPassword={confirmPassword}
+            onChangeNewPassword={setNewPassword}
+            onChangeConfirmPassword={setConfirmPassword}
+            onSubmit={submit}
+            error={error}
+            success={success}
+            busy={busy}
+          />
+        )}
+      </MobileAuthShell>
+    );
+  }
 
   return (
     <AuthCard

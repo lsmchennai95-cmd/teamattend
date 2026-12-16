@@ -2427,6 +2427,14 @@ a {
   padding: 32px;
 }
 
+.auth-main-inner {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .auth-card {
   width: 100%;
   max-width: 440px;

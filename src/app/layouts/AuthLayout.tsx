@@ -43,7 +43,7 @@ export function AuthLayout({ children }: { children?: ReactNode }) {
       </aside>
 
       <main className="auth-main">
-        <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="auth-main-inner">
           <InstallPromptBanner />
           {children ?? <Outlet />}
         </div>
