@@ -396,12 +396,26 @@ a {
   width: 38px;
   height: 38px;
   border-radius: 11px;
-  background: var(--ta-primary);
-  color: #ffffff;
+  background: #ffffff;
+  color: var(--ta-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  padding: 4px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+}
+
+.ta-logo-full,
+.ta-logo-mark {
+  display: block;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.ta-logo-full {
+  width: auto;
+  max-width: 100%;
 }
 
 .brand-text {
@@ -2181,15 +2195,131 @@ a {
 }
 
 .brandmark {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background: var(--ta-primary);
-  color: #ffffff;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: #f3eeff;
+  border: 1px solid #e5defb;
+  color: var(--ta-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
+}
+
+/* ---------- Branded Preloader ---------- */
+.ta-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: linear-gradient(180deg, #f3eeff, #faf8ff);
+  color: #0f172a;
+  opacity: 1;
+  transition: opacity 250ms ease;
+}
+
+.ta-preloader.is-fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ta-preloader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.ta-preloader-badge {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 16px;
+}
+
+.ta-preloader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 3px solid #e5defb;
+  border-top-color: #7c3aed;
+  animation: ta-spin 1s linear infinite;
+}
+
+.ta-preloader-mark {
+  width: 84px;
+  height: 84px;
+  border-radius: 20px;
+  animation: ta-preloader-pulse 1.6s ease-in-out infinite;
+}
+
+.ta-preloader-badge.is-static .ta-preloader-mark {
+  animation: none;
+}
+
+.ta-preloader-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.ta-preloader-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #5b6579;
+}
+
+.ta-preloader-retry {
+  margin-top: 16px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 9999px;
+  border: 0;
+  background: #5b3fd6;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@keyframes ta-preloader-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ta-preloader-ring,
+  .ta-preloader-mark {
+    animation: none;
+  }
+}
+
+.auth-brand-logo-pill {
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 8px 14px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+}
+
+.auth-brand-logo-pill.is-compact {
+  padding: 5px 10px;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
 }
 
 .spinner {

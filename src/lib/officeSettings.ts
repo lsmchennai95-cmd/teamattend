@@ -32,6 +32,10 @@ export interface OfficeConfig {
   prorateFirstMonth: boolean;
   /** Last month closed into the ledger (`YYYY-MM`), or `''` when none. */
   lastClosedMonth: string;
+  /** Weekday (Mon–Fri) automatic check-out cutoff time (`HH:mm`, IST). */
+  autoCheckoutWeekday: string;
+  /** Saturday automatic check-out cutoff time (`HH:mm`, IST). */
+  autoCheckoutSaturday: string;
 }
 
 const WEEKDAY: DaySchedule = { working: true, start: '10:00', end: '19:00', breakMinutes: 60, graceMinutes: 15 };
@@ -48,6 +52,8 @@ export const DEFAULT_OFFICE_CONFIG: OfficeConfig = Object.freeze({
   employeesCanRecordOwnLeave: true,
   prorateFirstMonth: false,
   lastClosedMonth: '',
+  autoCheckoutWeekday: '19:10',
+  autoCheckoutSaturday: '15:10',
 }) as OfficeConfig;
 
 type Raw = Record<string, unknown>;
@@ -91,6 +97,12 @@ export function normalizeOfficeSettings(raw: Raw | null | undefined): OfficeConf
     employeesCanRecordOwnLeave: bool(r.employeesCanRecordOwnLeave, DEFAULT_OFFICE_CONFIG.employeesCanRecordOwnLeave),
     prorateFirstMonth: bool(r.prorateFirstMonth, DEFAULT_OFFICE_CONFIG.prorateFirstMonth),
     lastClosedMonth: isMonthKey(r.lastClosedMonth) ? r.lastClosedMonth : '',
+    autoCheckoutWeekday: isHHmm(r.autoCheckoutWeekday)
+      ? r.autoCheckoutWeekday
+      : DEFAULT_OFFICE_CONFIG.autoCheckoutWeekday,
+    autoCheckoutSaturday: isHHmm(r.autoCheckoutSaturday)
+      ? r.autoCheckoutSaturday
+      : DEFAULT_OFFICE_CONFIG.autoCheckoutSaturday,
   };
 }
 
@@ -104,6 +116,8 @@ export function officeConfigToFirestore(config: OfficeConfig): Raw {
     employeesCanRecordOwnLeave: config.employeesCanRecordOwnLeave,
     prorateFirstMonth: config.prorateFirstMonth,
     lastClosedMonth: config.lastClosedMonth,
+    autoCheckoutWeekday: config.autoCheckoutWeekday,
+    autoCheckoutSaturday: config.autoCheckoutSaturday,
   };
 }
 
@@ -129,5 +143,9 @@ export function validateOfficeConfig(config: OfficeConfig): string[] {
     errors.push('Half-day threshold must be between 0 and 12 hours, or disabled.');
   if (!(config.breakDeductAfterHours >= 0 && config.breakDeductAfterHours <= 24))
     errors.push('Break rule hours must be between 0 and 24.');
+  if (!isHHmm(config.autoCheckoutWeekday))
+    errors.push('Weekday auto check-out time must be HH:mm (IST).');
+  if (!isHHmm(config.autoCheckoutSaturday))
+    errors.push('Saturday auto check-out time must be HH:mm (IST).');
   return errors;
 }

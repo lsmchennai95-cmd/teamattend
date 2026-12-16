@@ -52,12 +52,16 @@ export interface AttendanceCorrection {
   after: { clockInAt: TimestampValue | null; clockOutAt: TimestampValue | null };
 }
 
+export type CheckOutSource = 'manual' | 'auto' | 'admin';
+
 export interface Attendance {
   employeeUid: string;
   employeeId?: string;
   attendanceDate: string;
   clockInAt?: TimestampValue;
   clockOutAt?: TimestampValue | null;
+  checkOutSource?: CheckOutSource;
+  autoCheckedOut?: boolean;
   status: AttendanceStatus;
   isLate: boolean;
   lateMinutes: number;
@@ -160,6 +164,7 @@ export interface Holiday {
   name: string;
   date: string;
   type?: string;
+  theme?: 'diwali' | 'christmas' | null;
   active?: boolean;
   updatedBy?: string;
   updatedAt?: TimestampValue;

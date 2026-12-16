@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
-import { Check, LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { AppLogo } from '@/components/brand/AppLogo';
 import { Avatar } from '@/components/ui/Avatar';
 import type { NavSection } from './types';
 
@@ -34,8 +35,8 @@ export function Sidebar({
         aria-label="Main navigation"
       >
         <div className="brand">
-          <div className="brand-icon" aria-hidden="true">
-            <Check size={20} strokeWidth={2.6} />
+          <div className="brand-icon">
+            <AppLogo variant="mark" size={28} />
           </div>
           <span className="brand-text">
             <strong>TeamAttend</strong>

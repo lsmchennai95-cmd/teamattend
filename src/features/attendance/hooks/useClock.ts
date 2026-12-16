@@ -14,13 +14,20 @@ export function useClock() {
   const { notify } = useToast();
   const [busy, setBusy] = useState(false);
 
-  const run = async (action: () => Promise<void>, success: string, failure: string) => {
+  const run = async (
+    action: () => Promise<void>,
+    success: string,
+    failure: string,
+  ): Promise<string | null> => {
     setBusy(true);
     try {
       await action();
       notify(success);
+      return null;
     } catch (error) {
-      notify(toErrorMessage(error, failure), 'error');
+      const msg = toErrorMessage(error, failure);
+      notify(msg, 'error');
+      return msg;
     } finally {
       setBusy(false);
     }
@@ -33,10 +40,10 @@ export function useClock() {
     clockIn: () =>
       profile
         ? run(() => clockIn(), 'Clocked in successfully.', 'Could not clock in.')
-        : Promise.resolve(),
+        : Promise.resolve('Your profile is not ready yet.'),
     clockOut: () =>
       profile
         ? run(() => clockOut(), 'Clocked out successfully.', 'Could not clock out.')
-        : Promise.resolve(),
+        : Promise.resolve('Your profile is not ready yet.'),
   };
 }

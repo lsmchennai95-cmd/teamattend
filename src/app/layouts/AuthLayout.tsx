@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Outlet } from 'react-router-dom';
-import { Check, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
+import { AppLogo } from '@/components/brand/AppLogo';
 import { InstallPromptBanner } from '@/components/pwa/InstallPromptBanner';
 import { officeNow } from '@/utils/date';
 
@@ -15,12 +16,8 @@ export function AuthLayout({ children }: { children?: ReactNode }) {
     <div className="auth-page">
       <aside className="auth-brand-panel" aria-label="TeamAttend overview">
         <div className="auth-brand-top">
-          <div className="brand-icon" aria-hidden="true">
-            <Check size={22} strokeWidth={2.5} />
-          </div>
-          <div>
-            <b>TeamAttend</b>
-            <small>Attendance &amp; Leave</small>
+          <div className="auth-brand-logo-pill">
+            <AppLogo variant="full" height={40} />
           </div>
         </div>
 

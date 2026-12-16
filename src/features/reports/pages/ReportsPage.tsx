@@ -128,7 +128,14 @@ export default function ReportsPage() {
   const filteredAttendance = useMemo(
     () =>
       attendance.data
-        .filter((a) => allowedUids.has(a.employeeUid) && (!attendanceStatus || a.status === attendanceStatus))
+        .filter(
+          (a) =>
+            allowedUids.has(a.employeeUid) &&
+            (!attendanceStatus ||
+              (attendanceStatus === '__auto__'
+                ? Boolean(a.autoCheckedOut || a.checkOutSource === 'auto')
+                : a.status === attendanceStatus)),
+        )
         .sort((a, b) => b.attendanceDate.localeCompare(a.attendanceDate)),
     [attendance.data, allowedUids, attendanceStatus],
   );
@@ -191,6 +198,10 @@ export default function ReportsPage() {
       { header: 'Employee', value: (a) => nameOf(a.employeeUid) },
       { header: 'Clock in', value: (a) => formatDateTime(a.clockInAt) },
       { header: 'Clock out', value: (a) => formatDateTime(a.clockOutAt) },
+      {
+        header: 'Check-out source',
+        value: (a) => (a.autoCheckedOut || a.checkOutSource === 'auto' ? 'Auto' : a.checkOutSource === 'admin' ? 'Admin' : 'Manual'),
+      },
       { header: 'Status', value: (a) => a.status },
       { header: 'Late minutes', value: (a) => a.lateMinutes },
       { header: 'Working minutes', value: (a) => a.workingMinutes },
@@ -202,7 +213,16 @@ export default function ReportsPage() {
     { key: 'date', header: 'Date', render: (r) => formatDate(r.attendanceDate), searchValue: (r) => r.attendanceDate, sortValue: (r) => r.attendanceDate },
     { key: 'emp', header: 'Employee', render: (r) => r.employeeName, searchValue: (r) => `${r.employeeName} ${r.employeeId ?? ''}`, sortValue: (r) => r.employeeName },
     { key: 'in', header: 'Clock in', render: (r) => formatTime(r.clockInAt) },
-    { key: 'out', header: 'Clock out', render: (r) => formatTime(r.clockOutAt) },
+    {
+      key: 'out',
+      header: 'Clock out',
+      render: (r) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span>{formatTime(r.clockOutAt)}</span>
+          {(r.autoCheckedOut || r.checkOutSource === 'auto') && <Badge tone="orange">Auto</Badge>}
+        </span>
+      ),
+    },
     { key: 'break', header: 'Break', render: (r) => (r.breakMinutes > 0 ? `${r.breakMinutes}m` : '—') },
     { key: 'worked', header: 'Worked', render: (r) => formatDuration(r.workingMinutes), sortValue: (r) => r.workingMinutes },
     {
@@ -465,6 +485,7 @@ export default function ReportsPage() {
             <option value="Half Day">Half Day</option>
             <option value="Incomplete">Incomplete</option>
             <option value="In Progress">In Progress</option>
+            <option value="__auto__">Auto check-out</option>
           </select>
         </label>
         <label>

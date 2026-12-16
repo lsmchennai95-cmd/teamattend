@@ -163,8 +163,9 @@ describe('Mobile-first role-based navigation and guards', () => {
     expect(homeSource).not.toContain('Working from home');
     expect(homeSource).not.toContain('DayStrip');
     expect(homeSource).toContain('HomeHeader');
-    expect(homeSource).toContain('LateCard');
-    expect(homeSource).toContain('LeaveCard');
+    expect(homeSource).toContain('GreetingBlock');
+    expect(homeSource).toContain('StatCard');
     expect(homeSource).toContain('HeroCard');
+    expect(homeSource).toContain('WeekStrip');
   });
 });

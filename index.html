@@ -3,22 +3,127 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#5B4BDB" />
+    <meta name="theme-color" content="#5B3FD6" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="TeamAttend" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon-64.png" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>TeamAttend — Your Time. Your Attendance. Your Balance.</title>
+    <title>TeamAttend</title>
+    <style>
+      .ta-static-preloader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(180deg, #f3eeff, #faf8ff);
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #0f172a;
+        padding: 24px;
+      }
+      .ta-static-preloader-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+      .ta-static-preloader-badge {
+        position: relative;
+        width: 96px;
+        height: 96px;
+        display: grid;
+        place-items: center;
+        margin-bottom: 16px;
+      }
+      .ta-static-preloader-ring {
+        position: absolute;
+        inset: 0;
+        border-radius: 9999px;
+        border: 3px solid #e5defb;
+        border-top-color: #7c3aed;
+        animation: ta-boot-spin 1s linear infinite;
+      }
+      .ta-static-preloader-mark {
+        width: 84px;
+        height: 84px;
+        object-fit: contain;
+        border-radius: 20px;
+        animation: ta-boot-pulse 1.6s ease-in-out infinite;
+      }
+      .ta-static-preloader-title {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #0f172a;
+      }
+      .ta-static-preloader-sub {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: #5b6579;
+      }
+      .ta-boot-sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      @keyframes ta-boot-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes ta-boot-pulse {
+        0%,
+        100% {
+          transform: scale(1);
+        }
+        50% {
+          transform: scale(1.06);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ta-static-preloader-ring,
+        .ta-static-preloader-mark {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="ta-static-preloader" role="status" aria-live="polite">
+        <span class="ta-boot-sr-only">Loading</span>
+        <div class="ta-static-preloader-inner">
+          <div class="ta-static-preloader-badge">
+            <span class="ta-static-preloader-ring" aria-hidden="true"></span>
+            <img
+              src="/brand/teamattend-mark.png"
+              alt="TeamAttend"
+              width="84"
+              height="84"
+              class="ta-static-preloader-mark"
+            />
+          </div>
+          <p class="ta-static-preloader-title">TeamAttend</p>
+          <p class="ta-static-preloader-sub">Loading your workspace</p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/app/main.tsx"></script>
   </body>
 </html>

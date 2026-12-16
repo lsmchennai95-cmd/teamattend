@@ -9,7 +9,14 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'offline.html'],
+      includeAssets: [
+        'brand/favicon-32.png',
+        'brand/favicon-64.png',
+        'brand/apple-touch-icon.png',
+        'brand/teamattend-mark.png',
+        'brand/teamattend-logo-full.png',
+        'offline.html',
+      ],
       manifest: {
         name: 'TeamAttend',
         short_name: 'TeamAttend',
@@ -17,23 +24,23 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        theme_color: '#5B4BDB',
+        theme_color: '#5B3FD6',
         background_color: '#F6F4FD',
         icons: [
           {
-            src: '/pwa-192x192.png',
+            src: '/brand/icon-192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-512x512.png',
+            src: '/brand/icon-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-maskable-512x512.png',
+            src: '/brand/icon-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',

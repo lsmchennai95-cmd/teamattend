@@ -1,12 +1,5 @@
-import { Bell, Plus } from 'lucide-react';
-import { officeNow } from '@/utils/date';
-
-function istGreeting(): string {
-  const h = officeNow().hour();
-  if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
-}
+import { Bell } from 'lucide-react';
+import { AppLogo } from '@/components/brand/AppLogo';
 
 function initialsOf(name?: string): string {
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
@@ -20,26 +13,24 @@ export function HomeHeader({
   photoUrl,
   hasUnreadNotifications,
   onOpenNotifications,
-  onOpenNewLeave,
 }: {
   name?: string;
   photoUrl?: string | null;
   hasUnreadNotifications: boolean;
   onOpenNotifications: () => void;
-  onOpenNewLeave: () => void;
 }) {
-  const greeting = istGreeting();
   const displayName = name?.trim() || 'Employee';
 
   return (
     <header className="m-home-header">
-      <div className="m-home-avatar" aria-hidden="true">
-        {photoUrl ? <img src={photoUrl} alt="" /> : initialsOf(displayName)}
-      </div>
-
-      <div className="m-home-identity">
-        <span className="m-home-greeting">{greeting}</span>
-        <h1 className="m-home-name">{displayName}</h1>
+      <div className="m-home-brand">
+        <div className="m-home-brand-tile">
+          <AppLogo variant="mark" size={32} className="m-home-brand-mark" />
+        </div>
+        <div className="m-home-brand-copy">
+          <span className="m-home-brand-name">TeamAttend</span>
+          <span className="m-home-brand-tagline">Attendance • Leave • Team</span>
+        </div>
       </div>
 
       <div className="m-home-actions">
@@ -53,14 +44,9 @@ export function HomeHeader({
           {hasUnreadNotifications && <span className="m-home-bell-dot" aria-hidden="true" />}
         </button>
 
-        <button
-          type="button"
-          className="m-home-plus-btn"
-          aria-label="New leave request"
-          onClick={onOpenNewLeave}
-        >
-          <Plus size={20} strokeWidth={2.4} aria-hidden="true" />
-        </button>
+        <div className="m-home-avatar" aria-label={displayName} title={displayName}>
+          {photoUrl ? <img src={photoUrl} alt={displayName} /> : <span aria-hidden="true">{initialsOf(displayName)}</span>}
+        </div>
       </div>
     </header>
   );

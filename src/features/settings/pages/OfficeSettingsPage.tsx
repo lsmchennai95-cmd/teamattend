@@ -84,6 +84,14 @@ function SettingsView({ config }: { config: OfficeConfig }) {
             <dd>When the day spans at least {config.breakDeductAfterHours} hours</dd>
           </div>
           <div className="kv-row">
+            <dt>Auto check-out (Weekdays)</dt>
+            <dd>{config.autoCheckoutWeekday} IST</dd>
+          </div>
+          <div className="kv-row">
+            <dt>Auto check-out (Saturday)</dt>
+            <dd>{config.autoCheckoutSaturday} IST</dd>
+          </div>
+          <div className="kv-row">
             <dt>Employees record own leave</dt>
             <dd>{config.employeesCanRecordOwnLeave ? 'Yes' : 'No (admins only)'}</dd>
           </div>
@@ -240,6 +248,26 @@ function SettingsEditor({
               onChange={(e) => setC((s) => ({ ...s, breakDeductAfterHours: Number(e.target.value) }))}
             />
           </label>
+          <div className="two-col">
+            <label>
+              Auto check-out (Mon–Fri, IST)
+              <input
+                type="time"
+                aria-label="Auto check-out weekday time"
+                value={c.autoCheckoutWeekday}
+                onChange={(e) => setC((s) => ({ ...s, autoCheckoutWeekday: e.target.value }))}
+              />
+            </label>
+            <label>
+              Auto check-out (Saturday, IST)
+              <input
+                type="time"
+                aria-label="Auto check-out Saturday time"
+                value={c.autoCheckoutSaturday}
+                onChange={(e) => setC((s) => ({ ...s, autoCheckoutSaturday: e.target.value }))}
+              />
+            </label>
+          </div>
           <label className="check-row">
             <input
               type="checkbox"

@@ -1,39 +1,89 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BellRing } from 'lucide-react';
+import { BellRing, CalendarCheck2, Clock3, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { BottomSheet, StatusChip } from '@/components/mobile';
+import { CheckInSheet } from '@/features/attendance/components/CheckInSheet';
+import { DayDetailSheet } from '@/features/attendance/components/DayDetailSheet';
 import { useAttendanceDay, useEmployeeAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useClock } from '@/features/attendance/hooks/useClock';
+import {
+  buildMobileWeekDays,
+  currentWeekBounds,
+  type MobileCalendarDayEntry,
+} from '@/features/attendance/utils/mobileCalendarMap';
 import { useSession } from '@/features/auth/hooks/useSession';
-import { ApplyLeaveSheet } from '@/features/leave/components/ApplyLeaveSheet';
-import { useActiveLeaveTypes, useMyLeave } from '@/features/leave/hooks/useLeave';
+import { useMyLeave } from '@/features/leave/hooks/useLeave';
 import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
-import { dayType } from '@/lib/attendanceRules';
+import { dayType, isWorkingDay } from '@/lib/attendanceRules';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { monthFirst, monthLast, monthOfKey, parseHHmm, weekdayOfKey } from '@/lib/time';
-import { leaveDaysInRange } from '@/services/leave/leaveUsage';
 import { attendanceStats } from '@/services/reports/monthlyReport';
-import { formatDuration, formatTime, toJsDate } from '@/utils/date';
-import { HeroCard, HomeHeader, LateCard, LeaveCard, type LeaveTypePill } from './components/home';
+import { ThemeArt } from '@/components/home/themes';
+import { formatTime, toJsDate } from '@/utils/date';
+import {
+  GreetingBlock,
+  HeroCard,
+  HomeHeader,
+  StatCard,
+  WeekStrip,
+} from './components/home';
+import { getHomeTheme } from './utils/homeTheme';
 
 const NOTIF_SEEN_KEY = 'ta.homeNotifSeenCount';
+
+const fmtDays = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 function format12Hour(hhmm: string): string {
   const [hRaw, mRaw] = hhmm.split(':').map(Number);
   const period = hRaw >= 12 ? 'PM' : 'AM';
   const h12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
-  return `${h12}:${String(mRaw).padStart(2, '0')} ${period}`;
+  return `${String(h12).padStart(2, '0')}:${String(mRaw).padStart(2, '0')} ${period}`;
 }
 
-function buildShiftText(today: string, config: OfficeConfig, holidays: ReadonlyMap<string, string>): string {
+function buildShiftMeta(
+  today: string,
+  config: OfficeConfig,
+  holidays: ReadonlyMap<string, string>,
+): { title: string; range: string; autoCheckout: string } {
   const dt = dayType(today, config, holidays);
-  if (dt.kind === 'holiday') return dt.name;
   const weekday = weekdayOfKey(today);
-  const label = weekday === 6 ? 'Saturday' : 'General';
-  return `${label} · ${format12Hour(dt.schedule.start)} – ${format12Hour(dt.schedule.end)}`;
+  const autoCutoff =
+    weekday === 6 ? config.autoCheckoutSaturday || '15:10' : config.autoCheckoutWeekday || '19:10';
+  if (dt.kind === 'holiday') {
+    return {
+      title: dt.name,
+      range: 'Office Closed',
+      autoCheckout: format12Hour(autoCutoff),
+    };
+  }
+  const title = weekday === 6 ? 'Saturday Shift' : 'General Shift';
+  return {
+    title,
+    range: `${format12Hour(dt.schedule.start)} – ${format12Hour(dt.schedule.end)}`,
+    autoCheckout: format12Hour(autoCutoff),
+  };
+}
+
+function countWorkingDaysSoFar(
+  firstKey: string,
+  today: string,
+  joiningDate: string | undefined,
+  config: OfficeConfig,
+  holidays: ReadonlyMap<string, string>,
+): number {
+  if (today < firstKey) return 0;
+  const endDay = Number(today.slice(8, 10));
+  const prefix = today.slice(0, 8);
+  let count = 0;
+  for (let d = 1; d <= endDay; d += 1) {
+    const key = `${prefix}${String(d).padStart(2, '0')}`;
+    if (joiningDate && key < joiningDate) continue;
+    if (isWorkingDay(key, config, holidays)) count += 1;
+  }
+  return count;
 }
 
 export default function EmployeeHomeMobile() {
@@ -42,18 +92,30 @@ export default function EmployeeHomeMobile() {
   const currentMonth = monthOfKey(today);
   const first = monthFirst(currentMonth);
   const last = monthLast(currentMonth);
+  const weekBounds = useMemo(() => currentWeekBounds(today), [today]);
 
-  const { config, holidays, loading: configLoading, error: configError, retry: retryConfig } = useOfficeConfig();
+  const rangeStart = weekBounds.startKey < first ? weekBounds.startKey : first;
+  const rangeEnd = weekBounds.endKey > last ? weekBounds.endKey : last;
+
+  const {
+    config,
+    holidays,
+    holidayRows,
+    loading: configLoading,
+    error: configError,
+    retry: retryConfig,
+  } = useOfficeConfig();
   const clock = useClock();
   const todayRow = useAttendanceDay(profile?.uid, today);
-  const monthAttendance = useEmployeeAttendance(profile?.uid, first, last);
+  const rangeAttendance = useEmployeeAttendance(profile?.uid, rangeStart, rangeEnd);
   const leave = useMyLeave(profile?.uid);
-  const leaveTypes = useActiveLeaveTypes();
   const balance = useLeaveBalance(profile);
   const policy = useEmployeePolicy(profile, currentMonth);
 
-  const [applyOpen, setApplyOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [checkInOpen, setCheckInOpen] = useState(false);
+  const [selectedDay, setSelectedDay] = useState<MobileCalendarDayEntry | null>(null);
+  const [daySheetOpen, setDaySheetOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [seenNotifCount, setSeenNotifCount] = useState<number>(() => {
     try {
@@ -71,10 +133,23 @@ export default function EmployeeHomeMobile() {
 
   useEffect(() => {
     if (!isLiveClockedIn) return undefined;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
+    const syncNow = () => setNowMs(Date.now());
+    syncNow();
+    const id = window.setInterval(syncNow, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncNow();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [isLiveClockedIn]);
+
+  const monthAttendanceRows = useMemo(
+    () => rangeAttendance.data.filter((r) => r.attendanceDate.startsWith(`${currentMonth}-`)),
+    [rangeAttendance.data, currentMonth],
+  );
 
   const shiftTargetMinutes = useMemo(() => {
     const dt = dayType(today, config, holidays);
@@ -93,59 +168,40 @@ export default function EmployeeHomeMobile() {
   const targetSeconds = shiftTargetMinutes * 60;
   const checkInText = activeTodayRow?.clockInAt ? formatTime(activeTodayRow.clockInAt) : '—:—';
   const checkOutText = activeTodayRow?.clockOutAt ? formatTime(activeTodayRow.clockOutAt) : '—:—';
-  const totalText = activeTodayRow?.clockOutAt
-    ? formatDuration(activeTodayRow.workingMinutes)
-    : isLiveClockedIn
-      ? formatDuration(Math.floor(workedSeconds / 60))
-      : '—:—';
 
-  const lateCount = useMemo(() => {
-    const monthLates = attendanceStats(monthAttendance.data).lateDays;
-    if (activeTodayRow?.isLate && !monthAttendance.data.some((r) => r.attendanceDate === today)) {
-      return monthLates + 1;
-    }
-    return monthLates;
-  }, [monthAttendance.data, activeTodayRow, today]);
+  const monthStats = useMemo(() => attendanceStats(monthAttendanceRows), [monthAttendanceRows]);
+  const todayNotInRange = Boolean(
+    activeTodayRow && !monthAttendanceRows.some((r) => r.attendanceDate === today),
+  );
+  const presentDays =
+    monthStats.presentDays +
+    (todayNotInRange && (activeTodayRow?.status === 'Present' || activeTodayRow?.status === 'Late') ? 1 : 0);
+  const lateCount = monthStats.lateDays + (todayNotInRange && activeTodayRow?.isLate ? 1 : 0);
+
+  const workingDaysSoFar = useMemo(
+    () => countWorkingDaysSoFar(first, today, profile?.joiningDate, config, holidays),
+    [first, today, profile?.joiningDate, config, holidays],
+  );
+  const attendancePct =
+    workingDaysSoFar > 0 ? Math.min(100, Math.round((presentDays / workingDaysSoFar) * 100)) : 0;
 
   const freeAllowance = policy.resolved?.version.allowedLateCount ?? 0;
-
-  const approvedLeaves = useMemo(
-    () => leave.data.filter((r) => r.status === 'approved' || r.status === 'recorded'),
-    [leave.data],
-  );
-
-  const takenThisMonth = useMemo(
-    () => leaveDaysInRange(approvedLeaves, first, last),
-    [approvedLeaves, first, last],
-  );
-
+  const withinLateLimit = lateCount <= freeAllowance;
   const remainingBalance = balance.balance?.balance ?? 0;
-  const monthlyCredit = policy.resolved?.version.monthlyLeaveCredit ?? balance.balance?.current?.accrual ?? 0;
-  const yearlyTotal =
-    monthlyCredit > 0
-      ? Math.max(monthlyCredit * 12, remainingBalance + (balance.balance?.used ?? 0))
-      : Math.max(remainingBalance + (balance.balance?.used ?? 0), 0);
 
-  const topLeaveTypes = useMemo<LeaveTypePill[]>(() => {
-    if (!balance.balance || leaveTypes.data.length === 0) return [];
-    const currentYear = today.slice(0, 4);
-    const usedByType = new Map<string, number>();
-    for (const r of approvedLeaves) {
-      if (!r.startDate.startsWith(currentYear)) continue;
-      if (r.leaveTypeId) {
-        usedByType.set(r.leaveTypeId, (usedByType.get(r.leaveTypeId) ?? 0) + (r.duration || 0));
-      }
-    }
-    return leaveTypes.data
-      .map((lt) => {
-        const used = usedByType.get(lt.id) ?? 0;
-        const remaining = Math.max(0, remainingBalance - used);
-        const shortName = lt.name.trim().split(/\s+/)[0] || lt.name;
-        return { name: shortName, remaining };
-      })
-      .sort((a, b) => b.remaining - a.remaining)
-      .slice(0, 2);
-  }, [balance.balance, leaveTypes.data, approvedLeaves, remainingBalance, today]);
+  const weekModel = useMemo(
+    () =>
+      buildMobileWeekDays({
+        today,
+        joiningDate: profile?.joiningDate,
+        attendanceRows: rangeAttendance.data,
+        leaveRows: leave.data,
+        holidayRows,
+        holidaysMap: holidays,
+        config,
+      }),
+    [today, profile?.joiningDate, rangeAttendance.data, leave.data, holidayRows, holidays, config],
+  );
 
   const notifications = useMemo(() => {
     const items: Array<{ id: string; title: string; detail: string; status: string }> = [];
@@ -186,55 +242,88 @@ export default function EmployeeHomeMobile() {
   const photoUrl =
     typeof user?.user_metadata?.avatar_url === 'string' ? user.user_metadata.avatar_url : null;
 
-  const shiftText = buildShiftText(today, config, holidays);
+  const shiftMeta = buildShiftMeta(today, config, holidays);
+  const jobTitle = profile?.employmentType || profile?.department || 'Team Member';
+  const themeMeta = useMemo(() => getHomeTheme(today, holidayRows), [today, holidayRows]);
+
+  const handleSelectWeekDay = (entry: MobileCalendarDayEntry) => {
+    setSelectedDay(entry);
+    setDaySheetOpen(true);
+  };
 
   return (
-    <div className="m-home-page">
+    <div className={`m-home-page theme-${themeMeta.theme}`}>
       <HomeHeader
         name={profile?.name}
         photoUrl={photoUrl}
         hasUnreadNotifications={hasUnread}
         onOpenNotifications={openNotifications}
-        onOpenNewLeave={() => setApplyOpen(true)}
       />
 
-      <div className="m-summary-row">
-        <LateCard
-          monthKey={currentMonth}
-          lateCount={lateCount}
-          freeAllowance={freeAllowance}
-          loading={monthAttendance.loading || policy.loading}
-          error={monthAttendance.error ?? policy.error}
+      <GreetingBlock
+        name={profile?.name}
+        jobTitle={jobTitle}
+        festivalBadge={themeMeta.festivalChip}
+        illustration={<ThemeArt theme={themeMeta.theme} />}
+      />
+
+      <div className="m-hstat-row">
+        <StatCard
+          to={`/employee/attendance?month=${currentMonth}`}
+          label="This Month"
+          icon={<CalendarCheck2 size={15} />}
+          ringPercent={attendancePct}
+          value={workingDaysSoFar > 0 ? `${presentDays}/${workingDaysSoFar}` : String(presentDays)}
+          subtext="Present Days"
+          loading={rangeAttendance.loading || configLoading}
+          error={rangeAttendance.error ?? configError}
           onRetry={() => {
-            monthAttendance.retry();
-            policy.retry();
+            rangeAttendance.retry();
+            retryConfig();
           }}
         />
-        <LeaveCard
-          takenDays={takenThisMonth}
-          remainingTotal={remainingBalance}
-          yearlyTotal={yearlyTotal}
-          topTypes={topLeaveTypes}
-          loading={leave.loading || balance.loading || leaveTypes.loading}
-          error={leave.error ?? balance.error ?? leaveTypes.error}
+
+        <StatCard
+          to="/employee/leave"
+          label="Leave Balance"
+          tone="lavender"
+          icon={<Leaf size={15} />}
+          value={fmtDays(remainingBalance)}
+          pill={{ label: 'Days Available', tone: 'neutral' }}
+          loading={balance.loading}
+          error={balance.error}
+          onRetry={balance.retry}
+        />
+
+        <StatCard
+          to={`/employee/attendance?month=${currentMonth}`}
+          label="Late Count"
+          tone="peach"
+          icon={<Clock3 size={15} />}
+          value={`${lateCount}/${freeAllowance}`}
+          pill={{
+            label: withinLateLimit ? 'Within Limit' : 'Over Limit',
+            tone: withinLateLimit ? 'green' : 'red',
+          }}
+          loading={rangeAttendance.loading || policy.loading}
+          error={rangeAttendance.error ?? policy.error}
           onRetry={() => {
-            leave.retry();
-            balance.retry();
-            leaveTypes.retry();
+            rangeAttendance.retry();
+            policy.retry();
           }}
         />
       </div>
 
       <HeroCard
-        shiftText={shiftText}
+        shiftTitle={shiftMeta.title}
+        shiftRange={shiftMeta.range}
         clockedIn={clockedIn}
         clockedOut={clockedOut}
-        isLate={Boolean(activeTodayRow?.isLate)}
         workedSeconds={workedSeconds}
         targetSeconds={targetSeconds}
         checkInText={checkInText}
         checkOutText={checkOutText}
-        totalText={totalText}
+        autoCheckoutText={shiftMeta.autoCheckout}
         blockedReason={clock.blockedReason}
         busy={clock.busy}
         loading={todayRow.loading || configLoading}
@@ -243,11 +332,38 @@ export default function EmployeeHomeMobile() {
           todayRow.retry();
           retryConfig();
         }}
-        onCheckIn={() => void clock.clockIn()}
+        onCheckIn={() => setCheckInOpen(true)}
         onCheckOut={() => void clock.clockOut()}
       />
 
-      {profile && <ApplyLeaveSheet open={applyOpen} onClose={() => setApplyOpen(false)} profile={profile} today={today} />}
+      <CheckInSheet
+        open={checkInOpen}
+        onClose={() => setCheckInOpen(false)}
+        today={today}
+        config={config}
+        holidays={holidays}
+        busy={clock.busy}
+        onConfirm={clock.clockIn}
+        autoWeekday={config.autoCheckoutWeekday}
+        autoSaturday={config.autoCheckoutSaturday}
+      />
+
+      <WeekStrip
+        startKey={weekModel.startKey}
+        endKey={weekModel.endKey}
+        days={weekModel.days}
+        selectedDateKey={selectedDay?.dateKey}
+        onSelectDay={handleSelectWeekDay}
+        loading={rangeAttendance.loading || leave.loading || configLoading}
+      />
+
+      <DayDetailSheet
+        entry={selectedDay}
+        open={daySheetOpen && selectedDay !== null}
+        onClose={() => setDaySheetOpen(false)}
+        balanceAvailable={balance.balance?.balance ?? null}
+        config={config}
+      />
 
       <BottomSheet open={notifOpen} title="Notifications" onClose={() => setNotifOpen(false)}>
         {notifications.length === 0 ? (
@@ -256,7 +372,7 @@ export default function EmployeeHomeMobile() {
           <div className="m-list">
             {notifications.map((n) => (
               <div key={n.id} className="m-card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span className="m-sum-tile" style={{ background: '#EAE7FB', color: '#3B2FA8' }} aria-hidden="true">
+                <span className="m-notif-tile" aria-hidden="true">
                   <BellRing size={16} />
                 </span>
                 <div style={{ minWidth: 0, flex: 1 }}>

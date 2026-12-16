@@ -14,6 +14,8 @@ interface AttendanceDbRow {
   attendance_date: string;
   clock_in_at: string;
   clock_out_at: string | null;
+  check_out_source?: string | null;
+  auto_checked_out?: boolean | null;
   working_minutes: number;
   is_late: boolean;
   late_minutes: number;
@@ -34,8 +36,7 @@ interface AttendanceDbRow {
 }
 
 const ATTENDANCE_SELECT = `
-  id, employee_id, attendance_date, clock_in_at, clock_out_at,
-  working_minutes, is_late, late_minutes, status, created_at, updated_at, updated_by,
+  *,
   employee:employees!attendance_employee_id_fkey(profile_id, employee_code),
   corrections:attendance_corrections(
     created_at, corrected_by, reason,
@@ -53,6 +54,8 @@ function mapAttendanceRow(r: AttendanceDbRow): WithId<Attendance> {
         after: { clockInAt: c.after_clock_in, clockOutAt: c.after_clock_out },
       }))
     : undefined;
+  const checkOutSource =
+    r.check_out_source === 'auto' || r.check_out_source === 'admin' ? r.check_out_source : 'manual';
 
   return {
     id: r.id,
@@ -61,6 +64,8 @@ function mapAttendanceRow(r: AttendanceDbRow): WithId<Attendance> {
     attendanceDate: r.attendance_date,
     clockInAt: r.clock_in_at,
     clockOutAt: r.clock_out_at,
+    checkOutSource,
+    autoCheckedOut: Boolean(r.auto_checked_out || checkOutSource === 'auto'),
     status: r.status,
     isLate: r.is_late,
     lateMinutes: r.late_minutes,

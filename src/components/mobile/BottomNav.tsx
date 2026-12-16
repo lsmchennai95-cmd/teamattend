@@ -47,28 +47,29 @@ export function BottomNav({
         { label: 'Profile', path: '/employee/profile', icon: UserCircle2 },
       ];
 
+  const isFiveTabs = tabs.length > 4;
+
   return (
-    <nav className="m-bottom-nav" aria-label="Primary mobile navigation">
+    <nav
+      className={`m-bottom-nav${isFiveTabs ? ' is-five-tabs' : ''}`}
+      aria-label="Primary mobile navigation"
+    >
       {tabs.map(({ label, path, icon: Icon, badge }) => (
         <NavLink
           key={path}
           to={path}
           aria-label={badge ? `${label}, ${badge} pending` : label}
-          className={({ isActive }) => `m-bottom-tab ${isActive ? 'is-active' : ''}`}
+          className={({ isActive }) => `m-bottom-tab ${isActive ? 'is-active' : ''}`.trim()}
         >
-          {({ isActive }) => (
-            <>
-              <span className="m-bottom-tab-icon" aria-hidden="true">
-                <Icon size={20} strokeWidth={2} />
-                {badge !== undefined && (
-                  <span className="m-bottom-badge" aria-hidden="true">
-                    {badge > 99 ? '99+' : badge}
-                  </span>
-                )}
+          <span className="m-bottom-tab-icon" aria-hidden="true">
+            <Icon size={20} strokeWidth={2} />
+            {badge !== undefined && (
+              <span className="m-bottom-badge" aria-hidden="true">
+                {badge > 99 ? '99+' : badge}
               </span>
-              {isActive && <span className="m-bottom-tab-label">{label}</span>}
-            </>
-          )}
+            )}
+          </span>
+          <span className="m-bottom-tab-label">{label}</span>
         </NavLink>
       ))}
     </nav>

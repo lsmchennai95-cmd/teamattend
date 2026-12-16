@@ -9,6 +9,11 @@ export const ATTENDANCE_EXPORT_COLUMNS = (nameOf: (uid: string) => string): Expo
   { header: 'Employee', value: (a) => nameOf(a.employeeUid), width: 24 },
   { header: 'Clock In', value: (a) => formatDateTime(a.clockInAt), width: 22 },
   { header: 'Clock Out', value: (a) => formatDateTime(a.clockOutAt), width: 22 },
+  {
+    header: 'Check-out Source',
+    value: (a) => (a.autoCheckedOut || a.checkOutSource === 'auto' ? 'Auto' : a.checkOutSource === 'admin' ? 'Admin' : 'Manual'),
+    width: 16,
+  },
   { header: 'Worked', value: (a) => formatDuration(a.workingMinutes), width: 12 },
   { header: 'Late (min)', value: (a) => a.lateMinutes, width: 12 },
   { header: 'Status', value: (a) => a.status, width: 14 },

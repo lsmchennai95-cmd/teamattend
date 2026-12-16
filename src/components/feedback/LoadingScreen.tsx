@@ -1,17 +1,14 @@
+import { Preloader } from './Preloader';
+
 export function LoadingScreen({ label = 'Loading your workspace' }: { label?: string }) {
-  return (
-    <div className="loading-screen" role="status">
-      <span className="spinner" />
-      {label}
-    </div>
-  );
+  return <Preloader label={label} />;
 }
 
 export function InlineLoading({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="inline-loading" role="status">
       <span className="spinner small" />
-      {label}
+      <span>{label}</span>
     </div>
   );
 }

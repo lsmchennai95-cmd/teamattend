@@ -16,6 +16,8 @@ interface OfficeSettingsRow {
   employees_can_record_own_leave: boolean;
   prorate_first_month: boolean;
   last_closed_month: string;
+  auto_checkout_weekday?: string | null;
+  auto_checkout_saturday?: string | null;
   updated_at: string;
 }
 
@@ -29,6 +31,8 @@ function mapSettingsRow(row: OfficeSettingsRow): WithId<OfficeSettings> {
     employeesCanRecordOwnLeave: row.employees_can_record_own_leave,
     prorateFirstMonth: row.prorate_first_month,
     lastClosedMonth: row.last_closed_month,
+    autoCheckoutWeekday: row.auto_checkout_weekday ?? undefined,
+    autoCheckoutSaturday: row.auto_checkout_saturday ?? undefined,
     updatedAt: row.updated_at,
   };
 }
@@ -37,9 +41,7 @@ export async function fetchActiveSettings(): Promise<Record<string, unknown> | n
   const client = requireSupabase();
   const { data, error } = await client
     .from('office_settings')
-    .select(
-      'id, timezone, schedule, half_day_max_hours, break_deduct_after_hours, employees_can_record_own_leave, prorate_first_month, last_closed_month, updated_at',
-    )
+    .select('*')
     .eq('id', OFFICE_SETTINGS_ID)
     .maybeSingle();
   if (error) throw toServiceError(error, 'Could not load office settings.');
@@ -81,13 +83,22 @@ export async function saveOfficeSettings(
 
   const scheduleMap = Object.fromEntries(config.schedule.map((d, i) => [String(i), d]));
   const client = requireSupabase();
-  const { error } = await client.rpc('save_office_settings', {
+  const basePayload = {
     p_schedule: scheduleMap,
     p_half_day_max_hours: config.halfDayMaxHours ?? 4,
     p_break_deduct_after_hours: config.breakDeductAfterHours,
     p_employees_can_record_own_leave: config.employeesCanRecordOwnLeave,
     p_prorate_first_month: config.prorateFirstMonth,
+  };
+  let { error } = await client.rpc('save_office_settings', {
+    ...basePayload,
+    p_auto_checkout_weekday: config.autoCheckoutWeekday,
+    p_auto_checkout_saturday: config.autoCheckoutSaturday,
   });
+  // Fallback if the updated SQL migration (0006) has not been applied to the connected project yet.
+  if (error && (error.code === 'PGRST202' || /auto_checkout/i.test(error.message))) {
+    ({ error } = await client.rpc('save_office_settings', basePayload));
+  }
   if (error) throw toServiceError(error, 'Could not save office settings.');
 }
 
@@ -96,9 +107,15 @@ interface HolidayRow {
   holiday_date: string;
   name: string;
   holiday_type: string;
+  theme?: string | null;
   is_active: boolean;
   updated_by: string | null;
   updated_at: string;
+}
+
+function normalizeHolidayTheme(raw?: string | null): 'diwali' | 'christmas' | null {
+  if (raw === 'diwali' || raw === 'christmas') return raw;
+  return null;
 }
 
 const mapHolidayRow = (r: HolidayRow): WithId<Holiday> => ({
@@ -106,6 +123,7 @@ const mapHolidayRow = (r: HolidayRow): WithId<Holiday> => ({
   date: r.holiday_date,
   name: r.name,
   type: r.holiday_type,
+  theme: normalizeHolidayTheme(r.theme),
   active: r.is_active,
   updatedBy: r.updated_by ?? undefined,
   updatedAt: r.updated_at,
@@ -124,7 +142,7 @@ export function subscribeHolidays(
       const client = requireSupabase();
       const { data, error } = await client
         .from('holidays')
-        .select('id, holiday_date, name, holiday_type, is_active, updated_by, updated_at')
+        .select('*')
         .gte('holiday_date', first)
         .lte('holiday_date', last)
         .order('holiday_date', { ascending: true });
@@ -144,7 +162,7 @@ export function subscribeAllHolidays(onData: (rows: WithId<Holiday>[]) => void, 
       const client = requireSupabase();
       const { data, error } = await client
         .from('holidays')
-        .select('id, holiday_date, name, holiday_type, is_active, updated_by, updated_at')
+        .select('*')
         .order('holiday_date', { ascending: true });
       if (error) throw toServiceError(error, 'Could not load holidays.');
       return (data ?? []).map((r) => mapHolidayRow(r as HolidayRow));

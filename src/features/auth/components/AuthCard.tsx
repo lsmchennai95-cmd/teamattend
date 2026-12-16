@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Check, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import { AppLogo } from '@/components/brand/AppLogo';
 import { supabaseConfigError } from '@/services/supabase/client';
 import { Alert } from '@/components/feedback/Alert';
 
@@ -17,10 +18,9 @@ export function AuthCard({
   return (
     <div className="auth-card">
       <div className="mobile-auth-brand">
-        <div className="brand-icon">
-          <Check size={19} />
+        <div className="auth-brand-logo-pill is-compact">
+          <AppLogo variant="full" height={28} />
         </div>
-        TeamAttend
       </div>
       <div className="eyebrow">TEAMATTEND WORKSPACE</div>
       <h1>{title}</h1>

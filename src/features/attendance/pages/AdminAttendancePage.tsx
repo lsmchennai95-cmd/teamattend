@@ -70,6 +70,7 @@ export default function AdminAttendancePage() {
   const [params, setParams] = useSearchParams();
   const employeeFilter = params.get('employee') ?? '';
   const statusFilter = params.get('status') ?? '';
+  const sourceFilter = params.get('source') ?? '';
   const setFilter = (name: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(name, value);
@@ -85,7 +86,14 @@ export default function AdminAttendancePage() {
   const rows = useMemo<Row[]>(
     () =>
       attendance.data
-        .filter((a) => (!employeeFilter || a.employeeUid === employeeFilter) && (!statusFilter || a.status === statusFilter))
+        .filter(
+          (a) =>
+            (!employeeFilter || a.employeeUid === employeeFilter) &&
+            (!statusFilter || a.status === statusFilter) &&
+            (!sourceFilter ||
+              (sourceFilter === 'auto' && Boolean(a.autoCheckedOut || a.checkOutSource === 'auto')) ||
+              (sourceFilter === 'flagged' && !a.clockOutAt && a.status === 'Incomplete')),
+        )
         .map((a) => {
           const timing = computeAttendanceTiming(a, config, holidays);
           return {
@@ -98,7 +106,7 @@ export default function AdminAttendancePage() {
         .sort(
           (a, b) => b.attendanceDate.localeCompare(a.attendanceDate) || a.employeeName.localeCompare(b.employeeName),
         ),
-    [attendance.data, directory.byUid, employeeFilter, statusFilter, config, holidays],
+    [attendance.data, directory.byUid, employeeFilter, statusFilter, sourceFilter, config, holidays],
   );
 
   const nameOf = (uid: string) => directory.byUid.get(uid)?.name ?? 'Unknown employee';
@@ -270,8 +278,12 @@ export default function AdminAttendancePage() {
           ) : (
             <div className="m-list">
               {dailyItems.map(({ emp, rec, status }) => {
+                const isAuto = Boolean(rec?.autoCheckedOut || rec?.checkOutSource === 'auto');
+                const isFlagged = Boolean(rec && !rec.clockOutAt && rec.status === 'Incomplete');
                 const timeSummary = rec
-                  ? `${formatTime(rec.clockInAt)} – ${rec.clockOutAt ? formatTime(rec.clockOutAt) : 'In progress'}`
+                  ? `${formatTime(rec.clockInAt)} – ${rec.clockOutAt ? formatTime(rec.clockOutAt) : 'In progress'}${
+                      isAuto ? ' · Auto' : isFlagged ? ' · Needs correction' : ''
+                    }`
                   : status;
                 return (
                   <ListRow
@@ -279,7 +291,12 @@ export default function AdminAttendancePage() {
                     leading={<Avatar name={emp.name} size={38} />}
                     title={emp.name}
                     subtitle={timeSummary}
-                    trailing={<StatusChip label={status === 'On Leave' ? 'On leave' : status} />}
+                    trailing={
+                      <StatusChip
+                        label={isAuto ? 'Auto' : status === 'On Leave' ? 'On leave' : status}
+                        tone={isAuto || isFlagged ? 'amber' : undefined}
+                      />
+                    }
                     onClick={canCorrect ? () => openCorrection(emp.uid, selectedDay, rec) : undefined}
                   />
                 );
@@ -292,16 +309,19 @@ export default function AdminAttendancePage() {
           </div>
         ) : (
           <div className="m-list">
-            {rows.map((r) => (
-              <ListRow
-                key={r.id}
-                leading={<Avatar name={r.employeeName} size={38} />}
-                title={r.employeeName}
-                subtitle={`${formatDate(r.attendanceDate, 'ddd, D MMM')} · ${formatTime(r.clockInAt)} – ${formatTime(r.clockOutAt)}`}
-                trailing={<StatusChip label={r.status} />}
-                onClick={canCorrect ? () => openCorrection(r.employeeUid, r.attendanceDate, r) : undefined}
-              />
-            ))}
+            {rows.map((r) => {
+              const isAuto = Boolean(r.autoCheckedOut || r.checkOutSource === 'auto');
+              return (
+                <ListRow
+                  key={r.id}
+                  leading={<Avatar name={r.employeeName} size={38} />}
+                  title={r.employeeName}
+                  subtitle={`${formatDate(r.attendanceDate, 'ddd, D MMM')} · ${formatTime(r.clockInAt)} – ${formatTime(r.clockOutAt)}${isAuto ? ' · Auto' : ''}`}
+                  trailing={<StatusChip label={isAuto ? 'Auto' : r.status} tone={isAuto ? 'amber' : undefined} />}
+                  onClick={canCorrect ? () => openCorrection(r.employeeUid, r.attendanceDate, r) : undefined}
+                />
+              );
+            })}
           </div>
         )}
 
@@ -345,7 +365,17 @@ export default function AdminAttendancePage() {
       sortValue: (r) => r.employeeId ?? '',
     },
     { key: 'in', header: 'Clock in', render: (r) => formatTime(r.clockInAt) },
-    { key: 'out', header: 'Clock out', render: (r) => formatTime(r.clockOutAt) },
+    {
+      key: 'out',
+      header: 'Clock out',
+      render: (r) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span>{formatTime(r.clockOutAt)}</span>
+          {(r.autoCheckedOut || r.checkOutSource === 'auto') && <Badge tone="orange">Auto</Badge>}
+          {!r.clockOutAt && r.status === 'Incomplete' && <Badge tone="orange">Needs correction</Badge>}
+        </span>
+      ),
+    },
     {
       key: 'worked',
       header: 'Working hours',
@@ -477,6 +507,14 @@ export default function AdminAttendancePage() {
                 {STATUSES.map((s) => (
                   <option key={s}>{s}</option>
                 ))}
+              </select>
+            </label>
+            <label>
+              Check-out
+              <select value={sourceFilter} onChange={(e) => setFilter('source', e.target.value)} aria-label="Check-out source">
+                <option value="">All records</option>
+                <option value="auto">Auto check-out</option>
+                <option value="flagged">Open / needs correction</option>
               </select>
             </label>
             <label>

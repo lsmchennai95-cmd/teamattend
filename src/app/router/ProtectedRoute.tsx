@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { LoadingScreen } from '@/components/feedback/LoadingScreen';
+import { Preloader } from '@/components/feedback/Preloader';
 import { StatusScreen } from '@/components/feedback/StatusScreen';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { needsPasswordSetup, signOut } from '@/services/supabase/auth.service';
@@ -20,7 +20,7 @@ export function RequireRole({ area }: { area: Area }) {
   const { user, profile, isAdminClaim, loading, error } = useSession();
   const location = useLocation();
 
-  if (loading) return <LoadingScreen />;
+  if (loading) return <Preloader />;
   if (!user) return <Navigate to="/auth/login" state={{ from: location.pathname }} replace />;
   if (needsPasswordSetup(user)) return <Navigate to="/auth/reset-password" replace />;
   if (error)
@@ -66,7 +66,7 @@ export function PublicOnlyRoute() {
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
 
-  if (user && loading) return <LoadingScreen label="Signing you in" />;
+  if (user && loading) return <Preloader label="Signing you in" />;
   if (user && needsPasswordSetup(user)) return <Navigate to="/auth/reset-password" replace />;
   if (user) return <Navigate to={profile ? safeRedirect(profile.role, from) : '/employee/dashboard'} replace />;
   return <Outlet />;
@@ -75,7 +75,7 @@ export function PublicOnlyRoute() {
 /** `/` — send each visitor to the right place. */
 export function RoleHomeRedirect() {
   const { user, profile, loading } = useSession();
-  if (loading) return <LoadingScreen />;
+  if (loading) return <Preloader />;
   if (!user) return <Navigate to="/auth/login" replace />;
   if (needsPasswordSetup(user)) return <Navigate to="/auth/reset-password" replace />;
   return <Navigate to={profile ? roleHome(profile.role) : '/employee/dashboard'} replace />;
