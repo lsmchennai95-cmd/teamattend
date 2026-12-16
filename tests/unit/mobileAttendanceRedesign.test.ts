@@ -97,9 +97,10 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(model.summary.present).toBe(3);
     expect(model.summary.late).toBe(1);
     expect(model.summary.leave).toBe(1);
-    // Elapsed working days before today (Dec 16) with neither attendance, holiday, nor leave:
-    // Dec 7..12 (6 days) + Dec 14..15 (2 days) => 8 (Dec 5 has pending leave dot).
-    expect(model.summary.absent).toBe(8);
+    // Elapsed working days before today (Dec 16) with neither attendance, holiday, nor approved leave:
+    // Dec 5 (pending leave only, counts as absent) + Dec 7..12 (6 days) + Dec 14..15 (2 days) => 9.
+    expect(model.byDate.get('2026-12-05')?.dotKind).toBe('pending_leave');
+    expect(model.summary.absent).toBe(9);
     expect(model.attendancePct).toBe(Math.round((3 / 25) * 100));
 
     // Only current month holidays included in monthHolidays

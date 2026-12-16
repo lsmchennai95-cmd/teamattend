@@ -1678,6 +1678,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.m-hstat-metric {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  white-space: nowrap;
+  line-height: 1.1;
+}
+
 .m-hstat-val {
   font-size: clamp(18px, 5.2vw, 22px);
   font-weight: 700;
@@ -1685,6 +1693,15 @@
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: #0f172a;
+}
+
+.m-hstat-total {
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
 }
 
 .m-hstat-sub {
@@ -3697,11 +3714,29 @@
   line-height: 1.15;
 }
 
+.m-att-stat-metric {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  max-width: 100%;
+  white-space: nowrap;
+  line-height: 1.05;
+}
+
 .m-att-stat-value {
   font-size: 21px;
   font-weight: 700;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
+}
+
+.m-att-stat-total {
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
 }
 
 .m-att-stat-bar {
@@ -5064,7 +5099,11 @@
   }
 
   .m-att-stat-value {
-    font-size: 19px;
+    font-size: 18px;
+  }
+
+  .m-att-stat-total {
+    font-size: 12px;
   }
 
   .m-att-cal-grid {

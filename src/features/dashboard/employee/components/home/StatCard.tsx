@@ -45,6 +45,7 @@ export function StatCard({
   icon,
   ringPercent,
   value,
+  total,
   subtext,
   pill,
   loading,
@@ -57,6 +58,7 @@ export function StatCard({
   icon: ReactNode;
   ringPercent?: number;
   value: string;
+  total?: string;
   subtext?: string;
   pill?: { label: string; tone?: 'neutral' | 'green' | 'red' };
   loading?: boolean;
@@ -110,7 +112,14 @@ export function StatCard({
         )}
       </div>
 
-      <strong className="m-hstat-val">{value}</strong>
+      {total !== undefined ? (
+        <span className="m-hstat-metric">
+          <strong className="m-hstat-val">{value}</strong>
+          <span className="m-hstat-total">{` /${total}`}</span>
+        </span>
+      ) : (
+        <strong className="m-hstat-val">{value}</strong>
+      )}
 
       {pill ? (
         <span className={`m-hstat-pill tone-${pill.tone ?? 'neutral'}`}>{pill.label}</span>

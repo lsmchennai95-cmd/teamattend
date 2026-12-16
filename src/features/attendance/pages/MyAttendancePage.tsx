@@ -126,8 +126,10 @@ export default function MyAttendancePage() {
         name: policy.resolved.policy.name,
         monthlyCredit: policy.resolved.version.monthlyLeaveCredit,
         carryForwardEnabled: policy.resolved.version.carryForwardEnabled,
+        allowedLateCount: policy.resolved.version.allowedLateCount,
       }
     : null;
+  const lateAllowance = policy.loading ? null : (policy.resolved?.version.allowedLateCount ?? 0);
   const leaveByDate = useMemo(() => leaveDaysByDate(leave.data), [leave.data]);
   const rows = useMemo<Row[]>(
     () =>
@@ -158,6 +160,7 @@ export default function MyAttendancePage() {
   };
 
   if (isMobile) {
+    const cachedMonthModel = mobileCalData.getCachedMonthModel(monthKey, profile?.joiningDate);
     return (
       <MobileAttendanceCalendar
         profile={profile}
@@ -170,7 +173,9 @@ export default function MyAttendancePage() {
         holidaysMap={mobileCalData.holidaysMap}
         config={config}
         balanceAvailable={balance.balance?.balance ?? null}
+        lateAllowance={lateAllowance}
         policySummary={policySummary}
+        monthModel={cachedMonthModel}
         tamilDaysByDate={mobileCalData.tamilDaysByDate}
         showTamilCalendar={config.showTamilCalendar}
         loading={mobileCalData.loading}

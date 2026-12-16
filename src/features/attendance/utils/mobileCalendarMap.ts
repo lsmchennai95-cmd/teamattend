@@ -58,15 +58,18 @@ export type MobileCalendarGridCell =
   | (MobileCalendarDayEntry & { inCurrentMonth: true })
   | MobileCalendarOutsideCell;
 
-export interface MobileMonthCalendarModel {
+export interface MonthlyAttendanceSummaryResult {
   monthKey: string;
+  workingDays: number;
+  summary: { present: number; late: number; leave: number; absent: number };
+  attendancePct: number;
+}
+
+export interface MobileMonthCalendarModel extends MonthlyAttendanceSummaryResult {
   leadingEmptyCells: number;
   days: MobileCalendarDayEntry[];
   gridCells: MobileCalendarGridCell[];
   byDate: ReadonlyMap<string, MobileCalendarDayEntry>;
-  summary: { present: number; late: number; leave: number; absent: number };
-  workingDays: number;
-  attendancePct: number;
   monthHolidays: WithId<Holiday>[];
 }
 
@@ -146,6 +149,145 @@ function indexAttendanceMap(attendanceRows: WithId<Attendance>[]): Map<string, W
   return map;
 }
 
+function indexApprovedLeavePortionMap(leaveRows: WithId<LeaveRecord>[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const r of leaveRows) {
+    if (r.status !== 'approved' && r.status !== 'recorded') continue;
+    const portion = r.leaveType === 'Half Day' ? 0.5 : 1;
+    for (const d of leaveDatesOf(r)) {
+      map.set(d, Math.min(1, (map.get(d) ?? 0) + portion));
+    }
+  }
+  return map;
+}
+
+const ATTENDED_STATUSES: ReadonlySet<string> = new Set([
+  'Present',
+  'Late',
+  'Half Day',
+  'Incomplete',
+  'In Progress',
+]);
+
+function computeMonthlySummaryFromMaps(params: {
+  month: string;
+  today: string;
+  joiningDate?: string;
+  daysInMonth: number;
+  holidayByDate: ReadonlyMap<string, MobileCalendarHolidayInfo>;
+  holidaysMap: HolidayMap;
+  attendanceByDate: ReadonlyMap<string, WithId<Attendance>>;
+  approvedLeaveByDate: ReadonlyMap<string, number>;
+  config: OfficeConfig;
+}): MonthlyAttendanceSummaryResult {
+  const { month, today, joiningDate, daysInMonth, holidayByDate, holidaysMap, attendanceByDate, approvedLeaveByDate, config } =
+    params;
+
+  let workingDays = 0;
+  const summary = { present: 0, late: 0, leave: 0, absent: 0 };
+
+  for (let i = 1; i <= daysInMonth; i += 1) {
+    const dateKey = `${month}-${String(i).padStart(2, '0')}`;
+    const weekday = weekdayOfKey(dateKey);
+    const sched = config.schedule[weekday];
+    const isWeeklyOff = weekday === 0 || !sched?.working;
+    const hInfo = holidayByDate.get(dateKey);
+    const hasMandatoryHoliday = Boolean((hInfo && !hInfo.isOptional) || holidaysMap.has(dateKey));
+    const isOffDay = isWeeklyOff || hasMandatoryHoliday;
+
+    if (isOffDay) {
+      // Sundays / weekly off days and approved mandatory holidays are "Off" days: excluded from all totals.
+      continue;
+    }
+
+    workingDays += 1;
+
+    const approvedLeavePortion = approvedLeaveByDate.get(dateKey) ?? 0;
+    if (approvedLeavePortion > 0) {
+      summary.leave += approvedLeavePortion;
+    }
+
+    // Present, Late, and Absent never count future days.
+    if (dateKey > today) {
+      continue;
+    }
+
+    if (approvedLeavePortion >= 1) {
+      continue;
+    }
+
+    const rawAtt = attendanceByDate.get(dateKey);
+    const workedAtt = rawAtt && rawAtt.clockInAt ? rawAtt : undefined;
+
+    if (workedAtt) {
+      const evaluated = evaluateDay(
+        {
+          dateKey,
+          today,
+          record: attendanceFacts(workedAtt),
+          leavePortion: approvedLeavePortion,
+          joiningDate,
+        },
+        config,
+        holidaysMap,
+      );
+      if (evaluated.status && ATTENDED_STATUSES.has(evaluated.status)) {
+        summary.present += 1;
+        const isLateDay = approvedLeavePortion > 0 ? false : evaluated.isLate || Boolean(workedAtt.isLate);
+        if (isLateDay) {
+          summary.late += 1;
+        }
+      }
+      continue;
+    }
+
+    if (approvedLeavePortion === 0 && dateKey < today && (!joiningDate || dateKey >= joiningDate)) {
+      summary.absent += 1;
+    }
+  }
+
+  summary.leave = Math.round(summary.leave * 100) / 100;
+  const attendancePct = workingDays > 0 ? Math.min(100, Math.round((summary.present / workingDays) * 100)) : 0;
+
+  return {
+    monthKey: month,
+    workingDays,
+    summary,
+    attendancePct,
+  };
+}
+
+/**
+ * Shared IST month counting function for mobile Month stat cards, This Month Summary card,
+ * and attendance percentage.
+ */
+export function computeMonthlyAttendanceSummary(params: {
+  month: string;
+  today: string;
+  joiningDate?: string;
+  attendanceRows: WithId<Attendance>[];
+  leaveRows: WithId<LeaveRecord>[];
+  holidayRows: WithId<Holiday>[];
+  holidaysMap: HolidayMap;
+  config: OfficeConfig;
+}): MonthlyAttendanceSummaryResult {
+  const { month, today, joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config } = params;
+  const [y, m] = month.split('-').map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+  return computeMonthlySummaryFromMaps({
+    month,
+    today,
+    joiningDate,
+    daysInMonth,
+    holidayByDate: indexHolidayMap(holidayRows),
+    holidaysMap,
+    attendanceByDate: indexAttendanceMap(attendanceRows),
+    approvedLeaveByDate: indexApprovedLeavePortionMap(leaveRows),
+    config,
+  });
+}
+
 function buildSingleCalendarDayEntry(params: {
   dateKey: string;
   today: string;
@@ -157,6 +299,7 @@ function buildSingleCalendarDayEntry(params: {
   config: OfficeConfig;
 }): MobileCalendarDayEntry {
   const { dateKey, today, joiningDate, holiday, leave, att, holidaysMap, config } = params;
+  const workedAtt = att && att.clockInAt ? att : undefined;
   const dayNumber = Number(dateKey.slice(8, 10));
   const isToday = dateKey === today;
   const isFuture = dateKey > today;
@@ -167,7 +310,7 @@ function buildSingleCalendarDayEntry(params: {
     {
       dateKey,
       today,
-      record: att ? attendanceFacts(att) : null,
+      record: workedAtt ? attendanceFacts(workedAtt) : null,
       leavePortion: leave && leave.status !== 'pending' ? (leave.leaveType === 'Half Day' ? 0.5 : 1) : 0,
       joiningDate,
     },
@@ -187,14 +330,14 @@ function buildSingleCalendarDayEntry(params: {
             : 'gov_holiday',
       );
     }
-    if (att) {
-      const late = evaluated.isLate || att.isLate;
+    if (workedAtt) {
+      const late = evaluated.isLate || workedAtt.isLate;
       indicators.push(late ? 'late' : 'present');
     }
     if (leave) {
       indicators.push(leave.status === 'pending' ? 'pending_leave' : 'approved_leave');
     }
-    if (!holiday && !att && !leave && !isSunday && evaluated.status === 'Absent') {
+    if (!holiday && !workedAtt && (!leave || leave.status === 'pending') && !isSunday && evaluated.status === 'Absent') {
       indicators.push('absent');
     }
   }
@@ -228,7 +371,7 @@ function buildSingleCalendarDayEntry(params: {
   }
 
   // Optional/festival holiday with no worked record or with optional info: preserve optional holiday card/tint.
-  if (holiday && holiday.isOptional && !att && !leave) {
+  if (holiday && holiday.isOptional && !workedAtt && !leave) {
     return {
       dateKey,
       dayNumber,
@@ -251,7 +394,7 @@ function buildSingleCalendarDayEntry(params: {
   }
 
   // Leave applies when approved or when pending with no attendance record yet.
-  if (leave && (leave.status !== 'pending' || !att)) {
+  if (leave && (leave.status !== 'pending' || !workedAtt)) {
     const isPending = leave.status === 'pending';
     return {
       dateKey,
@@ -274,8 +417,8 @@ function buildSingleCalendarDayEntry(params: {
     };
   }
 
-  if (att) {
-    const late = evaluated.isLate || att.isLate;
+  if (workedAtt) {
+    const late = evaluated.isLate || workedAtt.isLate;
     return {
       dateKey,
       dayNumber,
@@ -286,13 +429,13 @@ function buildSingleCalendarDayEntry(params: {
       dotKind: isFuture ? null : late ? 'late' : 'present',
       indicators,
       tint: holiday?.isOptional ? 'amber' : null,
-      summaryLabel: late ? 'Late' : evaluated.status ?? att.status,
+      summaryLabel: late ? 'Late' : evaluated.status ?? workedAtt.status,
       holiday,
       leave,
-      attendance: att,
-      workingMinutes: evaluated.workingMinutes || att.workingMinutes,
+      attendance: workedAtt,
+      workingMinutes: evaluated.workingMinutes || workedAtt.workingMinutes,
       isLate: late,
-      lateMinutes: evaluated.lateMinutes || att.lateMinutes,
+      lateMinutes: evaluated.lateMinutes || workedAtt.lateMinutes,
       shiftLabel,
     };
   }
@@ -413,12 +556,11 @@ export function buildMobileAttendanceMonthMap(params: {
   const holidayByDate = indexHolidayMap(holidayRows);
   const leaveByDate = indexLeaveMap(leaveRows);
   const attendanceByDate = indexAttendanceMap(attendanceRows);
+  const approvedLeaveByDate = indexApprovedLeavePortionMap(leaveRows);
 
   const days: MobileCalendarDayEntry[] = [];
   const gridCells: MobileCalendarGridCell[] = [];
   const byDate = new Map<string, MobileCalendarDayEntry>();
-  const summary = { present: 0, late: 0, leave: 0, absent: 0 };
-  let workingDays = 0;
 
   for (let offset = leadingEmptyCells; offset >= 1; offset -= 1) {
     const prevKey = addDays(firstKey, -offset);
@@ -431,13 +573,7 @@ export function buildMobileAttendanceMonthMap(params: {
 
   for (let i = 1; i <= daysInMonth; i += 1) {
     const dateKey = `${month}-${String(i).padStart(2, '0')}`;
-    const sched = config.schedule[weekdayOfKey(dateKey)];
-    const isWeeklyOff = weekdayOfKey(dateKey) === 0 || !sched?.working;
     const hInfo = holidayByDate.get(dateKey);
-    const hasMandatoryHoliday = Boolean((hInfo && !hInfo.isOptional) || holidaysMap.has(dateKey));
-    if (!isWeeklyOff && !hasMandatoryHoliday) {
-      workingDays += 1;
-    }
 
     const entry = buildSingleCalendarDayEntry({
       dateKey,
@@ -449,18 +585,6 @@ export function buildMobileAttendanceMonthMap(params: {
       holidaysMap,
       config,
     });
-    if (!entry.isFuture) {
-      if (entry.dotKind === 'present') {
-        summary.present += 1;
-      } else if (entry.dotKind === 'late') {
-        summary.present += 1;
-        summary.late += 1;
-      } else if (entry.dotKind === 'approved_leave') {
-        summary.leave += 1;
-      } else if (entry.dotKind === 'absent') {
-        summary.absent += 1;
-      }
-    }
 
     days.push(entry);
     gridCells.push({ ...entry, inCurrentMonth: true });
@@ -482,17 +606,24 @@ export function buildMobileAttendanceMonthMap(params: {
     .filter((h) => isApprovedActiveHoliday(h) && h.date.startsWith(`${month}-`))
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const attendancePct = workingDays > 0 ? Math.min(100, Math.round((summary.present / workingDays) * 100)) : 0;
+  const computed = computeMonthlySummaryFromMaps({
+    month,
+    today,
+    joiningDate,
+    daysInMonth,
+    holidayByDate,
+    holidaysMap,
+    attendanceByDate,
+    approvedLeaveByDate,
+    config,
+  });
 
   return {
-    monthKey: month,
+    ...computed,
     leadingEmptyCells,
     days,
     gridCells,
     byDate,
-    summary,
-    workingDays,
-    attendancePct,
     monthHolidays,
   };
 }

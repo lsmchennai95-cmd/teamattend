@@ -8,6 +8,7 @@ import type {
   OfficeSettings,
   TamilCalendarDay,
 } from '@/types';
+import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
 import { requireSupabase } from './client';
 import { subscribeTable, toServiceError, type Unsubscribe, type WithId } from './realtime';
 
@@ -305,6 +306,7 @@ export async function saveHoliday(
   });
   if (error) throw toServiceError(error, 'Could not save holiday.');
   clearHolidayYearCache(input.date.slice(0, 4));
+  invalidateCalendarCache('holidays', [input.date.slice(0, 4)]);
 }
 
 export interface UpsertHolidayInput {
@@ -348,6 +350,7 @@ export async function upsertHolidayEntry(input: UpsertHolidayInput): Promise<voi
   });
   if (error) throw toServiceError(error, 'Could not save holiday.');
   clearHolidayYearCache(input.date.slice(0, 4));
+  invalidateCalendarCache('holidays', [input.date.slice(0, 4)]);
 }
 
 export interface HolidayImportRowPayload {
@@ -376,6 +379,7 @@ export async function importHolidaysBatch(
   });
   if (error) throw toServiceError(error, 'Could not import holidays.');
   clearHolidayYearCache();
+  invalidateCalendarCache('holidays');
   const res = (data ?? {}) as { inserted?: number; skipped?: number };
   return { inserted: Number(res.inserted ?? 0), skipped: Number(res.skipped ?? 0) };
 }
@@ -391,6 +395,7 @@ export async function approveAllPendingHolidays(
   });
   if (error) throw toServiceError(error, 'Could not bulk approve pending holidays.');
   clearHolidayYearCache();
+  invalidateCalendarCache('holidays', year ? [String(year)] : undefined);
   const res = (data ?? {}) as { approved?: number; skippedUnverified?: number };
   return {
     approved: Number(res.approved ?? 0),
@@ -411,6 +416,7 @@ export async function reviewHolidayApproval(
   });
   if (error) throw toServiceError(error, 'Could not review holiday approval.');
   clearHolidayYearCache();
+  invalidateCalendarCache('holidays');
 }
 
 export async function setHolidayActive(id: string, active: boolean): Promise<void> {

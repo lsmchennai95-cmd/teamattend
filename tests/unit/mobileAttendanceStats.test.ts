@@ -1,0 +1,330 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  buildMobileAttendanceMonthMap,
+  computeMonthlyAttendanceSummary,
+} from '@/features/attendance/utils/mobileCalendarMap';
+import { holidayMap } from '@/lib/normalize';
+import { DEFAULT_OFFICE_CONFIG, type OfficeConfig } from '@/lib/officeSettings';
+import { istInstant } from '@/lib/time';
+import type { WithId } from '@/services/supabase/realtime';
+import type { Attendance, Holiday, LeaveRecord } from '@/types';
+
+function makeWorkedDay(dateKey: string, inTime = '10:00', outTime = '19:00', isLate = false): WithId<Attendance> {
+  return {
+    id: `att-${dateKey}`,
+    employeeUid: 'emp-1',
+    attendanceDate: dateKey,
+    clockInAt: istInstant(dateKey, inTime).toISOString(),
+    clockOutAt: istInstant(dateKey, outTime).toISOString(),
+    status: isLate ? 'Late' : 'Present',
+    isLate,
+    lateMinutes: isLate ? 30 : 0,
+    workingMinutes: 480,
+  };
+}
+
+describe('Mobile Attendance Month stat cards & unified IST counting rules', () => {
+  it('computes Dec 2026 accurately: 26 working days, 14 present by 16 Dec, ignores future attendance', () => {
+    // Dec 2026: 31 days - 4 Sundays (6, 13, 20, 27) - 1 holiday (25 Dec Christmas) = 26 working days.
+    // From Dec 1 to Dec 16 (today): Dec 6 & Dec 13 are Sundays -> 14 working days.
+    const holidayRows: WithId<Holiday>[] = [
+      {
+        id: 'h-xmas',
+        date: '2026-12-25',
+        name: 'Christmas',
+        type: 'government',
+        category: 'religious',
+        isOptional: false,
+        approvalStatus: 'approved',
+        active: true,
+      },
+    ];
+
+    const decWorkingDatesUpTo16 = [
+      '2026-12-01',
+      '2026-12-02',
+      '2026-12-03',
+      '2026-12-04',
+      '2026-12-05',
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+    ];
+
+    const attendanceRows: WithId<Attendance>[] = [
+      ...decWorkingDatesUpTo16.map((d, idx) => {
+        if (idx === 1) return makeWorkedDay(d, '10:30', '19:00', true); // Late is subset of Present
+        if (idx === 2) return makeWorkedDay(d, '10:00', '13:00', false); // Half Day follows policy (< 4h -> counted present)
+        return makeWorkedDay(d);
+      }),
+      // Future attendance record should NEVER be counted in Present
+      makeWorkedDay('2026-12-18'),
+    ];
+
+    const hMap = holidayMap(holidayRows);
+    const sharedInput = {
+      month: '2026-12',
+      today: '2026-12-16',
+      joiningDate: '2026-12-01',
+      attendanceRows,
+      leaveRows: [],
+      holidayRows,
+      holidaysMap: hMap,
+      config: DEFAULT_OFFICE_CONFIG,
+    };
+
+    const summaryResult = computeMonthlyAttendanceSummary(sharedInput);
+    const model = buildMobileAttendanceMonthMap(sharedInput);
+
+    expect(summaryResult.workingDays).toBe(26);
+    expect(summaryResult.summary).toEqual({ present: 14, late: 1, leave: 0, absent: 0 });
+    expect(summaryResult.attendancePct).toBe(Math.round((14 / 26) * 100)); // 54%
+
+    expect(model.workingDays).toBe(summaryResult.workingDays);
+    expect(model.summary).toEqual(summaryResult.summary);
+    expect(model.attendancePct).toBe(summaryResult.attendancePct);
+  });
+
+  it('does not double-subtract an approved holiday on a Sunday and excludes Off days from leave/absent', () => {
+    const holidayRows: WithId<Holiday>[] = [
+      {
+        id: 'h-sun',
+        date: '2026-12-20',
+        name: 'Sunday Special',
+        type: 'government',
+        category: 'state',
+        isOptional: false,
+        approvalStatus: 'approved',
+        active: true,
+      },
+      {
+        id: 'h-xmas',
+        date: '2026-12-25',
+        name: 'Christmas',
+        type: 'government',
+        category: 'religious',
+        isOptional: false,
+        approvalStatus: 'approved',
+        active: true,
+      },
+    ];
+
+    // Legacy leave entry spanning Dec 24..26 (25 Dec is holiday) + Dec 20 Sunday: Off days excluded from Leave
+    const leaveRows: WithId<LeaveRecord>[] = [
+      {
+        id: 'lv-span',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-20',
+        endDate: '2026-12-20',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'Sunday overlap',
+        status: 'approved',
+        dates: ['2026-12-20', '2026-12-25'],
+      },
+      {
+        id: 'lv-work',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-24',
+        endDate: '2026-12-26',
+        leaveType: 'Multiple Days',
+        duration: 2,
+        reason: 'Year end',
+        status: 'approved',
+        dates: ['2026-12-24', '2026-12-25', '2026-12-26'],
+      },
+    ];
+
+    const res = computeMonthlyAttendanceSummary({
+      month: '2026-12',
+      today: '2026-12-31',
+      joiningDate: '2026-12-01',
+      attendanceRows: [],
+      leaveRows,
+      holidayRows,
+      holidaysMap: holidayMap(holidayRows),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    // 31 - 4 Sundays - 1 Friday holiday (25 Dec) = 26 (Dec 20 Sunday NOT double-subtracted!)
+    expect(res.workingDays).toBe(26);
+    // Dec 20 (Sunday) and Dec 25 (Christmas) are Off days: only Dec 24 & Dec 26 count toward Leave
+    expect(res.summary.leave).toBe(2);
+    // 26 working days minus 2 leave (Dec 24, 26) minus today Dec 31 (today without clock-in is not yet absent) = 23.
+    expect(res.summary.absent).toBe(23);
+  });
+
+  it('never counts future dates or today (without clock-in) as absent, and excludes pending leave from Leave count', () => {
+    const leaveRows: WithId<LeaveRecord>[] = [
+      {
+        id: 'lv-pend',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-02',
+        endDate: '2026-12-02',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'Pending',
+        status: 'pending',
+        dates: ['2026-12-02'],
+      },
+      {
+        id: 'lv-half',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-03',
+        endDate: '2026-12-03',
+        leaveType: 'Half Day',
+        duration: 0.5,
+        reason: 'Morning errand',
+        status: 'approved',
+        dates: ['2026-12-03'],
+      },
+    ];
+
+    const attendanceRows: WithId<Attendance>[] = [
+      makeWorkedDay('2026-12-01'),
+      // Worked afternoon on half-day leave date: counts Present + 0.5 Leave, not Absent
+      makeWorkedDay('2026-12-03', '14:00', '19:00', false),
+      // Imported Absent placeholder (no clockInAt) on Dec 4: must NOT count as Present
+      {
+        id: 'att-abs',
+        employeeUid: 'emp-1',
+        attendanceDate: '2026-12-04',
+        clockInAt: undefined,
+        clockOutAt: null,
+        status: 'Absent',
+        isLate: false,
+        lateMinutes: 0,
+        workingMinutes: 0,
+      },
+    ];
+
+    // Today = 2026-12-04 (Friday). Past working days = Dec 1, 2, 3. Future = Dec 5..31.
+    const model = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-04',
+      joiningDate: '2026-12-01',
+      attendanceRows,
+      leaveRows,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    // Pending leave shows hollow ring on calendar, does not count in Leave, and Dec 2 is past working day with no attendance/approved leave -> Absent
+    expect(model.byDate.get('2026-12-02')?.dotKind).toBe('pending_leave');
+    expect(model.summary.leave).toBe(0.5);
+    expect(model.summary.present).toBe(2); // Dec 1 + Dec 3 (not Dec 4 imported absent)
+    expect(model.summary.absent).toBe(1); // Only Dec 2 (Dec 4 is today, Dec 5+ are future)
+    expect(model.byDate.get('2026-12-10')?.dotKind).toBeNull();
+  });
+
+  it('handles Saturdays according to office policy (working by default, excluded when off in policy)', () => {
+    // Saturday 2026-12-05
+    const satWorked = makeWorkedDay('2026-12-05', '10:05', '15:00', false);
+    const leaveRows: WithId<LeaveRecord>[] = [
+      {
+        id: 'lv-sat',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-12',
+        endDate: '2026-12-12',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'Saturday leave',
+        status: 'approved',
+        dates: ['2026-12-12'],
+      },
+    ];
+
+    // 1) Default policy: Saturdays work (Dec 2026 has 4 Sundays, 0 holidays => 27 working days; Dec 5 present, Dec 12 leave)
+    const defaultRes = computeMonthlyAttendanceSummary({
+      month: '2026-12',
+      today: '2026-12-15',
+      joiningDate: '2026-12-01',
+      attendanceRows: [satWorked],
+      leaveRows,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    expect(defaultRes.workingDays).toBe(27);
+    expect(defaultRes.summary.present).toBe(1);
+    expect(defaultRes.summary.leave).toBe(1);
+    // Past working days Dec 1..14 = 12 working days (excluding Sun 6, Sun 13): 1 present + 1 leave => 10 absent
+    expect(defaultRes.summary.absent).toBe(10);
+
+    // 2) Five-day week policy: Saturday schedule working = false (Dec 2026 has 4 Sundays + 4 Saturdays = 23 working days)
+    const fiveDayConfig: OfficeConfig = {
+      ...DEFAULT_OFFICE_CONFIG,
+      schedule: DEFAULT_OFFICE_CONFIG.schedule.map((d, idx) => (idx === 6 ? { ...d, working: false } : d)),
+    };
+
+    const fiveDayRes = computeMonthlyAttendanceSummary({
+      month: '2026-12',
+      today: '2026-12-15',
+      joiningDate: '2026-12-01',
+      attendanceRows: [satWorked],
+      leaveRows,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: fiveDayConfig,
+    });
+
+    expect(fiveDayRes.workingDays).toBe(23);
+    // Saturday is an Off day -> neither leave nor attendance/absent counted in totals
+    expect(fiveDayRes.summary.leave).toBe(0);
+    expect(fiveDayRes.summary.absent).toBe(10); // Dec 1-4 (4) + Dec 7-11 (5) + Dec 14 (1) = 10 Mon-Fri days before Dec 15
+  });
+
+  it('renders stat cards as count /total with #64748B 13px semibold styling and per-month recompute cache', () => {
+    const calComp = readFileSync(
+      path.resolve('src/features/attendance/components/MobileAttendanceCalendar.tsx'),
+      'utf8',
+    );
+    const css = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
+    const cacheHook = readFileSync(
+      path.resolve('src/features/attendance/hooks/useAttendanceCalendarData.ts'),
+      'utf8',
+    );
+
+    expect(calComp).toContain('m-att-stat-metric');
+    expect(calComp).toContain('m-att-stat-total');
+    expect(calComp).toContain('resolvedLateAllowance');
+    expect(calComp).toContain('balanceAvailable');
+
+    expect(css).toContain('.m-att-stat-total');
+    expect(css).toContain('color: #64748b;');
+    expect(css).toContain('font-size: 13px;');
+    expect(css).toContain('font-weight: 600;');
+
+    expect(cacheHook).toContain('monthModelCacheRef');
+    expect(cacheHook).toContain('getCachedMonthModel');
+    expect(cacheHook).toContain('subscribeCalendarCacheInvalidation');
+
+    const homeComp = readFileSync(
+      path.resolve('src/features/dashboard/employee/EmployeeHomeMobile.tsx'),
+      'utf8',
+    );
+    const homeStatCard = readFileSync(
+      path.resolve('src/features/dashboard/employee/components/home/StatCard.tsx'),
+      'utf8',
+    );
+    expect(homeComp).toContain('computeMonthlyAttendanceSummary');
+    expect(homeComp).not.toContain('countWorkingDaysSoFar');
+    expect(homeComp).not.toContain('attendanceStats');
+    expect(homeComp).toContain('total={String(totalWorkingDays)}');
+    expect(homeComp).toContain("total={balance.balance ? fmtDays(remainingBalance) : '—'}");
+    expect(homeComp).toContain('total={String(freeAllowance)}');
+    expect(homeStatCard).toContain('m-hstat-metric');
+    expect(homeStatCard).toContain('m-hstat-total');
+    expect(css).toContain('.m-hstat-total');
+  });
+});

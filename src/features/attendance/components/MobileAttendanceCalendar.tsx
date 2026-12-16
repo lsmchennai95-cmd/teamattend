@@ -30,6 +30,7 @@ import {
   currentWeekBounds,
   type CalendarDotKind,
   type MobileCalendarDayEntry,
+  type MobileMonthCalendarModel,
 } from '../utils/mobileCalendarMap';
 import { DayDetailSheet } from './DayDetailSheet';
 import { DiyaIcon, HolidayCategoryIcon } from './HolidayIcons';
@@ -52,14 +53,22 @@ const FILTER_OPTIONS: ReadonlyArray<{ id: CalendarStatusFilter; label: string }>
   { id: 'holiday', label: 'Holidays' },
 ];
 
-const fmtDayCount = (n: number): string => `${n} ${n === 1 ? 'day' : 'days'}`;
+const fmtStatNum = (n: number): string => {
+  const clean = Math.round(n * 100) / 100;
+  return Number.isInteger(clean) ? String(clean) : String(clean);
+};
+
+const fmtDayCount = (n: number): string => {
+  const formatted = fmtStatNum(n);
+  return `${formatted} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
+};
 
 function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatusFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'present') return day.dotKind === 'present' || day.dotKind === 'late';
   if (filter === 'late') return day.dotKind === 'late';
   if (filter === 'leave') return day.kind === 'leave' || day.indicators.includes('pending_leave');
-  if (filter === 'absent') return day.dotKind === 'absent';
+  if (filter === 'absent') return day.dotKind === 'absent' || day.indicators.includes('absent');
   if (filter === 'holiday') return day.kind === 'holiday';
   return true;
 }
@@ -96,7 +105,9 @@ export function MobileAttendanceCalendar({
   holidaysMap,
   config,
   balanceAvailable,
+  lateAllowance,
   policySummary,
+  monthModel: externalMonthModel,
   tamilDaysByDate,
   showTamilCalendar = true,
   loading,
@@ -117,7 +128,14 @@ export function MobileAttendanceCalendar({
   holidaysMap: HolidayMap;
   config: OfficeConfig;
   balanceAvailable: number | null;
-  policySummary?: { name: string; monthlyCredit: number; carryForwardEnabled: boolean } | null;
+  lateAllowance?: number | null;
+  policySummary?: {
+    name: string;
+    monthlyCredit: number;
+    carryForwardEnabled: boolean;
+    allowedLateCount?: number;
+  } | null;
+  monthModel?: MobileMonthCalendarModel;
   tamilDaysByDate?: ReadonlyMap<string, TamilCalendarDay>;
   showTamilCalendar?: boolean;
   loading: boolean;
@@ -156,21 +174,34 @@ export function MobileAttendanceCalendar({
   };
 
   const monthKey = month.format('YYYY-MM');
+  const resolvedLateAllowance =
+    lateAllowance !== undefined ? lateAllowance : (policySummary?.allowedLateCount ?? null);
 
-  const model = useMemo(
-    () =>
-      buildMobileAttendanceMonthMap({
-        month: monthKey,
-        today,
-        joiningDate: profile?.joiningDate,
-        attendanceRows,
-        leaveRows,
-        holidayRows,
-        holidaysMap,
-        config,
-      }),
-    [monthKey, today, profile?.joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config],
-  );
+  const model = useMemo(() => {
+    if (externalMonthModel && externalMonthModel.monthKey === monthKey) {
+      return externalMonthModel;
+    }
+    return buildMobileAttendanceMonthMap({
+      month: monthKey,
+      today,
+      joiningDate: profile?.joiningDate,
+      attendanceRows,
+      leaveRows,
+      holidayRows,
+      holidaysMap,
+      config,
+    });
+  }, [
+    externalMonthModel,
+    monthKey,
+    today,
+    profile?.joiningDate,
+    attendanceRows,
+    leaveRows,
+    holidayRows,
+    holidaysMap,
+    config,
+  ]);
 
   const weekBounds = useMemo(() => currentWeekBounds(selectedDate), [selectedDate]);
 
@@ -461,7 +492,10 @@ export function MobileAttendanceCalendar({
                 <CheckCircle2 size={14} />
               </span>
               <span className="m-att-stat-label">Present</span>
-              <strong className="m-att-stat-value">{model.summary.present}</strong>
+              <span className="m-att-stat-metric">
+                <strong className="m-att-stat-value">{fmtStatNum(model.summary.present)}</strong>
+                <span className="m-att-stat-total"> /{fmtStatNum(model.workingDays)}</span>
+              </span>
               <span className="m-att-stat-bar" aria-hidden="true" />
             </button>
 
@@ -475,7 +509,12 @@ export function MobileAttendanceCalendar({
                 <Clock3 size={14} />
               </span>
               <span className="m-att-stat-label">Late</span>
-              <strong className="m-att-stat-value">{model.summary.late}</strong>
+              <span className="m-att-stat-metric">
+                <strong className="m-att-stat-value">{fmtStatNum(model.summary.late)}</strong>
+                <span className="m-att-stat-total">
+                  {` /${resolvedLateAllowance === null ? '—' : fmtStatNum(resolvedLateAllowance)}`}
+                </span>
+              </span>
               <span className="m-att-stat-bar" aria-hidden="true" />
             </button>
 
@@ -489,7 +528,12 @@ export function MobileAttendanceCalendar({
                 <Leaf size={14} />
               </span>
               <span className="m-att-stat-label">Leave</span>
-              <strong className="m-att-stat-value">{model.summary.leave}</strong>
+              <span className="m-att-stat-metric">
+                <strong className="m-att-stat-value">{fmtStatNum(model.summary.leave)}</strong>
+                <span className="m-att-stat-total">
+                  {` /${balanceAvailable === null ? '—' : fmtStatNum(balanceAvailable)}`}
+                </span>
+              </span>
               <span className="m-att-stat-bar" aria-hidden="true" />
             </button>
 
@@ -503,7 +547,10 @@ export function MobileAttendanceCalendar({
                 <XCircle size={14} />
               </span>
               <span className="m-att-stat-label">Absent</span>
-              <strong className="m-att-stat-value">{model.summary.absent}</strong>
+              <span className="m-att-stat-metric">
+                <strong className="m-att-stat-value">{fmtStatNum(model.summary.absent)}</strong>
+                <span className="m-att-stat-total"> /{fmtStatNum(model.workingDays)}</span>
+              </span>
               <span className="m-att-stat-bar" aria-hidden="true" />
             </button>
           </div>

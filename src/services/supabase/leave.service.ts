@@ -21,6 +21,7 @@ import type {
   LedgerTransaction,
   MonthlySummary,
 } from '@/types';
+import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
 import { requireSupabase } from './client';
 import { fetchAllEmployees, resolveEmployeeDbId } from './employees.service';
 import { loadAllPolicies } from './leave-policy.service';
@@ -300,6 +301,7 @@ export async function submitLeaveRequest(
     p_exclude_holidays: ctx.excludeHolidays,
   });
   if (error) throw toServiceError(error, 'Could not submit leave request.');
+  invalidateCalendarCache('leave');
   return String((data as { id?: string } | null)?.id ?? '');
 }
 
@@ -318,6 +320,7 @@ export async function reviewLeaveRequest(
     p_note: note.trim(),
   });
   if (error) throw toServiceError(error, `Could not ${decision === 'approved' ? 'approve' : 'reject'} leave request.`);
+  invalidateCalendarCache('leave');
 }
 
 export async function cancelLeaveRequest(
@@ -334,6 +337,7 @@ export async function cancelLeaveRequest(
     p_reason: reason.trim(),
   });
   if (error) throw toServiceError(error, 'Could not cancel leave request.');
+  invalidateCalendarCache('leave');
 }
 
 export async function correctLeave(

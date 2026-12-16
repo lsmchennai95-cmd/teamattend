@@ -7,7 +7,6 @@ import { requireSupabase, supabase } from '@/services/supabase/client';
 import { fetchMyLeaveRange } from '@/services/supabase/leave.service';
 import {
   clearHolidayYearCache,
-  clearTamilCalendarCache,
   fetchHolidaysForYear,
   fetchTamilCalendarRange,
   type HolidayWithDbId,
@@ -15,15 +14,16 @@ import {
 import type { WithId } from '@/services/supabase/realtime';
 import type { Attendance, Holiday, LeaveRecord, TamilCalendarDay } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
+import {
+  invalidateAttendanceCalendarMonths,
+  subscribeCalendarCacheInvalidation,
+} from '../utils/calendarCacheBus';
+import {
+  buildMobileAttendanceMonthMap,
+  type MobileMonthCalendarModel,
+} from '../utils/mobileCalendarMap';
 
-const calendarInvalidationListeners = new Set<(months?: string[]) => void>();
-
-/** Broadcasts attendance cache invalidation across mounted mobile calendar hooks (e.g. after Excel import/undo). */
-export function invalidateAttendanceCalendarMonths(months?: string[]): void {
-  for (const listener of calendarInvalidationListeners) {
-    listener(months);
-  }
-}
+export { invalidateAttendanceCalendarMonths };
 
 /**
  * Fetches and caches employee attendance & leave per month (`YYYY-MM`) and approved active holidays
@@ -49,8 +49,10 @@ export function useAttendanceCalendarData({
   const leaveCacheRef = useRef(new Map<string, WithId<LeaveRecord>[]>());
   const tamilCacheRef = useRef(new Map<string, TamilCalendarDay[]>());
   const holidayCacheRef = useRef(new Map<string, HolidayWithDbId[]>());
+  const monthModelCacheRef = useRef(new Map<string, { sig: string; model: MobileMonthCalendarModel }>());
   const inFlightMonthsRef = useRef(new Set<string>());
   const inFlightYearsRef = useRef(new Set<string>());
+  const dataEpochRef = useRef(0);
 
   const [version, setVersion] = useState(0);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -65,23 +67,51 @@ export function useAttendanceCalendarData({
   useEffect(() => {
     attendanceCacheRef.current.clear();
     leaveCacheRef.current.clear();
+    monthModelCacheRef.current.clear();
     inFlightMonthsRef.current.clear();
+    dataEpochRef.current += 1;
     setVersion((v) => v + 1);
   }, [uid]);
 
   useEffect(() => {
-    const handler = (months?: string[]) => {
-      if (!months || months.length === 0) {
-        attendanceCacheRef.current.clear();
-      } else if (uid) {
-        for (const m of months) attendanceCacheRef.current.delete(`${uid}:${m}`);
+    return subscribeCalendarCacheInvalidation(({ scope, keys }) => {
+      if (scope === 'attendance' || scope === 'all') {
+        if (!keys || keys.length === 0) {
+          attendanceCacheRef.current.clear();
+          monthModelCacheRef.current.clear();
+        } else {
+          for (const m of keys) {
+            if (uid) attendanceCacheRef.current.delete(`${uid}:${m}`);
+            monthModelCacheRef.current.delete(m);
+          }
+        }
       }
+      if (scope === 'leave' || scope === 'all') {
+        if (!keys || keys.length === 0) {
+          leaveCacheRef.current.clear();
+          monthModelCacheRef.current.clear();
+        } else {
+          for (const m of keys) {
+            if (uid) leaveCacheRef.current.delete(`${uid}:${m}`);
+            monthModelCacheRef.current.delete(m);
+          }
+        }
+      }
+      if (scope === 'holidays' || scope === 'all') {
+        if (!keys || keys.length === 0) {
+          holidayCacheRef.current.clear();
+          clearHolidayYearCache();
+        } else {
+          for (const yr of keys) {
+            holidayCacheRef.current.delete(yr);
+            clearHolidayYearCache(yr);
+          }
+        }
+        monthModelCacheRef.current.clear();
+      }
+      dataEpochRef.current += 1;
       setRefreshNonce((n) => n + 1);
-    };
-    calendarInvalidationListeners.add(handler);
-    return () => {
-      calendarInvalidationListeners.delete(handler);
-    };
+    });
   }, [uid]);
 
   // Fetch any uncached months needed by the visible view.
@@ -120,6 +150,7 @@ export function useAttendanceCalendarData({
             attendanceCacheRef.current.set(cacheKey, attRows);
             leaveCacheRef.current.set(cacheKey, leaveRows);
             tamilCacheRef.current.set(monthKey, tamilRows);
+            monthModelCacheRef.current.delete(monthKey);
           }
         } finally {
           inFlightMonthsRef.current.delete(cacheKey);
@@ -128,6 +159,7 @@ export function useAttendanceCalendarData({
     )
       .then(() => {
         if (active) {
+          dataEpochRef.current += 1;
           setLoadingMonths(false);
           setVersion((v) => v + 1);
         }
@@ -166,6 +198,7 @@ export function useAttendanceCalendarData({
           const rows = await fetchHolidaysForYear(yr);
           if (active) {
             holidayCacheRef.current.set(yr, rows);
+            monthModelCacheRef.current.clear();
           }
         } finally {
           inFlightYearsRef.current.delete(yr);
@@ -174,6 +207,7 @@ export function useAttendanceCalendarData({
     )
       .then(() => {
         if (active) {
+          dataEpochRef.current += 1;
           setLoadingYears(false);
           setVersion((v) => v + 1);
         }
@@ -199,24 +233,32 @@ export function useAttendanceCalendarData({
       .channel(`ta-att-cal-${uid}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => {
         attendanceCacheRef.current.clear();
+        monthModelCacheRef.current.clear();
+        dataEpochRef.current += 1;
         setRefreshNonce((n) => n + 1);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_corrections' }, () => {
         attendanceCacheRef.current.clear();
+        monthModelCacheRef.current.clear();
+        dataEpochRef.current += 1;
         setRefreshNonce((n) => n + 1);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, () => {
         leaveCacheRef.current.clear();
+        monthModelCacheRef.current.clear();
+        dataEpochRef.current += 1;
         setRefreshNonce((n) => n + 1);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'holidays' }, () => {
         holidayCacheRef.current.clear();
+        monthModelCacheRef.current.clear();
         clearHolidayYearCache();
+        dataEpochRef.current += 1;
         setRefreshNonce((n) => n + 1);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tamil_calendar_days' }, () => {
         tamilCacheRef.current.clear();
-        clearTamilCalendarCache();
+        dataEpochRef.current += 1;
         setRefreshNonce((n) => n + 1);
       });
     channel.subscribe();
@@ -232,13 +274,14 @@ export function useAttendanceCalendarData({
         attendanceCacheRef.current.delete(`${uid}:${m}`);
         leaveCacheRef.current.delete(`${uid}:${m}`);
         tamilCacheRef.current.delete(m);
-        clearTamilCalendarCache(m);
+        monthModelCacheRef.current.delete(m);
       }
     }
     for (const yr of neededYears) {
       holidayCacheRef.current.delete(yr);
       clearHolidayYearCache(yr);
     }
+    dataEpochRef.current += 1;
     setError(null);
     setRefreshNonce((n) => n + 1);
   }, [uid, neededMonths, neededYears]);
@@ -309,12 +352,62 @@ export function useAttendanceCalendarData({
         tamilCacheRef.current.has(m),
     );
 
+  const configSig = useMemo(
+    () =>
+      `${config.halfDayMaxHours ?? 'none'}|${config.breakDeductAfterHours}|${config.schedule
+        .map((d) => `${d.working ? 1 : 0}:${d.start}-${d.end}:${d.graceMinutes}:${d.breakMinutes}`)
+        .join(',')}`,
+    [config],
+  );
+
+  const getCachedMonthModel = useCallback(
+    (monthKey: string, joiningDate?: string): MobileMonthCalendarModel => {
+      const monthAttRows = uid
+        ? (attendanceCacheRef.current.get(`${uid}:${monthKey}`) ?? []).map((row) =>
+            attendanceView(row, config, holidaysMap, today),
+          )
+        : [];
+      const monthLeaveRows = uid ? (leaveCacheRef.current.get(`${uid}:${monthKey}`) ?? []) : [];
+      const sig = [
+        uid ?? 'anon',
+        today,
+        joiningDate ?? '',
+        configSig,
+        dataEpochRef.current,
+        holidayRows.length,
+        monthAttRows.length,
+        monthLeaveRows.length,
+      ].join('|');
+
+      const cached = monthModelCacheRef.current.get(monthKey);
+      if (cached && cached.sig === sig) {
+        return cached.model;
+      }
+
+      const computed = buildMobileAttendanceMonthMap({
+        month: monthKey,
+        today,
+        joiningDate,
+        attendanceRows: monthAttRows.length > 0 ? monthAttRows : attendanceRows,
+        leaveRows: monthLeaveRows.length > 0 ? monthLeaveRows : leaveRows,
+        holidayRows,
+        holidaysMap,
+        config,
+      });
+      monthModelCacheRef.current.set(monthKey, { sig, model: computed });
+      return computed;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [uid, today, config, configSig, holidaysMap, holidayRows, attendanceRows, leaveRows, version],
+  );
+
   return {
     attendanceRows,
     leaveRows,
     holidayRows,
     holidaysMap,
     tamilDaysByDate,
+    getCachedMonthModel,
     loading: (!hasCachedMonth && loadingMonths) || (holidayRows.length === 0 && loadingYears),
     error,
     retry,
