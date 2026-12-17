@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BellRing, CalendarCheck2, Clock3, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { BottomSheet, StatusChip } from '@/components/mobile';
@@ -22,7 +23,12 @@ import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { dayType } from '@/lib/attendanceRules';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { monthFirst, monthLast, monthOfKey, parseHHmm, weekdayOfKey } from '@/lib/time';
-import { ThemeArt } from '@/components/home/themes';
+import {
+  ChristmasBackground,
+  ChristmasHeroDecor,
+  ChristmasSummarySprig,
+  ThemeArt,
+} from '@/components/home/themes';
 import { formatTime, toJsDate } from '@/utils/date';
 import {
   GreetingBlock,
@@ -31,7 +37,7 @@ import {
   StatCard,
   WeekStrip,
 } from './components/home';
-import { getHomeTheme } from './utils/homeTheme';
+import { resolveHomeTheme } from './utils/homeTheme';
 
 const NOTIF_SEEN_KEY = 'ta.homeNotifSeenCount';
 
@@ -68,7 +74,8 @@ function buildShiftMeta(
 }
 
 export default function EmployeeHomeMobile() {
-  const { profile, user } = useSession();
+  const { profile, user, claims } = useSession();
+  const [searchParams] = useSearchParams();
   const today = useOfficeToday();
   const currentMonth = monthOfKey(today);
   const first = monthFirst(currentMonth);
@@ -236,7 +243,17 @@ export default function EmployeeHomeMobile() {
 
   const shiftMeta = buildShiftMeta(today, config, holidays);
   const jobTitle = profile?.employmentType || profile?.department || 'Team Member';
-  const themeMeta = useMemo(() => getHomeTheme(today, holidayRows), [today, holidayRows]);
+  const allowThemePreview = import.meta.env.DEV || claims.isSuperAdmin;
+  const previewThemeParam = searchParams.get('theme');
+  const themeMeta = useMemo(
+    () =>
+      resolveHomeTheme(today, holidayRows, {
+        previewParam: previewThemeParam,
+        allowPreview: allowThemePreview,
+      }),
+    [today, holidayRows, previewThemeParam, allowThemePreview],
+  );
+  const isChristmasTheme = themeMeta.theme === 'christmas';
 
   const checkInDateObj = activeTodayRow?.clockInAt ? toJsDate(activeTodayRow.clockInAt) : null;
   const clockInMs = checkInDateObj ? checkInDateObj.getTime() : null;
@@ -251,6 +268,7 @@ export default function EmployeeHomeMobile() {
 
   return (
     <div className={`m-home-page theme-${themeMeta.theme}`}>
+      {isChristmasTheme && <ChristmasBackground />}
       <HomeHeader
         name={profile?.name}
         photoUrl={photoUrl}
@@ -274,6 +292,7 @@ export default function EmployeeHomeMobile() {
           value={fmtDays(presentDays)}
           total={String(totalWorkingDays)}
           subtext="Present Days"
+          cornerArt={isChristmasTheme ? <ChristmasSummarySprig /> : undefined}
           loading={rangeAttendance.loading || todayRow.loading || leave.loading || configLoading}
           error={rangeAttendance.error ?? todayRow.error ?? configError}
           onRetry={() => {
@@ -330,6 +349,7 @@ export default function EmployeeHomeMobile() {
         checkOutText={checkOutText}
         totalMinutes={totalMinutes}
         blockedReason={clock.blockedReason}
+        decorations={isChristmasTheme ? <ChristmasHeroDecor /> : undefined}
         busy={clock.busy}
         loading={todayRow.loading || configLoading}
         error={todayRow.error ?? configError}

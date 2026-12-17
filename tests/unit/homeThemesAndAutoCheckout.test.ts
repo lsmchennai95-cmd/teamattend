@@ -1,24 +1,32 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getHomeTheme } from '@/features/dashboard/employee/utils/homeTheme';
+import { getHomeTheme, resolveHomeTheme } from '@/features/dashboard/employee/utils/homeTheme';
 import { evaluateAutoCheckout } from '@/lib/autoCheckout';
 import { DEFAULT_OFFICE_CONFIG, normalizeOfficeSettings, validateOfficeConfig } from '@/lib/officeSettings';
 import { istInstant } from '@/lib/time';
 
 describe('Home seasonal & festival theme resolver', () => {
-  it('returns winter with no festival chip on 16 December', () => {
-    const res = getHomeTheme('2026-12-16', [
-      { date: '2026-12-25', name: 'Christmas Day', theme: 'christmas', active: true },
-    ]);
-    expect(res.theme).toBe('winter');
-    expect(res.festivalChip).toBeNull();
+  it('returns christmas for the entire month of December (1 Dec – 31 Dec IST)', () => {
+    for (const dateKey of ['2026-12-01', '2026-12-17', '2026-12-25', '2026-12-31']) {
+      const res = getHomeTheme(dateKey, []);
+      expect(res.theme).toBe('christmas');
+      expect(res.festivalChip).toBe('Merry Christmas');
+    }
   });
 
-  it('returns christmas with Merry Christmas chip on 23 December', () => {
-    const res = getHomeTheme('2026-12-23', []);
+  it('gives christmas priority throughout December even with other holidays configured', () => {
+    const res = getHomeTheme('2026-12-17', [
+      { date: '2026-12-18', name: 'Diwali Special', theme: 'diwali', active: true },
+    ]);
     expect(res.theme).toBe('christmas');
     expect(res.festivalChip).toBe('Merry Christmas');
+  });
+
+  it('falls back to winter on 1 January after December ends', () => {
+    const res = getHomeTheme('2027-01-01', []);
+    expect(res.theme).toBe('winter');
+    expect(res.festivalChip).toBeNull();
   });
 
   it('activates Diwali theme 3 days before through the Diwali holiday date', () => {
@@ -36,10 +44,38 @@ describe('Home seasonal & festival theme resolver', () => {
   });
 
   it('matches all India seasons accurately without overlapping gaps', () => {
-    expect(getHomeTheme('2026-02-20').theme).toBe('spring');
-    expect(getHomeTheme('2026-05-10').theme).toBe('summer');
-    expect(getHomeTheme('2026-07-15').theme).toBe('monsoon');
+    expect(getHomeTheme('2026-01-01').theme).toBe('winter');
+    expect(getHomeTheme('2026-02-14').theme).toBe('winter');
+    expect(getHomeTheme('2026-02-15').theme).toBe('spring');
+    expect(getHomeTheme('2026-03-31').theme).toBe('spring');
+    expect(getHomeTheme('2026-04-01').theme).toBe('summer');
+    expect(getHomeTheme('2026-06-14').theme).toBe('summer');
+    expect(getHomeTheme('2026-06-15').theme).toBe('monsoon');
+    expect(getHomeTheme('2026-09-30').theme).toBe('monsoon');
     expect(getHomeTheme('2026-10-15').theme).toBe('winter');
+    expect(getHomeTheme('2026-11-30').theme).toBe('winter');
+  });
+
+  it('applies ?theme= preview override only when allowPreview is true and ignores invalid values', () => {
+    expect(
+      resolveHomeTheme('2026-05-10', [], { previewParam: 'christmas', allowPreview: true }).theme,
+    ).toBe('christmas');
+    expect(
+      resolveHomeTheme('2026-12-17', [], { previewParam: 'winter', allowPreview: true }).theme,
+    ).toBe('winter');
+    expect(
+      resolveHomeTheme('2026-05-10', [], { previewParam: 'christmas', allowPreview: false }).theme,
+    ).toBe('summer');
+    expect(
+      resolveHomeTheme('2026-05-10', [], { previewParam: 'unknown', allowPreview: true }).theme,
+    ).toBe('summer');
+
+    const homeSource = readFileSync(
+      path.resolve('src/features/dashboard/employee/EmployeeHomeMobile.tsx'),
+      'utf8',
+    );
+    expect(homeSource).toContain('import.meta.env.DEV || claims.isSuperAdmin');
+    expect(homeSource).toContain("searchParams.get('theme')");
   });
 });
 

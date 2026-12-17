@@ -48,7 +48,10 @@
 }
 
 .m-shell:has(.m-home-page.theme-christmas) {
-  background: linear-gradient(180deg, #edf8f3, #fbf6f9);
+  --xmas-u: clamp(0.923077px, 0.25641026vw, 1.102564px);
+  --xmas-v: min(var(--xmas-u), 0.11848341dvh);
+  --xmas-f: min(var(--xmas-u), var(--xmas-v));
+  background: linear-gradient(180deg, #e6ebf8 0%, #eff1fb 50%, #f5f4fc 100%);
 }
 
 .m-main:has(.m-home-page) {
@@ -5189,4 +5192,803 @@
   font-size: 15px;
   font-weight: 600;
   color: #4b4a7a;
+}
+
+/* ==========================================================================
+   Christmas Theme — Employee Home Page ONLY
+   Scoped strictly under .theme-christmas / :has(.m-home-page.theme-christmas)
+   so the default and all other seasonal themes stay untouched.
+   ========================================================================== */
+.m-main:has(.m-home-page.theme-christmas) {
+  padding: max(calc(62 * var(--xmas-v)), env(safe-area-inset-top, 0px))
+    calc(14 * var(--xmas-u))
+    calc(130 * var(--xmas-v) + env(safe-area-inset-bottom, 0px));
+  gap: 0;
+}
+
+.m-home-page.theme-christmas {
+  position: relative;
+  gap: 0;
+  padding-bottom: 0;
+}
+
+.m-home-page.theme-christmas > :not(.m-xmas-bg) {
+  position: relative;
+  z-index: 2;
+}
+
+/* ---------- Fixed Background Atmosphere ---------- */
+.m-xmas-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  background: linear-gradient(180deg, #e6ebf8 0%, #eff1fb 50%, #f5f4fc 100%);
+}
+
+.m-xmas-fog {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 72%);
+  filter: blur(18px);
+}
+
+.m-xmas-fog-tr {
+  top: calc(-40 * var(--xmas-u));
+  right: calc(-30 * var(--xmas-u));
+  width: calc(260 * var(--xmas-u));
+  height: calc(220 * var(--xmas-u));
+}
+
+.m-xmas-fog-l {
+  top: calc(110 * var(--xmas-u));
+  left: calc(-65 * var(--xmas-u));
+  width: calc(230 * var(--xmas-u));
+  height: calc(230 * var(--xmas-u));
+  opacity: 0.88;
+}
+
+.m-xmas-fog-mid {
+  top: calc(155 * var(--xmas-u));
+  right: calc(-45 * var(--xmas-u));
+  width: calc(210 * var(--xmas-u));
+  height: calc(180 * var(--xmas-u));
+  opacity: 0.72;
+}
+
+.m-xmas-bokeh {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 226, 150, 0.75) 0%, rgba(255, 226, 150, 0) 70%);
+}
+
+.m-xmas-bokeh-1 {
+  top: calc(52 * var(--xmas-u));
+  right: calc(74 * var(--xmas-u));
+  width: calc(26 * var(--xmas-u));
+  height: calc(26 * var(--xmas-u));
+}
+
+.m-xmas-bokeh-2 {
+  top: calc(126 * var(--xmas-u));
+  right: calc(116 * var(--xmas-u));
+  width: calc(18 * var(--xmas-u));
+  height: calc(18 * var(--xmas-u));
+}
+
+.m-xmas-bokeh-3 {
+  top: calc(144 * var(--xmas-u));
+  right: calc(20 * var(--xmas-u));
+  width: calc(22 * var(--xmas-u));
+  height: calc(22 * var(--xmas-u));
+}
+
+.m-xmas-top-pine {
+  position: absolute;
+  top: calc(-14 * var(--xmas-v));
+  right: calc(-14 * var(--xmas-u));
+  width: calc(238 * var(--xmas-u));
+  max-width: none;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.m-xmas-snow-footer {
+  position: absolute;
+  bottom: -6px;
+  left: -3%;
+  width: 106%;
+  max-width: none;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  clip-path: inset(0 0 0 5%);
+}
+
+/* ---------- 1. Header ---------- */
+.m-home-page.theme-christmas .m-home-header {
+  z-index: 4;
+  height: calc(44 * var(--xmas-v));
+  min-height: calc(44 * var(--xmas-v));
+  gap: calc(10 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-home-brand {
+  gap: calc(10 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-home-brand-tile {
+  width: calc(41 * var(--xmas-u));
+  height: calc(41 * var(--xmas-u));
+  border-radius: calc(12 * var(--xmas-u));
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: #ffffff;
+  box-shadow: 0 calc(4 * var(--xmas-u)) calc(12 * var(--xmas-u)) rgba(91, 63, 214, 0.1);
+}
+
+.m-home-page.theme-christmas .m-home-brand-mark {
+  width: calc(31 * var(--xmas-u));
+  height: calc(31 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-home-brand-name {
+  font-size: calc(20 * var(--xmas-u));
+  font-weight: 800;
+  line-height: 1.1;
+  color: #1b1458;
+}
+
+.m-home-page.theme-christmas .m-home-brand-tagline {
+  font-size: calc(11 * var(--xmas-u));
+  font-weight: 600;
+  line-height: 1.2;
+  color: #2f2a9e;
+}
+
+.m-home-page.theme-christmas .m-home-actions {
+  gap: calc(8 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-home-bell-btn {
+  width: calc(39 * var(--xmas-u));
+  height: calc(39 * var(--xmas-u));
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: #ffffff;
+  color: #14123a;
+  box-shadow: 0 calc(4 * var(--xmas-u)) calc(12 * var(--xmas-u)) rgba(20, 18, 58, 0.1);
+}
+
+.m-home-page.theme-christmas .m-home-avatar {
+  width: calc(41 * var(--xmas-u));
+  height: calc(41 * var(--xmas-u));
+  background: #14123a;
+  color: #ffffff;
+  font-size: calc(15 * var(--xmas-u));
+  font-weight: 700;
+  box-shadow: 0 calc(4 * var(--xmas-u)) calc(12 * var(--xmas-u)) rgba(20, 18, 58, 0.16);
+}
+
+/* ---------- 2. Greeting ---------- */
+.m-home-page.theme-christmas .m-greeting-block {
+  margin-top: calc(14 * var(--xmas-v));
+  height: calc(104 * var(--xmas-v));
+  min-height: calc(104 * var(--xmas-v));
+  padding: 0;
+  overflow: visible;
+  align-items: flex-start;
+}
+
+.m-home-page.theme-christmas .m-greeting-copy {
+  padding-top: calc(4 * var(--xmas-u));
+  padding-right: calc(126 * var(--xmas-u));
+  gap: calc(2 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-greeting-copy::after {
+  content: '';
+  display: block;
+  width: calc(38 * var(--xmas-u));
+  height: calc(2.5 * var(--xmas-u));
+  border-radius: 9999px;
+  background: #5b3fd6;
+  margin-top: calc(5 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-greeting-salutation {
+  font-size: calc(16 * var(--xmas-f));
+  font-weight: 500;
+  line-height: 1.25;
+  color: #475569;
+}
+
+.m-home-page.theme-christmas .m-greeting-festival {
+  display: none;
+}
+
+.m-home-page.theme-christmas .m-greeting-name {
+  font-size: calc(32 * var(--xmas-f));
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: #1b1458;
+}
+
+.m-home-page.theme-christmas .m-greeting-role {
+  margin-top: calc(2 * var(--xmas-v));
+  gap: calc(5 * var(--xmas-f));
+  font-size: calc(13 * var(--xmas-f));
+  font-weight: 600;
+  color: #334155;
+}
+
+.m-home-page.theme-christmas .m-greeting-art {
+  position: absolute;
+  right: 0;
+  bottom: calc(-8 * var(--xmas-v));
+  width: calc(138 * min(var(--xmas-u), var(--xmas-v)));
+  height: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.m-xmas-tree-wrap {
+  width: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.m-xmas-tree-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  clip-path: inset(0 0 0 7%);
+}
+
+/* ---------- 3. Stat Cards ---------- */
+.m-home-page.theme-christmas .m-hstat-row {
+  margin-top: calc(8 * var(--xmas-v));
+  display: flex;
+  align-items: stretch;
+  gap: calc(9 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-hstat-card {
+  position: relative;
+  flex: 1 1 0;
+  height: calc(105 * var(--xmas-v));
+  min-height: calc(105 * var(--xmas-v));
+  border-radius: calc(16 * var(--xmas-u));
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 calc(4 * var(--xmas-u)) calc(14 * var(--xmas-u)) rgba(91, 75, 219, 0.1);
+  padding: calc(11 * var(--xmas-v)) calc(11 * var(--xmas-u)) calc(10 * var(--xmas-v));
+  overflow: hidden;
+  gap: calc(3 * var(--xmas-v));
+  background: #ffffff;
+}
+
+.m-home-page.theme-christmas .m-hstat-card.tone-lavender {
+  background: linear-gradient(180deg, #f3eeff 0%, #e9e3ff 100%);
+}
+
+.m-home-page.theme-christmas .m-hstat-card.tone-peach {
+  background: linear-gradient(180deg, #fff8ec 0%, #ffefd9 100%);
+}
+
+.m-home-page.theme-christmas .m-hstat-head {
+  position: relative;
+  z-index: 1;
+  align-items: flex-start;
+  gap: calc(4 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-hstat-card.tone-default .m-hstat-title {
+  font-size: calc(13 * var(--xmas-f));
+  font-weight: 600;
+  line-height: 1.15;
+  color: #334155;
+}
+
+.m-home-page.theme-christmas .m-hstat-card:not(.tone-default) .m-hstat-title {
+  font-size: calc(12 * var(--xmas-f));
+  font-weight: 600;
+  line-height: 1.18;
+  color: #334155;
+}
+
+.m-home-page.theme-christmas .m-hstat-ico {
+  width: calc(16 * var(--xmas-f));
+  height: calc(16 * var(--xmas-f));
+  background: none;
+  border-radius: 0;
+  color: #4338ca;
+}
+
+.m-home-page.theme-christmas .m-hstat-ico svg {
+  width: calc(16 * var(--xmas-f));
+  height: calc(16 * var(--xmas-f));
+}
+
+.m-home-page.theme-christmas .m-hstat-card.tone-peach .m-hstat-ico {
+  color: #b45309;
+}
+
+.m-home-page.theme-christmas .m-stat-mini-ring {
+  width: calc(34 * var(--xmas-f));
+  height: calc(34 * var(--xmas-f));
+}
+
+.m-home-page.theme-christmas .m-stat-mini-ring svg {
+  width: 100%;
+  height: 100%;
+}
+
+.m-home-page.theme-christmas .m-stat-mini-ring circle:first-child {
+  stroke: #e8e4f8;
+}
+
+.m-home-page.theme-christmas .m-stat-mini-ring circle:last-child {
+  stroke: #4f36d0;
+}
+
+.m-home-page.theme-christmas .m-stat-mini-pct {
+  font-size: calc(9.5 * var(--xmas-f));
+  font-weight: 800;
+  color: #1b1458;
+}
+
+.m-home-page.theme-christmas .m-hstat-metric {
+  position: relative;
+  z-index: 1;
+  margin-top: auto;
+}
+
+.m-home-page.theme-christmas .m-hstat-val {
+  font-size: calc(25 * var(--xmas-f));
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  color: #14123a;
+}
+
+.m-home-page.theme-christmas .m-hstat-total {
+  font-size: calc(14 * var(--xmas-f));
+  font-weight: 600;
+  color: #64748b;
+  margin-left: calc(1 * var(--xmas-f));
+}
+
+.m-home-page.theme-christmas .m-hstat-sub {
+  position: relative;
+  z-index: 1;
+  font-size: calc(12 * var(--xmas-f));
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m-home-page.theme-christmas .m-hstat-pill {
+  position: relative;
+  z-index: 1;
+  height: calc(24 * var(--xmas-f));
+  padding: 0 calc(6 * var(--xmas-f));
+  border-radius: calc(12 * var(--xmas-f));
+  font-size: calc(10 * var(--xmas-f));
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1;
+}
+
+.m-home-page.theme-christmas .m-hstat-pill.tone-neutral {
+  background: #e3dcfb;
+  color: #3b2fa8;
+}
+
+.m-home-page.theme-christmas .m-hstat-pill.tone-green {
+  background: #d7f3df;
+  color: #166534;
+}
+
+.m-home-page.theme-christmas .m-hstat-pill.tone-red {
+  background: #fde8e8;
+  color: #991b1b;
+}
+
+.m-xmas-stat-sprig {
+  position: absolute;
+  right: calc(-2 * var(--xmas-u));
+  bottom: calc(-3 * var(--xmas-u));
+  width: calc(36 * var(--xmas-u));
+  max-width: none;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+/* ---------- 4. Hero Card ---------- */
+.m-home-page.theme-christmas .m-hero-card {
+  margin-top: calc(15 * var(--xmas-v));
+  border-radius: calc(24 * var(--xmas-u));
+  padding: calc(15 * var(--xmas-v)) calc(17 * var(--xmas-u));
+  background: linear-gradient(150deg, #9a6bff 0%, #6a3de3 40%, #4425b5 100%);
+  box-shadow: 0 calc(12 * var(--xmas-u)) calc(26 * var(--xmas-u)) rgba(76, 29, 149, 0.28);
+  gap: 0;
+}
+
+.m-home-page.theme-christmas .m-hero-card:has(.m-hero-pre) {
+  height: calc(225 * var(--xmas-v));
+}
+
+.m-home-page.theme-christmas .m-hero-card:has(.m-hero-live) {
+  min-height: calc(225 * var(--xmas-v));
+  gap: calc(14 * var(--xmas-v));
+}
+
+.m-home-page.theme-christmas .m-hero-wave {
+  display: none;
+}
+
+.m-xmas-hero-decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.m-xmas-hero-frost {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(40 * var(--xmas-u));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.4) 100%);
+}
+
+.m-xmas-sf {
+  position: absolute;
+  color: #ffffff;
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+}
+
+.m-xmas-sf-1 {
+  top: calc(52 * var(--xmas-u));
+  right: calc(108 * var(--xmas-u));
+  font-size: calc(11 * var(--xmas-u));
+  opacity: 0.24;
+  animation: ta-m-xmas-snow 7.2s ease-in-out infinite;
+}
+
+.m-xmas-sf-2 {
+  top: calc(64 * var(--xmas-u));
+  right: calc(24 * var(--xmas-u));
+  font-size: calc(17 * var(--xmas-u));
+  opacity: 0.34;
+  animation: ta-m-xmas-snow 8.4s ease-in-out infinite reverse;
+}
+
+.m-xmas-sf-3 {
+  top: calc(88 * var(--xmas-u));
+  right: calc(64 * var(--xmas-u));
+  font-size: calc(9 * var(--xmas-u));
+  opacity: 0.22;
+  animation: ta-m-xmas-snow 6.5s ease-in-out infinite 0.8s;
+}
+
+.m-xmas-sf-4 {
+  top: calc(116 * var(--xmas-u));
+  right: calc(20 * var(--xmas-u));
+  font-size: calc(14 * var(--xmas-u));
+  opacity: 0.3;
+  animation: ta-m-xmas-snow 7.8s ease-in-out infinite 1.4s;
+}
+
+.m-xmas-sf-5 {
+  top: calc(134 * var(--xmas-u));
+  right: calc(82 * var(--xmas-u));
+  font-size: calc(8.5 * var(--xmas-u));
+  opacity: 0.2;
+  animation: ta-m-xmas-snow 6.9s ease-in-out infinite reverse 0.4s;
+}
+
+.m-xmas-hero-ornament {
+  position: absolute;
+  right: calc(-4 * var(--xmas-u));
+  bottom: calc(-4 * var(--xmas-v));
+  width: calc(118 * var(--xmas-f));
+  max-width: none;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.m-home-page.theme-christmas .m-hero-card:has(.m-hero-live) .m-xmas-hero-ornament {
+  right: calc(-6 * var(--xmas-u));
+  bottom: calc(-14 * var(--xmas-v));
+  width: calc(74 * var(--xmas-f));
+  opacity: 0.72;
+}
+
+.m-home-page.theme-christmas .m-hero-checkedout-bar {
+  background: rgba(45, 22, 130, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(6px);
+}
+
+@keyframes ta-m-xmas-snow {
+  0%,
+  100% {
+    transform: translateY(-2px) translateX(0);
+  }
+  50% {
+    transform: translateY(5px) translateX(2px);
+  }
+}
+
+.m-home-page.theme-christmas .m-hero-top,
+.m-home-page.theme-christmas .m-hero-pre,
+.m-home-page.theme-christmas .m-hero-live,
+.m-home-page.theme-christmas .m-hero-err {
+  z-index: 2;
+}
+
+.m-home-page.theme-christmas .m-hero-shift-title {
+  font-size: calc(19 * var(--xmas-f));
+  font-weight: 800;
+  line-height: 1.18;
+  color: #ffffff;
+}
+
+.m-home-page.theme-christmas .m-hero-shift-range {
+  font-size: calc(14 * var(--xmas-f));
+  font-weight: 500;
+  color: #f1ecff;
+  margin-top: calc(2 * var(--xmas-v));
+}
+
+.m-home-page.theme-christmas .m-hero-status-chip {
+  height: calc(25 * var(--xmas-f));
+  border-radius: calc(13 * var(--xmas-f));
+  padding: 0 calc(10 * var(--xmas-f));
+  background: rgba(255, 255, 255, 0.2);
+  font-size: calc(13 * var(--xmas-f));
+  font-weight: 600;
+  gap: calc(6 * var(--xmas-f));
+}
+
+.m-home-page.theme-christmas .m-hero-status-dot {
+  width: calc(7 * var(--xmas-f));
+  height: calc(7 * var(--xmas-f));
+  background: #fbbf24;
+}
+
+.m-home-page.theme-christmas .m-hero-status-chip.is-in .m-hero-status-dot {
+  background: #22c55e;
+}
+
+.m-home-page.theme-christmas .m-hero-status-chip.is-out .m-hero-status-dot {
+  background: #c4b5fd;
+}
+
+.m-home-page.theme-christmas .m-hero-pre {
+  margin-top: calc(14 * var(--xmas-v));
+  margin-left: calc(11 * var(--xmas-u));
+  gap: calc(26 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-hero-checkin-circle {
+  width: calc(131 * min(var(--xmas-u), var(--xmas-v)));
+  height: calc(131 * min(var(--xmas-u), var(--xmas-v)));
+  margin: 0;
+  background: radial-gradient(circle at 50% 35%, #ffffff 0%, #f4f1ff 100%);
+  box-shadow:
+    0 0 0 calc(12 * var(--xmas-u)) rgba(255, 255, 255, 0.17),
+    0 0 0 calc(13 * var(--xmas-u)) rgba(255, 255, 255, 0.12),
+    0 calc(10 * var(--xmas-u)) calc(24 * var(--xmas-u)) rgba(30, 10, 90, 0.3);
+  color: #2a1b7a;
+  gap: calc(3 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-hero-checkin-circle svg {
+  width: calc(30 * var(--xmas-f));
+  height: calc(30 * var(--xmas-f));
+  color: #2a1b7a;
+}
+
+.m-home-page.theme-christmas .m-hero-checkin-lbl {
+  font-size: calc(19 * var(--xmas-f));
+  font-weight: 800;
+  line-height: 1.15;
+  color: #2a1b7a;
+}
+
+.m-home-page.theme-christmas .m-hero-checkin-sub {
+  font-size: calc(12 * var(--xmas-f));
+  font-weight: 600;
+  color: #1e1b3a;
+}
+
+.m-home-page.theme-christmas .m-hero-pre-progress {
+  gap: calc(6 * var(--xmas-v));
+  align-self: flex-start;
+  margin-top: calc(10 * var(--xmas-v));
+}
+
+.m-home-page.theme-christmas .m-hero-prog-kicker {
+  font-size: calc(14 * var(--xmas-f));
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.m-home-page.theme-christmas .m-hero-prog-pct {
+  font-size: calc(29 * var(--xmas-f));
+  font-weight: 800;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.m-home-page.theme-christmas .m-hero-prog-bar {
+  height: calc(7 * var(--xmas-f));
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.m-home-page.theme-christmas .m-hero-prog-hours {
+  font-size: calc(13 * var(--xmas-f));
+  font-weight: 600;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(30, 10, 90, 0.28);
+}
+
+/* ---------- 5. This Week Attendance Card ---------- */
+.m-home-page.theme-christmas .m-week-card {
+  margin-top: calc(17 * var(--xmas-v));
+  min-height: calc(125 * var(--xmas-v));
+  border-radius: calc(22 * var(--xmas-u));
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 calc(4 * var(--xmas-u)) calc(16 * var(--xmas-u)) rgba(91, 75, 219, 0.1);
+  padding: calc(10 * var(--xmas-v)) calc(12 * var(--xmas-u));
+  gap: calc(7 * var(--xmas-v));
+}
+
+.m-home-page.theme-christmas .m-week-title {
+  font-size: calc(17 * var(--xmas-u));
+  font-weight: 800;
+  color: #14123a;
+  line-height: 1.2;
+}
+
+.m-home-page.theme-christmas .m-week-range {
+  height: calc(26 * var(--xmas-v));
+  border-radius: calc(14 * var(--xmas-u));
+  padding: 0 calc(11 * var(--xmas-u));
+  background: #e9e3ff;
+  color: #3b2fa8;
+  font-size: calc(12.5 * var(--xmas-u));
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+}
+
+.m-home-page.theme-christmas .m-week-grid {
+  gap: calc(5 * var(--xmas-u));
+}
+
+.m-home-page.theme-christmas .m-week-day {
+  height: calc(69 * var(--xmas-v));
+  min-height: calc(69 * var(--xmas-v));
+  border-radius: calc(15 * var(--xmas-u));
+  padding: calc(4 * var(--xmas-v)) calc(2 * var(--xmas-u));
+  background: #f3f4fa;
+  border: 1px solid #e6e8f2;
+  gap: calc(2 * var(--xmas-v));
+}
+
+.m-home-page.theme-christmas .m-week-dow {
+  font-size: calc(12 * var(--xmas-f));
+  font-weight: 500;
+  color: #475569;
+  line-height: 1.15;
+}
+
+.m-home-page.theme-christmas .m-week-num {
+  font-size: calc(17 * var(--xmas-f));
+  font-weight: 700;
+  color: #14123a;
+  line-height: 1.1;
+}
+
+.m-home-page.theme-christmas .m-week-dot {
+  width: calc(7 * var(--xmas-f));
+  height: calc(7 * var(--xmas-f));
+  background: #c4cad8;
+}
+
+.m-home-page.theme-christmas .m-week-tag {
+  font-size: calc(11.5 * var(--xmas-f));
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.15;
+}
+
+.m-home-page.theme-christmas .m-week-day.is-present .m-week-dot {
+  background: #16a34a;
+}
+
+.m-home-page.theme-christmas .m-week-day.is-off .m-week-dot,
+.m-home-page.theme-christmas .m-week-day.is-future .m-week-dot,
+.m-home-page.theme-christmas .m-week-day.is-holiday .m-week-dot {
+  background: #c4cad8;
+}
+
+.m-home-page.theme-christmas .m-week-day.is-today,
+.m-home-page.theme-christmas .m-week-day.is-selected {
+  background: #ffffff;
+  border: 2px solid #3b2fa8;
+}
+
+.m-home-page.theme-christmas .m-week-day.is-today .m-week-dot,
+.m-home-page.theme-christmas .m-week-day.is-selected .m-week-dot {
+  background: #3b2fa8;
+}
+
+.m-home-page.theme-christmas .m-week-day.is-today .m-week-tag,
+.m-home-page.theme-christmas .m-week-day.is-selected .m-week-tag {
+  color: #3b2fa8;
+}
+
+/* ---------- 6. Bottom Nav ---------- */
+.m-shell:has(.m-home-page.theme-christmas) .m-bottom-nav {
+  left: calc(9 * var(--xmas-u));
+  right: calc(9 * var(--xmas-u));
+  bottom: calc(clamp(16px, 7.11dvh, 60px) + env(safe-area-inset-bottom, 0px));
+  height: calc(55 * var(--xmas-v));
+  border-radius: calc(28 * var(--xmas-u));
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 calc(6 * var(--xmas-u)) calc(20 * var(--xmas-u)) rgba(91, 75, 219, 0.14);
+  padding: calc(5 * var(--xmas-v)) calc(5 * var(--xmas-u));
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--xmas-u));
+}
+
+.m-shell:has(.m-home-page.theme-christmas) .m-bottom-tab {
+  flex: 1 1 0;
+  height: calc(44 * var(--xmas-v));
+  min-height: calc(44 * var(--xmas-v));
+  border-radius: calc(22 * var(--xmas-u));
+  padding: calc(4 * var(--xmas-v)) calc(4 * var(--xmas-u));
+  gap: calc(2 * var(--xmas-v));
+  color: #1e1b3a;
+}
+
+.m-shell:has(.m-home-page.theme-christmas) .m-bottom-tab-label {
+  font-size: calc(11.5 * var(--xmas-u));
+  font-weight: 600;
+}
+
+.m-shell:has(.m-home-page.theme-christmas) .m-bottom-tab.is-active {
+  flex: 0 0 calc(98 * var(--xmas-u));
+  background: linear-gradient(160deg, #7c5cf0, #5b3fd6);
+  color: #ffffff;
+  box-shadow: 0 calc(5 * var(--xmas-u)) calc(12 * var(--xmas-u)) rgba(91, 63, 214, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-xmas-sf {
+    animation: none;
+  }
 }

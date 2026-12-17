@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Check, CheckCircle2, Fingerprint, LogOut } from 'lucide-react';
 import { ProgressRing } from './ProgressRing';
 
@@ -25,6 +26,7 @@ export function HeroCard({
   checkOutText,
   totalMinutes,
   blockedReason,
+  decorations,
   busy,
   loading,
   error,
@@ -42,6 +44,7 @@ export function HeroCard({
   checkOutText: string;
   totalMinutes: number;
   blockedReason: string | null;
+  decorations?: ReactNode;
   busy: boolean;
   loading: boolean;
   error: string | null;
@@ -107,6 +110,7 @@ export function HeroCard({
           fill="rgba(255, 255, 255, 0.05)"
         />
       </svg>
+      {decorations}
 
       <div className="m-hero-top">
         <div className="m-hero-shift-block">

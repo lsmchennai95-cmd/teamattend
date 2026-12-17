@@ -1,32 +1,107 @@
+import { useState } from 'react';
+
+interface ThemeAssetImgProps {
+  src: string;
+  width: number;
+  height: number;
+  className: string;
+}
+
+function ThemeAssetImg({ src, width, height, className }: ThemeAssetImgProps) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+
+  return (
+    <img
+      src={src}
+      width={width}
+      height={height}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      draggable={false}
+      className={className}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+/** Greeting block illustration: snow-dusted tree with gift box and pinecones. */
 export function ChristmasArt({ paused }: { paused?: boolean }) {
   return (
-    <svg
-      className={`m-theme-svg m-theme-christmas${paused ? ' is-paused' : ''}`}
-      viewBox="0 0 210 105"
-      width={210}
-      height={105}
-      aria-hidden="true"
-    >
-      <g transform="translate(152,18)">
-        <polygon className="m-anim-pulse-soft" points="20,0 23,7 30,7 24,11 26,18 20,14 14,18 16,11 10,7 17,7" fill="#F59E0B" />
-        <polygon points="20,14 38,40 2,40" fill="#1F9D55" opacity="0.85" />
-        <polygon points="20,28 43,60 -3,60" fill="#15803D" opacity="0.82" />
-        <polygon points="20,44 48,78 -8,78" fill="#166534" opacity="0.8" />
-        <circle cx="16" cy="34" r="2.6" fill="#E5484D" />
-        <circle cx="27" cy="48" r="2.6" fill="#FBBF24" />
-        <circle cx="12" cy="58" r="2.6" fill="#FFFFFF" />
-        <circle cx="30" cy="68" r="2.6" fill="#E5484D" />
-      </g>
-      <g className="m-anim-snow-1" fill="#FFFFFF">
-        <circle cx="108" cy="22" r="2.6" opacity="0.9" />
-        <circle cx="132" cy="36" r="2" opacity="0.8" />
-        <circle cx="196" cy="24" r="2.4" opacity="0.85" />
-      </g>
-      <g className="m-anim-snow-2" fill="#BAE6FD">
-        <circle cx="120" cy="54" r="2.2" opacity="0.75" />
-        <circle cx="144" cy="18" r="2" opacity="0.7" />
-        <circle cx="198" cy="48" r="2.2" opacity="0.75" />
-      </g>
-    </svg>
+    <div className={`m-xmas-tree-wrap${paused ? ' is-paused' : ''}`} aria-hidden="true">
+      <ThemeAssetImg
+        src="/theme/christmas/02_christmas_tree_gift.webp"
+        width={1100}
+        height={819}
+        className="m-xmas-tree-img"
+      />
+    </div>
+  );
+}
+
+/** Full-viewport fixed Christmas atmosphere: gradient sky, fog, warm bokeh, top pine branch & snowdrift footer. */
+export function ChristmasBackground() {
+  return (
+    <div className="m-xmas-bg" aria-hidden="true">
+      <span className="m-xmas-fog m-xmas-fog-tr" />
+      <span className="m-xmas-fog m-xmas-fog-l" />
+      <span className="m-xmas-fog m-xmas-fog-mid" />
+      <span className="m-xmas-bokeh m-xmas-bokeh-1" />
+      <span className="m-xmas-bokeh m-xmas-bokeh-2" />
+      <span className="m-xmas-bokeh m-xmas-bokeh-3" />
+      <ThemeAssetImg
+        src="/theme/christmas/05_snowdrift_footer.webp"
+        width={1400}
+        height={490}
+        className="m-xmas-snow-footer"
+      />
+      <ThemeAssetImg
+        src="/theme/christmas/01_top_pine_lights.webp"
+        width={1400}
+        height={531}
+        className="m-xmas-top-pine"
+      />
+    </div>
+  );
+}
+
+/** Subtle pinecone & berry sprig tucked into the bottom-right corner of the "This Month" stat card. */
+export function ChristmasSummarySprig() {
+  return (
+    <ThemeAssetImg
+      src="/theme/christmas/04_pinecone_berry_sprig.webp"
+      width={800}
+      height={501}
+      className="m-xmas-stat-sprig"
+    />
+  );
+}
+
+const HERO_SNOWFLAKES = [
+  { id: 'sf-1', cls: 'm-xmas-sf-1', glyph: '❄' },
+  { id: 'sf-2', cls: 'm-xmas-sf-2', glyph: '❄' },
+  { id: 'sf-3', cls: 'm-xmas-sf-3', glyph: '❄' },
+  { id: 'sf-4', cls: 'm-xmas-sf-4', glyph: '❄' },
+  { id: 'sf-5', cls: 'm-xmas-sf-5', glyph: '❄' },
+] as const;
+
+/** Hero card Christmas decorations: bottom frost mist, drifting snowflake glyphs, and corner ornament. */
+export function ChristmasHeroDecor() {
+  return (
+    <div className="m-xmas-hero-decor" aria-hidden="true">
+      <span className="m-xmas-hero-frost" />
+      {HERO_SNOWFLAKES.map((sf) => (
+        <span key={sf.id} className={`m-xmas-sf ${sf.cls}`}>
+          {sf.glyph}
+        </span>
+      ))}
+      <ThemeAssetImg
+        src="/theme/christmas/03_red_bauble_pine_sprig.webp"
+        width={900}
+        height={518}
+        className="m-xmas-hero-ornament"
+      />
+    </div>
   );
 }

@@ -4,4 +4,9 @@ export { SpringArt } from './SpringArt';
 export { SummerArt } from './SummerArt';
 export { MonsoonArt } from './MonsoonArt';
 export { DiwaliArt } from './DiwaliArt';
-export { ChristmasArt } from './ChristmasArt';
+export {
+  ChristmasArt,
+  ChristmasBackground,
+  ChristmasHeroDecor,
+  ChristmasSummarySprig,
+} from './ChristmasArt';

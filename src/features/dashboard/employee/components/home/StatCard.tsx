@@ -48,6 +48,7 @@ export function StatCard({
   total,
   subtext,
   pill,
+  cornerArt,
   loading,
   error,
   onRetry,
@@ -61,6 +62,7 @@ export function StatCard({
   total?: string;
   subtext?: string;
   pill?: { label: string; tone?: 'neutral' | 'green' | 'red' };
+  cornerArt?: ReactNode;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -126,6 +128,7 @@ export function StatCard({
       ) : (
         <span className="m-hstat-sub">{subtext ?? ''}</span>
       )}
+      {cornerArt}
     </Link>
   );
 }
