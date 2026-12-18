@@ -28,7 +28,8 @@ import {
 import type { WithId } from '@/services/supabase/realtime';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Attendance } from '@/types';
-import { isMonthKey, monthOfKey } from '@/lib/time';
+import { isMonthKey, monthFirst, monthOfKey } from '@/lib/time';
+import { traineeCreditDatesForYear } from '@/lib/traineeLeave';
 import { formatDate, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
 import { dayjs } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
@@ -175,7 +176,36 @@ export default function MyAttendancePage() {
   }, [mobileCalRetry, balanceRetry, policyRetry]);
 
   if (isMobile) {
-    const cachedMonthModel = mobileCalData.getCachedMonthModel(monthKey, profile?.joiningDate);
+    const traineeCredit = balance.balance?.traineeCredit ?? null;
+    const leaveUsedForCard = traineeCredit
+      ? traineeCredit.used
+      : balance.balance
+        ? balance.balance.used
+        : null;
+    const leaveEarnedForCard = traineeCredit
+      ? traineeCredit.earned
+      : balance.balance
+        ? Math.max(balance.balance.balance + balance.balance.used, balance.balance.balance, 0)
+        : null;
+
+    const viewedYear = Number(monthKey.slice(0, 4));
+    const todayYear = Number(today.slice(0, 4));
+    const earnedBalanceForLop =
+      viewedYear === todayYear
+        ? leaveEarnedForCard
+        : traineeCredit && profile?.joiningDate
+          ? traineeCreditDatesForYear(
+              profile.joiningDate,
+              viewedYear,
+              viewedYear < todayYear ? `${viewedYear}-12-31` : monthFirst(monthKey),
+            ).length * traineeCredit.monthlyCredit
+          : leaveEarnedForCard;
+
+    const cachedMonthModel = mobileCalData.getCachedMonthModel(monthKey, profile?.joiningDate, {
+      allLeaveRows: balance.leaveRequests,
+      earnedBalance: earnedBalanceForLop,
+      nonCountingLeaveTypeIds: balance.nonCountingLeaveTypeIds,
+    });
     return (
       <PullToRefresh onRefresh={handleRefreshAttendance}>
         <MobileAttendanceCalendar
@@ -185,10 +215,15 @@ export default function MyAttendancePage() {
           today={today}
           attendanceRows={mobileCalData.attendanceRows}
           leaveRows={mobileCalData.leaveRows}
+          allLeaveRows={balance.leaveRequests}
+          nonCountingLeaveTypeIds={balance.nonCountingLeaveTypeIds}
           holidayRows={mobileCalData.holidayRows}
           holidaysMap={mobileCalData.holidaysMap}
           config={config}
           balanceAvailable={balance.balance?.balance ?? null}
+          leaveUsed={leaveUsedForCard}
+          leaveEarned={leaveEarnedForCard}
+          earnedBalanceForLop={earnedBalanceForLop}
           lateAllowance={lateAllowance}
           policySummary={policySummary}
           monthModel={cachedMonthModel}

@@ -361,7 +361,15 @@ export function useAttendanceCalendarData({
   );
 
   const getCachedMonthModel = useCallback(
-    (monthKey: string, joiningDate?: string): MobileMonthCalendarModel => {
+    (
+      monthKey: string,
+      joiningDate?: string,
+      lopOpts?: {
+        allLeaveRows?: WithId<LeaveRecord>[];
+        earnedBalance?: number | null;
+        nonCountingLeaveTypeIds?: ReadonlySet<string>;
+      },
+    ): MobileMonthCalendarModel => {
       const monthAttRows = uid
         ? (attendanceCacheRef.current.get(`${uid}:${monthKey}`) ?? []).map((row) =>
             attendanceView(row, config, holidaysMap, today),
@@ -377,6 +385,9 @@ export function useAttendanceCalendarData({
         holidayRows.length,
         monthAttRows.length,
         monthLeaveRows.length,
+        lopOpts?.earnedBalance ?? 'none',
+        lopOpts?.allLeaveRows?.length ?? 0,
+        lopOpts?.nonCountingLeaveTypeIds?.size ?? 0,
       ].join('|');
 
       const cached = monthModelCacheRef.current.get(monthKey);
@@ -390,6 +401,9 @@ export function useAttendanceCalendarData({
         joiningDate,
         attendanceRows: monthAttRows.length > 0 ? monthAttRows : attendanceRows,
         leaveRows: monthLeaveRows.length > 0 ? monthLeaveRows : leaveRows,
+        allLeaveRows: lopOpts?.allLeaveRows,
+        earnedBalance: lopOpts?.earnedBalance,
+        nonCountingLeaveTypeIds: lopOpts?.nonCountingLeaveTypeIds,
         holidayRows,
         holidaysMap,
         config,

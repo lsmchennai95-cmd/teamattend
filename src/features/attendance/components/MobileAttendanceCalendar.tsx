@@ -20,6 +20,7 @@ import { BottomSheet } from '@/components/mobile';
 import { type HolidayMap } from '@/lib/attendanceRules';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { addDays, isDateKey, monthOfKey } from '@/lib/time';
+import { formatAttendanceSummaryCards } from '@/lib/traineeLeave';
 import type { WithId } from '@/services/supabase/realtime';
 import type { Attendance, Holiday, LeaveRecord, TamilCalendarDay, UserProfile } from '@/types';
 import { dayjs, formatDate, type Dayjs } from '@/utils/date';
@@ -28,12 +29,11 @@ import {
   buildMobileAttendanceMonthMap,
   buildMonthTamilBanner,
   currentWeekBounds,
-  type CalendarDotKind,
+  type CalendarCellTone,
   type MobileCalendarDayEntry,
   type MobileMonthCalendarModel,
 } from '../utils/mobileCalendarMap';
 import { DayDetailSheet } from './DayDetailSheet';
-import { DiyaIcon, HolidayCategoryIcon } from './HolidayIcons';
 import { MobileAttendanceDayView } from './MobileAttendanceDayView';
 import { MobileAttendanceWeekView } from './MobileAttendanceWeekView';
 import { MobileUpcomingHolidaysView } from './MobileUpcomingHolidaysView';
@@ -42,13 +42,14 @@ const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export type AttendanceViewMode = 'month' | 'week' | 'day' | 'holidays';
-export type CalendarStatusFilter = 'all' | 'present' | 'late' | 'leave' | 'absent' | 'holiday';
+export type CalendarStatusFilter = 'all' | 'present' | 'late' | 'leave' | 'lop' | 'absent' | 'holiday';
 
 const FILTER_OPTIONS: ReadonlyArray<{ id: CalendarStatusFilter; label: string }> = [
   { id: 'all', label: 'All days' },
   { id: 'present', label: 'Present' },
   { id: 'late', label: 'Late' },
   { id: 'leave', label: 'Leave' },
+  { id: 'lop', label: 'LOP' },
   { id: 'absent', label: 'Absent' },
   { id: 'holiday', label: 'Holidays' },
 ];
@@ -65,19 +66,60 @@ const fmtDayCount = (n: number): string => {
 
 function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatusFilter): boolean {
   if (filter === 'all') return true;
-  if (filter === 'present') return day.dotKind === 'present' || day.dotKind === 'late';
-  if (filter === 'late') return day.dotKind === 'late';
-  if (filter === 'leave') return day.kind === 'leave' || day.indicators.includes('pending_leave');
-  if (filter === 'absent') return day.dotKind === 'absent' || day.indicators.includes('absent');
-  if (filter === 'holiday') return day.kind === 'holiday';
+  if (filter === 'present') {
+    return (
+      day.cellTone === 'present' ||
+      day.cellTone === 'late' ||
+      day.cellTone === 'half_day' ||
+      day.cellTone === 'late_half_day' ||
+      day.dotKind === 'present' ||
+      day.dotKind === 'late'
+    );
+  }
+  if (filter === 'late') {
+    return day.cellTone === 'late' || day.cellTone === 'late_half_day' || day.dotKind === 'late';
+  }
+  if (filter === 'leave') {
+    return (
+      day.cellTone === 'leave' ||
+      day.cellTone === 'pending_leave' ||
+      day.cellTone === 'half_day' ||
+      day.cellTone === 'late_half_day' ||
+      day.kind === 'leave' ||
+      day.indicators.includes('pending_leave')
+    );
+  }
+  if (filter === 'lop') {
+    return day.isLopDay || day.cellTone === 'lop';
+  }
+  if (filter === 'absent') {
+    return day.cellTone === 'absent' || day.dotKind === 'absent' || day.indicators.includes('absent');
+  }
+  if (filter === 'holiday') return day.cellTone === 'holiday' || day.kind === 'holiday';
   return true;
 }
 
+const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
+  holiday: 'Holiday',
+  lop: 'LOP',
+  leave: 'Leave',
+  pending_leave: 'Pending leave',
+  late_half_day: 'Late + half day',
+  half_day: 'Half day leave',
+  late: 'Late',
+  present: 'Present',
+  absent: 'Absent',
+  sunday: 'Weekly off',
+  future: 'Scheduled',
+};
+
 function buildDayAriaLabel(day: MobileCalendarDayEntry): string {
   const parts = [formatDate(day.dateKey, 'D MMMM')];
-  if (day.isToday) parts.push('today');
-  if (day.summaryLabel && !(day.isToday && day.summaryLabel === 'Scheduled')) {
-    parts.push(day.summaryLabel.toLowerCase());
+  if (day.isToday) parts.push('Today');
+  if (day.cellTone === 'holiday' && day.holiday?.name) {
+    parts.push(`Holiday (${day.holiday.name})`);
+  } else {
+    parts.push(CELL_TONE_ARIA[day.cellTone]);
   }
   return parts.join(', ');
 }
@@ -101,10 +143,15 @@ export function MobileAttendanceCalendar({
   today,
   attendanceRows,
   leaveRows,
+  allLeaveRows,
+  nonCountingLeaveTypeIds,
   holidayRows,
   holidaysMap,
   config,
   balanceAvailable,
+  leaveUsed,
+  leaveEarned,
+  earnedBalanceForLop,
   lateAllowance,
   policySummary,
   monthModel: externalMonthModel,
@@ -124,10 +171,15 @@ export function MobileAttendanceCalendar({
   today: string;
   attendanceRows: WithId<Attendance>[];
   leaveRows: WithId<LeaveRecord>[];
+  allLeaveRows?: WithId<LeaveRecord>[];
+  nonCountingLeaveTypeIds?: ReadonlySet<string>;
   holidayRows: WithId<Holiday>[];
   holidaysMap: HolidayMap;
   config: OfficeConfig;
   balanceAvailable: number | null;
+  leaveUsed?: number | null;
+  leaveEarned?: number | null;
+  earnedBalanceForLop?: number | null;
   lateAllowance?: number | null;
   policySummary?: {
     name: string;
@@ -187,6 +239,9 @@ export function MobileAttendanceCalendar({
       joiningDate: profile?.joiningDate,
       attendanceRows,
       leaveRows,
+      allLeaveRows,
+      earnedBalance: earnedBalanceForLop ?? leaveEarned ?? balanceAvailable,
+      nonCountingLeaveTypeIds,
       holidayRows,
       holidaysMap,
       config,
@@ -198,6 +253,11 @@ export function MobileAttendanceCalendar({
     profile?.joiningDate,
     attendanceRows,
     leaveRows,
+    allLeaveRows,
+    earnedBalanceForLop,
+    leaveEarned,
+    balanceAvailable,
+    nonCountingLeaveTypeIds,
     holidayRows,
     holidaysMap,
     config,
@@ -213,11 +273,28 @@ export function MobileAttendanceCalendar({
         joiningDate: profile?.joiningDate,
         attendanceRows,
         leaveRows,
+        allLeaveRows,
+        earnedBalance: earnedBalanceForLop ?? leaveEarned ?? balanceAvailable,
+        nonCountingLeaveTypeIds,
         holidayRows,
         holidaysMap,
         config,
       }),
-    [weekBounds.keys, today, profile?.joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config],
+    [
+      weekBounds.keys,
+      today,
+      profile?.joiningDate,
+      attendanceRows,
+      leaveRows,
+      allLeaveRows,
+      earnedBalanceForLop,
+      leaveEarned,
+      balanceAvailable,
+      nonCountingLeaveTypeIds,
+      holidayRows,
+      holidaysMap,
+      config,
+    ],
   );
 
   const dayViewEntry = useMemo(() => {
@@ -229,11 +306,29 @@ export function MobileAttendanceCalendar({
       joiningDate: profile?.joiningDate,
       attendanceRows,
       leaveRows,
+      allLeaveRows,
+      earnedBalance: earnedBalanceForLop ?? leaveEarned ?? balanceAvailable,
+      nonCountingLeaveTypeIds,
       holidayRows,
       holidaysMap,
       config,
     })[0];
-  }, [model.byDate, selectedDate, today, profile?.joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config]);
+  }, [
+    model.byDate,
+    selectedDate,
+    today,
+    profile?.joiningDate,
+    attendanceRows,
+    leaveRows,
+    allLeaveRows,
+    earnedBalanceForLop,
+    leaveEarned,
+    balanceAvailable,
+    nonCountingLeaveTypeIds,
+    holidayRows,
+    holidaysMap,
+    config,
+  ]);
 
   const upcomingHolidays = useMemo(
     () =>
@@ -357,17 +452,16 @@ export function MobileAttendanceCalendar({
     );
   }
 
+  const cardsDisplay = formatAttendanceSummaryCards({
+    used: leaveUsed ?? null,
+    earned: leaveEarned ?? null,
+    lopDays: model.lopDays,
+  });
+
   const periodLabel =
     view === 'week'
       ? formatWeekPillLabel(weekBounds.startKey, weekBounds.endKey)
       : month.format('MMMM YYYY');
-
-  const dotClass = (dot: CalendarDotKind): string => {
-    if (dot === 'gov_holiday') return 'dot-gov_holiday';
-    if (dot === 'company_holiday') return 'dot-company_holiday';
-    if (dot === 'optional_holiday') return 'dot-optional_holiday';
-    return `dot-${dot}`;
-  };
 
   return (
     <div className="m-att-page">
@@ -528,28 +622,25 @@ export function MobileAttendanceCalendar({
                 <Leaf size={14} />
               </span>
               <span className="m-att-stat-label">Leave</span>
-              <span className="m-att-stat-metric">
-                <strong className="m-att-stat-value">{fmtStatNum(model.summary.leave)}</strong>
-                <span className="m-att-stat-total">
-                  {` /${balanceAvailable === null ? '—' : fmtStatNum(balanceAvailable)}`}
-                </span>
+              <span className="m-att-stat-metric" data-testid="att-card-leave-metric">
+                <strong className="m-att-stat-value">{cardsDisplay.leaveUsedText}</strong>
+                <span className="m-att-stat-total">/{cardsDisplay.leaveEarnedText}</span>
               </span>
               <span className="m-att-stat-bar" aria-hidden="true" />
             </button>
 
             <button
               type="button"
-              className={`m-att-stat-card tone-absent ${statusFilter === 'absent' ? 'is-active-filter' : ''}`}
-              aria-pressed={statusFilter === 'absent'}
-              onClick={() => toggleStatFilter('absent')}
+              className={`m-att-stat-card tone-lop ${statusFilter === 'lop' ? 'is-active-filter' : ''}`}
+              aria-pressed={statusFilter === 'lop'}
+              onClick={() => toggleStatFilter('lop')}
             >
               <span className="m-att-stat-icon" aria-hidden="true">
                 <XCircle size={14} />
               </span>
-              <span className="m-att-stat-label">Absent</span>
-              <span className="m-att-stat-metric">
-                <strong className="m-att-stat-value">{fmtStatNum(model.summary.absent)}</strong>
-                <span className="m-att-stat-total"> /{fmtStatNum(model.workingDays)}</span>
+              <span className="m-att-stat-label">LOP</span>
+              <span className="m-att-stat-metric" data-testid="att-card-lop-metric">
+                <strong className="m-att-stat-value">{cardsDisplay.lopText}</strong>
               </span>
               <span className="m-att-stat-bar" aria-hidden="true" />
             </button>
@@ -587,29 +678,7 @@ export function MobileAttendanceCalendar({
                   }
 
                   const isSelected = cell.dateKey === selectedDate;
-                  const isHoliday = cell.kind === 'holiday' && cell.holiday !== undefined;
-                  const holidayKindClass =
-                    isHoliday && cell.holiday
-                      ? cell.holiday.holidayType === 'company'
-                        ? 'is-holiday-company'
-                        : cell.holiday.holidayType === 'optional'
-                          ? 'is-holiday-optional'
-                          : 'is-holiday-gov'
-                      : '';
-                  const halfDayClass =
-                    !cell.isToday && !isHoliday && cell.halfDayVisual
-                      ? cell.halfDayVisual === 'late_and_half'
-                        ? 'is-late-half-day'
-                        : cell.halfDayVisual === 'pending_half'
-                          ? 'is-pending-half-day'
-                          : 'is-half-day'
-                      : '';
                   const isDimmed = statusFilter !== 'all' && !matchesStatusFilter(cell, statusFilter);
-                  const dotIndicators = cell.isFuture
-                    ? []
-                    : cell.indicators.filter(
-                        (d) => d !== 'gov_holiday' && d !== 'company_holiday' && d !== 'optional_holiday',
-                      );
 
                   return (
                     <button
@@ -618,49 +687,18 @@ export function MobileAttendanceCalendar({
                       onClick={() => openMonthDate(cell)}
                       aria-label={buildDayAriaLabel(cell)}
                       aria-pressed={isSelected}
+                      data-cell-tone={cell.cellTone}
                       className={[
                         'm-att-day-cell',
+                        `is-cell-${cell.cellTone}`,
                         cell.isToday ? 'is-today' : '',
-                        !cell.isToday && isHoliday ? `is-holiday ${holidayKindClass}` : '',
-                        halfDayClass,
-                        !cell.isToday && !isHoliday && !halfDayClass && cell.isSunday ? 'is-sunday' : '',
                         isSelected ? 'is-selected' : '',
                         isDimmed ? 'is-dimmed' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
                     >
-                      {cell.halfDayVisual && !cell.isToday && !isHoliday && (
-                        <span className="m-att-half-badge" aria-hidden="true">
-                          1/2
-                        </span>
-                      )}
                       <span className="m-att-day-num">{cell.dayNumber}</span>
-
-                      {cell.isToday ? (
-                        <span className="m-att-today-badge" aria-hidden="true">
-                          <Check size={9} strokeWidth={3} />
-                        </span>
-                      ) : isHoliday && cell.holiday ? (
-                        <span className="m-att-holiday-indicators" aria-hidden="true">
-                          <span className="m-att-holiday-icon">
-                            <HolidayCategoryIcon kind={cell.holiday.holidayType} size={11} />
-                          </span>
-                          {!cell.isFuture && cell.attendance && (
-                            <span
-                              className={`m-att-dot ${cell.isLate ? 'dot-late' : 'dot-present'}`}
-                            />
-                          )}
-                        </span>
-                      ) : dotIndicators.length > 0 ? (
-                        <span className="m-att-dots-row" aria-hidden="true">
-                          {dotIndicators.slice(0, 3).map((dot) => (
-                            <span key={dot} className={`m-att-dot ${dotClass(dot)}`} />
-                          ))}
-                        </span>
-                      ) : (
-                        <span className="m-att-dot is-empty" aria-hidden="true" />
-                      )}
                     </button>
                   );
                 })}
@@ -669,52 +707,42 @@ export function MobileAttendanceCalendar({
           )}
 
           <section className="m-att-legend-card" aria-label="Calendar legend">
-            <div className="m-att-legend-row">
-              <span className="m-att-legend-chip tone-present">
-                <i className="m-att-dot dot-present" aria-hidden="true" />
-                Present
+            <div className="m-att-legend-grid">
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-present" aria-hidden="true" />
+                <span>Present</span>
               </span>
-              <span className="m-att-legend-chip tone-late">
-                <i className="m-att-dot dot-late" aria-hidden="true" />
-                Late
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-late" aria-hidden="true" />
+                <span>Late</span>
               </span>
-              <span className="m-att-legend-chip tone-absent">
-                <i className="m-att-dot dot-absent" aria-hidden="true" />
-                Absent
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-leave" aria-hidden="true" />
+                <span>Leave</span>
               </span>
-              <span className="m-att-legend-chip tone-leave">
-                <i className="m-att-dot dot-approved_leave" aria-hidden="true" />
-                Approved Leave
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-half-day" aria-hidden="true" />
+                <span>Half day leave</span>
               </span>
-            </div>
-
-            <div className="m-att-legend-row">
-              <span className="m-att-legend-chip tone-pending">
-                <i className="m-att-dot dot-pending_leave" aria-hidden="true" />
-                Pending Leave
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-late-half-day" aria-hidden="true" />
+                <span>Late + half day</span>
               </span>
-              <span className="m-att-legend-chip tone-gov-holiday">
-                <HolidayCategoryIcon kind="government" size={11} />
-                Govt. Holiday
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-lop" aria-hidden="true" />
+                <span>LOP</span>
               </span>
-              <span className="m-att-legend-chip tone-holiday">
-                <HolidayCategoryIcon kind="company" size={11} />
-                Company Holiday
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-holiday" aria-hidden="true" />
+                <span>Holiday</span>
               </span>
-            </div>
-
-            <div className="m-att-legend-row">
-              <span className="m-att-legend-chip tone-half-day">
-                <i className="m-att-swatch is-half-day" aria-hidden="true" />
-                Half day leave
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-today" aria-hidden="true" />
+                <span>Today (ring)</span>
               </span>
-              <span className="m-att-legend-chip tone-late-half">
-                <i className="m-att-swatch is-late-half-day" aria-hidden="true" />
-                Late + half day
-              </span>
-              <span className="m-att-legend-chip tone-festival">
-                <DiyaIcon size={11} />
-                Festival / Optional Holiday
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-absent" aria-hidden="true" />
+                <span>Absent (outlined)</span>
               </span>
             </div>
           </section>

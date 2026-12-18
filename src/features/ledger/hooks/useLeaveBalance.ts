@@ -136,6 +136,8 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
   return {
     balance,
     ledger: ledger.data,
+    leaveRequests: leave.data,
+    nonCountingLeaveTypeIds,
     loading: Boolean(profile?.joiningDate) && !error && anyLoading,
     error,
     noPolicyAssigned,

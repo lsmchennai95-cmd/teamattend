@@ -4,7 +4,14 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMobileAttendanceMonthMap,
   computeMonthlyAttendanceSummary,
+  COUNT_UNEXCUSED_ABSENCE_AS_LOP,
 } from '@/features/attendance/utils/mobileCalendarMap';
+import {
+  allocateLeaveYearWithLop,
+  computeTraineeLeaveCredit,
+  formatAttendanceSummaryCards,
+  sumLopDaysForMonth,
+} from '@/lib/traineeLeave';
 import { holidayMap } from '@/lib/normalize';
 import { DEFAULT_OFFICE_CONFIG, type OfficeConfig } from '@/lib/officeSettings';
 import { istInstant } from '@/lib/time';
@@ -327,5 +334,293 @@ describe('Mobile Attendance Month stat cards & unified IST counting rules', () =
     expect(homeStatCard).toContain('m-hstat-metric');
     expect(homeStatCard).toContain('m-hstat-total');
     expect(css).toContain('.m-hstat-total');
+  });
+});
+
+describe('Attendance summary cards, client LOP allocation, and full-colour calendar M06J', () => {
+  it('formats Leave card as used/earned ("1/2", "1.5/2", "2/2") and LOP as a plain number ("0", "1") with no slash', () => {
+    const oneOfTwo = formatAttendanceSummaryCards({ used: 1, earned: 2, lopDays: 0 });
+    expect(oneOfTwo.leaveText).toBe('1/2');
+    expect(oneOfTwo.lopText).toBe('0');
+    expect(oneOfTwo.lopText).not.toContain('/');
+
+    const oneHalfOfTwo = formatAttendanceSummaryCards({ used: 1.5, earned: 2, lopDays: 0 });
+    expect(oneHalfOfTwo.leaveText).toBe('1.5/2');
+
+    const twoOfTwoWithLop = formatAttendanceSummaryCards({ used: 2, earned: 2, lopDays: 1 });
+    expect(twoOfTwoWithLop.leaveText).toBe('2/2');
+    expect(twoOfTwoWithLop.lopText).toBe('1');
+    expect(twoOfTwoWithLop.lopText).not.toContain('/');
+  });
+
+  it('allocates LOP in date order for excess leave days, handles half days, keeps COUNT_UNEXCUSED_ABSENCE_AS_LOP false, and resets fresh on 1 Jan', () => {
+    expect(COUNT_UNEXCUSED_ABSENCE_AS_LOP).toBe(false);
+
+    const leavesYear2026: WithId<LeaveRecord>[] = [
+      {
+        id: 'l-nov',
+        employeeUid: 'emp-1',
+        startDate: '2026-11-10',
+        endDate: '2026-11-11',
+        leaveType: 'Multiple Days',
+        duration: 2,
+        reason: 'Paid days covered by earned=2',
+        status: 'approved',
+        dates: ['2026-11-10', '2026-11-11'],
+      },
+      {
+        id: 'l-dec',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-17',
+        endDate: '2026-12-17',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: '3rd leave day exceeds earned=2 -> LOP',
+        status: 'approved',
+        dates: ['2026-12-17'],
+      },
+    ];
+
+    // Balance 2 with 3 leave days -> 1 LOP falling in Dec 2026, 0 in Nov 2026.
+    const alloc3 = allocateLeaveYearWithLop({
+      year: 2026,
+      earnedBalance: 2,
+      leaveRequests: leavesYear2026,
+    });
+    expect(alloc3.totalLopDays).toBe(1);
+    expect(sumLopDaysForMonth(alloc3.lopByDate, '2026-11')).toBe(0);
+    expect(sumLopDaysForMonth(alloc3.lopByDate, '2026-12')).toBe(1);
+    expect(alloc3.lopByDate.get('2026-12-17')).toBe(1);
+
+    // Balance left (earned 2, 1 leave day) -> 0 LOP.
+    const allocOk = allocateLeaveYearWithLop({
+      year: 2026,
+      earnedBalance: 2,
+      leaveRequests: [leavesYear2026[1]],
+    });
+    expect(allocOk.totalLopDays).toBe(0);
+
+    // Half day over the balance -> 0.5 LOP.
+    const halfOverLeaves: WithId<LeaveRecord>[] = [
+      leavesYear2026[0],
+      {
+        id: 'l-half-over',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-22',
+        endDate: '2026-12-22',
+        leaveType: 'Half Day',
+        duration: 0.5,
+        reason: 'Half day over balance',
+        status: 'pending',
+        dates: ['2026-12-22'],
+      },
+    ];
+    const allocHalf = allocateLeaveYearWithLop({
+      year: 2026,
+      earnedBalance: 2,
+      leaveRequests: halfOverLeaves,
+    });
+    expect(allocHalf.totalLopDays).toBe(0.5);
+    expect(sumLopDaysForMonth(allocHalf.lopByDate, '2026-12')).toBe(0.5);
+
+    // Fresh balance on 1 Jan 2027 (joined 21 Oct 2026, monthlyCredit 1 -> earned = 1 on 1 Jan 2027):
+    // 2026 over-usage must NOT cause LOP on 1 Jan 2027 when 2027 leave fits inside fresh 2027 credit.
+    const janLeave: WithId<LeaveRecord>[] = [
+      ...leavesYear2026,
+      {
+        id: 'l-jan-2027',
+        employeeUid: 'emp-1',
+        startDate: '2027-01-05',
+        endDate: '2027-01-05',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'New year leave',
+        status: 'approved',
+        dates: ['2027-01-05'],
+      },
+    ];
+    const janCredit = computeTraineeLeaveCredit({
+      joinedDate: '2026-10-21',
+      today: '2027-01-01',
+      monthlyCredit: 1,
+      leaveRequests: janLeave,
+    });
+    expect(janCredit.earned).toBe(1);
+    expect(janCredit.used).toBe(1);
+    expect(janCredit.available).toBe(0);
+
+    const alloc2027 = allocateLeaveYearWithLop({
+      year: 2027,
+      earnedBalance: janCredit.earned,
+      leaveRequests: janLeave,
+    });
+    expect(alloc2027.totalLopDays).toBe(0);
+    expect(sumLopDaysForMonth(alloc2027.lopByDate, '2027-01')).toBe(0);
+  });
+
+  it('assigns full-colour cellTones with priority Holiday > LOP > Full leave > Late+half > Half > Late > Present and keeps Today ring on every status', () => {
+    const holidayRows: WithId<Holiday>[] = [
+      {
+        id: 'h-gov',
+        date: '2026-12-25',
+        name: 'Christmas',
+        type: 'government',
+        category: 'religious',
+        isOptional: false,
+        approvalStatus: 'approved',
+        active: true,
+      },
+    ];
+
+    const leaveRows: WithId<LeaveRecord>[] = [
+      // Dec 2: Full approved leave (covered by balance 2 -> leave #1)
+      {
+        id: 'l-1',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-02',
+        endDate: '2026-12-02',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'Leave 1',
+        status: 'approved',
+        dates: ['2026-12-02'],
+      },
+      // Dec 4: Pending half day (covered by balance 2 -> pending #2, wait: becomes pending leave; uses remaining 0.5)
+      // Wait: give earnedBalance=2.5 so Dec 2 (1) + Dec 4 (0.5) + Dec 8 (0.5) + Dec 10 (0.5) = 2.5 fit in balance,
+      // and Dec 14 (1) + Dec 25 (holiday) are tested cleanly!
+      {
+        id: 'l-2',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-04',
+        endDate: '2026-12-04',
+        leaveType: 'Half Day',
+        duration: 0.5,
+        reason: 'Half day only',
+        status: 'approved',
+        dates: ['2026-12-04'],
+      },
+      {
+        id: 'l-3',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-08',
+        endDate: '2026-12-08',
+        leaveType: 'Half Day',
+        duration: 0.5,
+        reason: 'Late + half day',
+        status: 'approved',
+        dates: ['2026-12-08'],
+      },
+      {
+        id: 'l-4',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-09',
+        endDate: '2026-12-09',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'Pending full leave',
+        status: 'pending',
+        dates: ['2026-12-09'],
+      },
+      // Dec 14: Exceeds earnedBalance (3.0) -> LOP! Even if worked late/present on Dec 14, LOP > Late > Present.
+      {
+        id: 'l-5-lop',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-14',
+        endDate: '2026-12-14',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'Over balance LOP',
+        status: 'approved',
+        dates: ['2026-12-14'],
+      },
+      // Dec 25: Leave on holiday -> Holiday > LOP!
+      {
+        id: 'l-6-hol',
+        employeeUid: 'emp-1',
+        startDate: '2026-12-25',
+        endDate: '2026-12-25',
+        leaveType: 'Full Day',
+        duration: 1,
+        reason: 'On holiday',
+        status: 'approved',
+        dates: ['2026-12-25'],
+      },
+    ];
+
+    const attendanceRows: WithId<Attendance>[] = [
+      makeWorkedDay('2026-12-01', '09:55', '19:00', false), // Present
+      makeWorkedDay('2026-12-03', '10:30', '19:00', true),  // Late
+      makeWorkedDay('2026-12-04', '09:55', '14:00', false), // Half day (on-time)
+      makeWorkedDay('2026-12-08', '10:30', '14:00', true),  // Late + half day
+      makeWorkedDay('2026-12-14', '10:30', '19:00', true),  // Worked late on LOP day -> LOP wins!
+    ];
+
+    const hMap = holidayMap(holidayRows);
+    const model = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-14',
+      joiningDate: '2026-10-01',
+      attendanceRows,
+      leaveRows,
+      earnedBalance: 3, // Dec 2 (1) + Dec 4 (0.5) + Dec 8 (0.5) + Dec 9 (1) = 3.0 -> Dec 14 & Dec 25 overflow!
+      holidayRows,
+      holidaysMap: hMap,
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    expect(model.byDate.get('2026-12-01')?.cellTone).toBe('present');
+    expect(model.byDate.get('2026-12-02')?.cellTone).toBe('leave');
+    expect(model.byDate.get('2026-12-03')?.cellTone).toBe('late');
+    expect(model.byDate.get('2026-12-04')?.cellTone).toBe('half_day');
+    expect(model.byDate.get('2026-12-06')?.cellTone).toBe('sunday');
+    expect(model.byDate.get('2026-12-08')?.cellTone).toBe('late_half_day');
+    expect(model.byDate.get('2026-12-09')?.cellTone).toBe('pending_leave');
+    expect(model.byDate.get('2026-12-10')?.cellTone).toBe('absent'); // Past workday with no clock-in/leave
+    expect(model.byDate.get('2026-12-14')?.cellTone).toBe('lop'); // LOP > Late > Present
+    expect(model.byDate.get('2026-12-14')?.isToday).toBe(true); // Today keeps LOP tone + Today ring!
+    expect(model.byDate.get('2026-12-25')?.cellTone).toBe('holiday'); // Holiday > LOP
+    expect(model.byDate.get('2026-12-25')?.isLopDay).toBe(false);
+    expect(model.byDate.get('2026-12-28')?.cellTone).toBe('future');
+    expect(model.lopDays).toBe(1); // Only Dec 14 (Dec 25 excluded as holiday)
+
+    // Verify Today's ring preserves underlying status colour for each possible today state
+    for (const [dateKey, expectedTone] of [
+      ['2026-12-01', 'present'],
+      ['2026-12-03', 'late'],
+      ['2026-12-02', 'leave'],
+      ['2026-12-04', 'half_day'],
+      ['2026-12-08', 'late_half_day'],
+      ['2026-12-25', 'holiday'],
+    ] as const) {
+      const mToday = buildMobileAttendanceMonthMap({
+        month: '2026-12',
+        today: dateKey,
+        joiningDate: '2026-10-01',
+        attendanceRows,
+        leaveRows,
+        earnedBalance: 3,
+        holidayRows,
+        holidaysMap: hMap,
+        config: DEFAULT_OFFICE_CONFIG,
+      });
+      const entry = mToday.byDate.get(dateKey);
+      expect(entry?.isToday).toBe(true);
+      expect(entry?.cellTone).toBe(expectedTone);
+    }
+
+    // Verify Today before check-in keeps neutral 'future' background + isToday=true
+    const mUncheckedToday = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-16',
+      joiningDate: '2026-10-01',
+      attendanceRows,
+      leaveRows,
+      earnedBalance: 3,
+      holidayRows,
+      holidaysMap: hMap,
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    expect(mUncheckedToday.byDate.get('2026-12-16')?.isToday).toBe(true);
+    expect(mUncheckedToday.byDate.get('2026-12-16')?.cellTone).toBe('future');
   });
 });

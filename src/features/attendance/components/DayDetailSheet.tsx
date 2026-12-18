@@ -180,17 +180,25 @@ export function DayDetailSheet({
                 <strong style={{ fontSize: 16 }}>
                   {entry.leave.leaveTypeName || entry.leave.leaveType}
                 </strong>
-                <StatusChip
-                  label={
-                    entry.halfDayVisual
-                      ? `Half day · ${entry.leave.status === 'pending' ? 'Pending' : 'Approved'}`
-                      : entry.leave.status === 'pending'
-                        ? 'Pending'
-                        : 'Approved'
-                  }
-                  tone={entry.leave.status === 'pending' ? 'amber' : 'indigo'}
-                />
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {entry.isLopDay && <StatusChip label="LOP" tone="red" />}
+                  <StatusChip
+                    label={
+                      entry.halfDayVisual
+                        ? `Half day · ${entry.leave.status === 'pending' ? 'Pending' : 'Approved'}`
+                        : entry.leave.status === 'pending'
+                          ? 'Pending'
+                          : 'Approved'
+                    }
+                    tone={entry.leave.status === 'pending' ? 'amber' : 'indigo'}
+                  />
+                </div>
               </div>
+              {entry.isLopDay && (
+                <Alert tone="error">
+                  Leave balance was finished, so this day is Loss of Pay.
+                </Alert>
+              )}
               {entry.halfDayVisual && (
                 <div className="m-list-card">
                   <div className="m-list-row">
@@ -266,10 +274,16 @@ export function DayDetailSheet({
                       }
                       tone={isLateHalfDay || entry.isLate || isFlaggedOpen ? 'amber' : 'green'}
                     />
+                    {entry.isLopDay && <StatusChip label="LOP" tone="red" />}
                     {isEdited && <StatusChip label="Edited" tone="indigo" />}
                     {isAuto && <StatusChip label="Auto check-out" tone="amber" />}
                   </div>
                 </div>
+                {entry.isLopDay && (
+                  <Alert tone="error">
+                    Leave balance was finished, so this day is Loss of Pay.
+                  </Alert>
+                )}
                 <div className="m-grid-3">
                   <StatTile
                     label="Check-in"

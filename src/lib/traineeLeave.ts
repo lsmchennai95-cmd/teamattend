@@ -515,6 +515,205 @@ export function computeTraineeLeaveCredit(params: {
   };
 }
 
+/** When false (default), unexcused absent days stay visible as outlined Absent and do not count as LOP. */
+export const COUNT_UNEXCUSED_ABSENCE_AS_LOP = false;
+
+export interface AttendanceSummaryCardsDisplay {
+  leaveUsedText: string;
+  leaveEarnedText: string;
+  leaveText: string;
+  lopText: string;
+}
+
+/**
+ * Formats the Attendance page's Leave ("used/earned", e.g. "1/2", "1.5/2", "2/2")
+ * and LOP (plain number, e.g. "0", "1", never a slash) summary cards.
+ */
+export function formatAttendanceSummaryCards(params: {
+  used: number | null;
+  earned: number | null;
+  lopDays: number;
+}): AttendanceSummaryCardsDisplay {
+  const { used, earned, lopDays } = params;
+  const leaveUsedText = used === null ? '—' : fmtDays(Math.max(0, cleanNum(used)));
+  const leaveEarnedText = earned === null ? '—' : fmtDays(Math.max(0, cleanNum(earned)));
+  const lopClean = Math.max(0, cleanNum(lopDays));
+  const lopText = fmtDays(lopClean);
+  return {
+    leaveUsedText,
+    leaveEarnedText,
+    leaveText: `${leaveUsedText}/${leaveEarnedText}`,
+    lopText,
+  };
+}
+
+export interface LopLeaveAllocationResult {
+  year: number;
+  earned: number;
+  totalLeaveDays: number;
+  paidDays: number;
+  totalLopDays: number;
+  lopByDate: Map<string, number>;
+  paidByDate: Map<string, number>;
+}
+
+function addCalendarDaysUtc(dateKey: string, offsetDays: number): string {
+  const parts = parseDateKey(dateKey);
+  if (!parts) return dateKey;
+  const dt = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + offsetDays));
+  return formatDateKeyParts(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+function expandLeaveRequestDatesForYear(
+  r: TraineeLeaveRequestLike,
+  year: number,
+  offDates?: ReadonlySet<string>,
+): Array<{ dateKey: string; portion: number }> {
+  const prefix = `${year}-`;
+  const isHalf = r.leaveType === 'Half Day' || cleanNum(r.duration || 0) === 0.5;
+
+  if (r.dates && r.dates.length > 0) {
+    const out: Array<{ dateKey: string; portion: number }> = [];
+    for (const d of r.dates) {
+      if (!d.startsWith(prefix)) continue;
+      if (offDates?.has(d)) continue;
+      out.push({ dateKey: d, portion: isHalf ? 0.5 : 1 });
+    }
+    return out;
+  }
+
+  if (!r.startDate) return [];
+  if (isHalf) {
+    if (!r.startDate.startsWith(prefix) || offDates?.has(r.startDate)) return [];
+    return [{ dateKey: r.startDate, portion: 0.5 }];
+  }
+
+  const wholeDays = Math.max(1, Math.round(r.duration || 1));
+  const out: Array<{ dateKey: string; portion: number }> = [];
+  for (let i = 0; i < wholeDays; i += 1) {
+    const d = addCalendarDaysUtc(r.startDate, i);
+    if (!d.startsWith(prefix)) continue;
+    if (offDates?.has(d)) continue;
+    out.push({ dateKey: d, portion: 1 });
+  }
+  return out;
+}
+
+/**
+ * Display-only LOP calculation for one calendar year (1 Jan to 31 Dec):
+ * allocates approved + pending leave days in chronological date order against `earnedBalance` first;
+ * any day (or 0.5 half-day) exceeding the earned pool becomes LOP.
+ */
+export function allocateLeaveYearWithLop(params: {
+  year: number;
+  earnedBalance: number;
+  leaveRequests: readonly TraineeLeaveRequestLike[];
+  nonCountingLeaveTypeIds?: ReadonlySet<string>;
+  offDates?: ReadonlySet<string>;
+  unexcusedAbsentDates?: readonly string[];
+  countUnexcusedAbsenceAsLop?: boolean;
+}): LopLeaveAllocationResult {
+  const {
+    year,
+    earnedBalance,
+    leaveRequests,
+    nonCountingLeaveTypeIds,
+    offDates,
+    unexcusedAbsentDates,
+    countUnexcusedAbsenceAsLop = COUNT_UNEXCUSED_ABSENCE_AS_LOP,
+  } = params;
+
+  const yearPrefix = `${year}-`;
+  const earned = Math.max(0, cleanNum(earnedBalance));
+  const lopByDate = new Map<string, number>();
+  const paidByDate = new Map<string, number>();
+
+  interface DayItem {
+    dateKey: string;
+    portion: number;
+    statusRank: number;
+    order: number;
+  }
+
+  const countedItems: DayItem[] = [];
+  let paidDays = 0;
+  let totalLopDays = 0;
+
+  leaveRequests.forEach((r, idx) => {
+    if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') return;
+    const isExplicitUnpaid =
+      r.countsTowardBalance === false ||
+      Boolean(r.leaveTypeId && nonCountingLeaveTypeIds?.has(r.leaveTypeId)) ||
+      (typeof r.leaveTypeName === 'string' && /loss\s*of\s*pay|unpaid/i.test(r.leaveTypeName));
+
+    const expanded = expandLeaveRequestDatesForYear(r, year, offDates);
+    for (const item of expanded) {
+      if (isExplicitUnpaid) {
+        const nextLop = cleanNum((lopByDate.get(item.dateKey) ?? 0) + item.portion);
+        lopByDate.set(item.dateKey, nextLop);
+        totalLopDays = cleanNum(totalLopDays + item.portion);
+      } else {
+        countedItems.push({
+          dateKey: item.dateKey,
+          portion: item.portion,
+          statusRank: r.status === 'pending' ? 1 : 0,
+          order: idx,
+        });
+      }
+    }
+  });
+
+  countedItems.sort(
+    (a, b) => a.dateKey.localeCompare(b.dateKey) || a.statusRank - b.statusRank || a.order - b.order,
+  );
+
+  let remaining = earned;
+  for (const item of countedItems) {
+    const paid = cleanNum(Math.min(item.portion, remaining));
+    const lop = cleanNum(item.portion - paid);
+    remaining = cleanNum(Math.max(0, remaining - paid));
+
+    if (paid > 0) {
+      paidByDate.set(item.dateKey, cleanNum((paidByDate.get(item.dateKey) ?? 0) + paid));
+      paidDays = cleanNum(paidDays + paid);
+    }
+    if (lop > 0) {
+      lopByDate.set(item.dateKey, cleanNum((lopByDate.get(item.dateKey) ?? 0) + lop));
+      totalLopDays = cleanNum(totalLopDays + lop);
+    }
+  }
+
+  if (countUnexcusedAbsenceAsLop && unexcusedAbsentDates) {
+    for (const dateKey of unexcusedAbsentDates) {
+      if (!dateKey.startsWith(yearPrefix)) continue;
+      if (lopByDate.has(dateKey) || paidByDate.has(dateKey)) continue;
+      lopByDate.set(dateKey, 1);
+      totalLopDays = cleanNum(totalLopDays + 1);
+    }
+  }
+
+  return {
+    year,
+    earned,
+    totalLeaveDays: cleanNum(paidDays + totalLopDays),
+    paidDays,
+    totalLopDays,
+    lopByDate,
+    paidByDate,
+  };
+}
+
+export function sumLopDaysForMonth(lopByDate: ReadonlyMap<string, number>, monthKey: string): number {
+  const prefix = `${monthKey}-`;
+  let total = 0;
+  for (const [dateKey, portion] of lopByDate.entries()) {
+    if (dateKey.startsWith(prefix)) {
+      total = cleanNum(total + portion);
+    }
+  }
+  return total;
+}
+
 export function buildTraineeCreditsPageModel(params: {
   credit: TraineeLeaveCreditSummary;
   leaveRequests: readonly TraineeLeaveRequestLike[];

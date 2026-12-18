@@ -2,9 +2,16 @@ import { evaluateDay, lateInfo, type HolidayMap } from '@/lib/attendanceRules';
 import { attendanceFacts, leaveDatesOf } from '@/lib/normalize';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { addDays, monthLast, weekdayOfKey } from '@/lib/time';
+import {
+  COUNT_UNEXCUSED_ABSENCE_AS_LOP,
+  allocateLeaveYearWithLop,
+  sumLopDaysForMonth,
+} from '@/lib/traineeLeave';
 import type { WithId } from '@/services/supabase/realtime';
 import type { Attendance, Holiday, HolidayCategory, LeaveRecord, TamilCalendarDay } from '@/types';
 import { toJsDate } from '@/utils/date';
+
+export { COUNT_UNEXCUSED_ABSENCE_AS_LOP };
 
 export type CalendarDotKind =
   | 'present'
@@ -15,6 +22,19 @@ export type CalendarDotKind =
   | 'gov_holiday'
   | 'company_holiday'
   | 'optional_holiday';
+
+export type CalendarCellTone =
+  | 'holiday'
+  | 'lop'
+  | 'leave'
+  | 'pending_leave'
+  | 'late_half_day'
+  | 'half_day'
+  | 'late'
+  | 'present'
+  | 'absent'
+  | 'sunday'
+  | 'future';
 
 export type HolidayKind = 'government' | 'company' | 'optional';
 
@@ -38,6 +58,9 @@ export interface MobileCalendarDayEntry {
   isFuture: boolean;
   isSunday: boolean;
   kind: 'holiday' | 'leave' | 'worked' | 'absent' | 'weekly_off' | 'future';
+  cellTone: CalendarCellTone;
+  isLopDay: boolean;
+  lopPortion: number;
   dotKind: CalendarDotKind | null;
   indicators: CalendarDotKind[];
   tint: 'indigo' | 'pink' | 'teal' | 'amber' | null;
@@ -67,6 +90,7 @@ export interface MonthlyAttendanceSummaryResult {
   monthKey: string;
   workingDays: number;
   summary: { present: number; late: number; leave: number; absent: number };
+  lopDays: number;
   attendancePct: number;
 }
 
@@ -183,10 +207,21 @@ function computeMonthlySummaryFromMaps(params: {
   holidaysMap: HolidayMap;
   attendanceByDate: ReadonlyMap<string, WithId<Attendance>>;
   approvedLeaveByDate: ReadonlyMap<string, number>;
+  lopDays: number;
   config: OfficeConfig;
 }): MonthlyAttendanceSummaryResult {
-  const { month, today, joiningDate, daysInMonth, holidayByDate, holidaysMap, attendanceByDate, approvedLeaveByDate, config } =
-    params;
+  const {
+    month,
+    today,
+    joiningDate,
+    daysInMonth,
+    holidayByDate,
+    holidaysMap,
+    attendanceByDate,
+    approvedLeaveByDate,
+    lopDays,
+    config,
+  } = params;
 
   let workingDays = 0;
   const summary = { present: 0, late: 0, leave: 0, absent: 0 };
@@ -258,8 +293,136 @@ function computeMonthlySummaryFromMaps(params: {
     monthKey: month,
     workingDays,
     summary,
+    lopDays,
     attendancePct,
   };
+}
+
+function collectOffDatesForLop(params: {
+  leaveRows: readonly WithId<LeaveRecord>[];
+  holidayByDate: ReadonlyMap<string, MobileCalendarHolidayInfo>;
+  holidaysMap: HolidayMap;
+  config: OfficeConfig;
+}): Set<string> {
+  const { leaveRows, holidayByDate, holidaysMap, config } = params;
+  const off = new Set<string>();
+  const markIfOff = (dateKey: string) => {
+    const weekday = weekdayOfKey(dateKey);
+    const sched = config.schedule[weekday];
+    const hInfo = holidayByDate.get(dateKey);
+    const isWeeklyOff = weekday === 0 || !sched?.working;
+    const hasMandatoryHoliday = Boolean((hInfo && !hInfo.isOptional) || holidaysMap.has(dateKey));
+    if (isWeeklyOff || hasMandatoryHoliday) off.add(dateKey);
+  };
+  for (const r of leaveRows) {
+    for (const d of leaveDatesOf(r)) markIfOff(d);
+  }
+  return off;
+}
+
+function collectUnexcusedAbsentDatesInMonth(params: {
+  month: string;
+  today: string;
+  joiningDate?: string;
+  holidayByDate: ReadonlyMap<string, MobileCalendarHolidayInfo>;
+  holidaysMap: HolidayMap;
+  attendanceByDate: ReadonlyMap<string, WithId<Attendance>>;
+  leaveByDate: ReadonlyMap<string, WithId<LeaveRecord>>;
+  config: OfficeConfig;
+}): string[] {
+  const { month, today, joiningDate, holidayByDate, holidaysMap, attendanceByDate, leaveByDate, config } = params;
+  const [y, m] = month.split('-').map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const out: string[] = [];
+  for (let i = 1; i <= daysInMonth; i += 1) {
+    const dateKey = `${month}-${String(i).padStart(2, '0')}`;
+    if (dateKey >= today) continue;
+    if (joiningDate && dateKey < joiningDate) continue;
+    const weekday = weekdayOfKey(dateKey);
+    const sched = config.schedule[weekday];
+    if (weekday === 0 || !sched?.working) continue;
+    const hInfo = holidayByDate.get(dateKey);
+    if ((hInfo && !hInfo.isOptional) || holidaysMap.has(dateKey)) continue;
+    const att = attendanceByDate.get(dateKey);
+    if (att && att.clockInAt) continue;
+    const lv = leaveByDate.get(dateKey);
+    if (lv && lv.status !== 'pending') continue;
+    out.push(dateKey);
+  }
+  return out;
+}
+
+function computeYearLopMap(params: {
+  year: number;
+  month?: string;
+  today: string;
+  joiningDate?: string;
+  earnedBalance?: number | null;
+  leaveRows: readonly WithId<LeaveRecord>[];
+  nonCountingLeaveTypeIds?: ReadonlySet<string>;
+  holidayByDate: ReadonlyMap<string, MobileCalendarHolidayInfo>;
+  holidaysMap: HolidayMap;
+  attendanceByDate: ReadonlyMap<string, WithId<Attendance>>;
+  leaveByDate: ReadonlyMap<string, WithId<LeaveRecord>>;
+  config: OfficeConfig;
+}): Map<string, number> {
+  const {
+    year,
+    month,
+    today,
+    joiningDate,
+    earnedBalance,
+    leaveRows,
+    nonCountingLeaveTypeIds,
+    holidayByDate,
+    holidaysMap,
+    attendanceByDate,
+    leaveByDate,
+    config,
+  } = params;
+
+  const offDates = collectOffDatesForLop({ leaveRows, holidayByDate, holidaysMap, config });
+  const unexcusedAbsentDates =
+    COUNT_UNEXCUSED_ABSENCE_AS_LOP && month
+      ? collectUnexcusedAbsentDatesInMonth({
+          month,
+          today,
+          joiningDate,
+          holidayByDate,
+          holidaysMap,
+          attendanceByDate,
+          leaveByDate,
+          config,
+        })
+      : undefined;
+
+  if (earnedBalance !== undefined && earnedBalance !== null) {
+    return allocateLeaveYearWithLop({
+      year,
+      earnedBalance,
+      leaveRequests: leaveRows,
+      nonCountingLeaveTypeIds,
+      offDates,
+      unexcusedAbsentDates,
+    }).lopByDate;
+  }
+
+  // Fallback when balance isn't loaded yet: still recognize explicit Loss of Pay leave types.
+  const fallback = new Map<string, number>();
+  const prefix = `${year}-`;
+  for (const r of leaveRows) {
+    if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') continue;
+    const explicitLop =
+      Boolean(r.leaveTypeId && nonCountingLeaveTypeIds?.has(r.leaveTypeId)) ||
+      (typeof r.leaveTypeName === 'string' && /loss\s*of\s*pay|unpaid/i.test(r.leaveTypeName));
+    if (!explicitLop) continue;
+    const portion = r.leaveType === 'Half Day' || r.duration === 0.5 ? 0.5 : 1;
+    for (const d of leaveDatesOf(r)) {
+      if (!d.startsWith(prefix) || offDates.has(d)) continue;
+      fallback.set(d, Math.round(((fallback.get(d) ?? 0) + portion) * 100) / 100);
+    }
+  }
+  return fallback;
 }
 
 /**
@@ -272,28 +435,120 @@ export function computeMonthlyAttendanceSummary(params: {
   joiningDate?: string;
   attendanceRows: WithId<Attendance>[];
   leaveRows: WithId<LeaveRecord>[];
+  allLeaveRows?: WithId<LeaveRecord>[];
+  earnedBalance?: number | null;
+  nonCountingLeaveTypeIds?: ReadonlySet<string>;
   holidayRows: WithId<Holiday>[];
   holidaysMap: HolidayMap;
   config: OfficeConfig;
 }): MonthlyAttendanceSummaryResult {
-  const { month, today, joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config } = params;
+  const {
+    month,
+    today,
+    joiningDate,
+    attendanceRows,
+    leaveRows,
+    allLeaveRows,
+    earnedBalance,
+    nonCountingLeaveTypeIds,
+    holidayRows,
+    holidaysMap,
+    config,
+  } = params;
   const [y, m] = month.split('-').map(Number);
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const holidayByDate = indexHolidayMap(holidayRows);
+  const attendanceByDate = indexAttendanceMap(attendanceRows);
+  const leaveByDate = indexLeaveMap(leaveRows);
+  const lopByDate = computeYearLopMap({
+    year: y,
+    month,
+    today,
+    joiningDate,
+    earnedBalance,
+    leaveRows: allLeaveRows ?? leaveRows,
+    nonCountingLeaveTypeIds,
+    holidayByDate,
+    holidaysMap,
+    attendanceByDate,
+    leaveByDate,
+    config,
+  });
 
   return computeMonthlySummaryFromMaps({
     month,
     today,
     joiningDate,
     daysInMonth,
-    holidayByDate: indexHolidayMap(holidayRows),
+    holidayByDate,
     holidaysMap,
-    attendanceByDate: indexAttendanceMap(attendanceRows),
+    attendanceByDate,
     approvedLeaveByDate: indexApprovedLeavePortionMap(leaveRows),
+    lopDays: sumLopDaysForMonth(lopByDate, month),
     config,
   });
 }
 
-function buildSingleCalendarDayEntry(params: {
+type RawMobileCalendarDayEntry = Omit<MobileCalendarDayEntry, 'cellTone' | 'isLopDay' | 'lopPortion'>;
+
+/** Priority when several states apply: Holiday > LOP > Full leave > Late + half day > Half day > Late > Present. */
+function resolveCellTone(raw: RawMobileCalendarDayEntry, rawLopPortion: number): {
+  cellTone: CalendarCellTone;
+  isLopDay: boolean;
+  lopPortion: number;
+} {
+  if (raw.holiday) {
+    return { cellTone: 'holiday', isLopDay: false, lopPortion: 0 };
+  }
+  if (rawLopPortion > 0) {
+    return { cellTone: 'lop', isLopDay: true, lopPortion: rawLopPortion };
+  }
+  if (raw.kind === 'leave' && raw.leave && !raw.halfDayVisual) {
+    return {
+      cellTone: raw.leave.status === 'pending' ? 'pending_leave' : 'leave',
+      isLopDay: false,
+      lopPortion: 0,
+    };
+  }
+  if (raw.halfDayVisual === 'late_and_half') {
+    return { cellTone: 'late_half_day', isLopDay: false, lopPortion: 0 };
+  }
+  if (raw.halfDayVisual === 'approved_half') {
+    return { cellTone: 'half_day', isLopDay: false, lopPortion: 0 };
+  }
+  if (raw.halfDayVisual === 'pending_half') {
+    const worked = Boolean(raw.attendance && raw.attendance.clockInAt);
+    return {
+      cellTone: worked ? (raw.isLate ? 'late' : 'present') : 'pending_leave',
+      isLopDay: false,
+      lopPortion: 0,
+    };
+  }
+  if (raw.kind === 'worked') {
+    return {
+      cellTone: raw.isLate ? 'late' : 'present',
+      isLopDay: false,
+      lopPortion: 0,
+    };
+  }
+  if (raw.isSunday || raw.kind === 'weekly_off') {
+    return { cellTone: 'sunday', isLopDay: false, lopPortion: 0 };
+  }
+  if (raw.kind === 'absent' && raw.dotKind === 'absent') {
+    return { cellTone: 'absent', isLopDay: false, lopPortion: 0 };
+  }
+  return { cellTone: 'future', isLopDay: false, lopPortion: 0 };
+}
+
+function withResolvedCellVisual(raw: RawMobileCalendarDayEntry, rawLopPortion: number): MobileCalendarDayEntry {
+  const resolved = resolveCellTone(raw, rawLopPortion);
+  return {
+    ...raw,
+    ...resolved,
+  };
+}
+
+function buildRawCalendarDayEntry(params: {
   dateKey: string;
   today: string;
   joiningDate?: string;
@@ -302,7 +557,7 @@ function buildSingleCalendarDayEntry(params: {
   att?: WithId<Attendance>;
   holidaysMap: HolidayMap;
   config: OfficeConfig;
-}): MobileCalendarDayEntry {
+}): RawMobileCalendarDayEntry {
   const { dateKey, today, joiningDate, holiday, leave, att, holidaysMap, config } = params;
   const workedAtt = att && att.clockInAt ? att : undefined;
   const dayNumber = Number(dateKey.slice(8, 10));
@@ -599,6 +854,20 @@ function buildSingleCalendarDayEntry(params: {
   };
 }
 
+function buildSingleCalendarDayEntry(params: {
+  dateKey: string;
+  today: string;
+  joiningDate?: string;
+  holiday?: MobileCalendarHolidayInfo;
+  leave?: WithId<LeaveRecord>;
+  att?: WithId<Attendance>;
+  lopPortion?: number;
+  holidaysMap: HolidayMap;
+  config: OfficeConfig;
+}): MobileCalendarDayEntry {
+  return withResolvedCellVisual(buildRawCalendarDayEntry(params), params.lopPortion ?? 0);
+}
+
 /**
  * Evaluates a specific list of YYYY-MM-DD dates (used by Week view & Day view across month boundaries).
  */
@@ -608,14 +877,48 @@ export function buildMobileAttendanceDaysList(params: {
   joiningDate?: string;
   attendanceRows: WithId<Attendance>[];
   leaveRows: WithId<LeaveRecord>[];
+  allLeaveRows?: WithId<LeaveRecord>[];
+  earnedBalance?: number | null;
+  nonCountingLeaveTypeIds?: ReadonlySet<string>;
   holidayRows: WithId<Holiday>[];
   holidaysMap: HolidayMap;
   config: OfficeConfig;
 }): MobileCalendarDayEntry[] {
-  const { dates, today, joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config } = params;
+  const {
+    dates,
+    today,
+    joiningDate,
+    attendanceRows,
+    leaveRows,
+    allLeaveRows,
+    earnedBalance,
+    nonCountingLeaveTypeIds,
+    holidayRows,
+    holidaysMap,
+    config,
+  } = params;
   const holidayByDate = indexHolidayMap(holidayRows);
   const leaveByDate = indexLeaveMap(leaveRows);
   const attendanceByDate = indexAttendanceMap(attendanceRows);
+
+  const years = [...new Set(dates.map((d) => Number(d.slice(0, 4))))];
+  const lopByDate = new Map<string, number>();
+  for (const yr of years) {
+    const yearMap = computeYearLopMap({
+      year: yr,
+      today,
+      joiningDate,
+      earnedBalance,
+      leaveRows: allLeaveRows ?? leaveRows,
+      nonCountingLeaveTypeIds,
+      holidayByDate,
+      holidaysMap,
+      attendanceByDate,
+      leaveByDate,
+      config,
+    });
+    for (const [k, v] of yearMap.entries()) lopByDate.set(k, v);
+  }
 
   return dates.map((dateKey) =>
     buildSingleCalendarDayEntry({
@@ -625,6 +928,7 @@ export function buildMobileAttendanceDaysList(params: {
       holiday: holidayByDate.get(dateKey),
       leave: leaveByDate.get(dateKey),
       att: attendanceByDate.get(dateKey),
+      lopPortion: lopByDate.get(dateKey) ?? 0,
       holidaysMap,
       config,
     }),
@@ -633,7 +937,8 @@ export function buildMobileAttendanceDaysList(params: {
 
 /**
  * Builds one YYYY-MM-DD map combining attendance, employee leave requests (approved + pending),
- * and holidays (government / company / optional) with priority: mandatory holiday > leave > attendance status.
+ * and holidays (government / company / optional) with priority:
+ * Holiday > LOP > Full leave > Late + half day > Half day > Late > Present.
  */
 export function buildMobileAttendanceMonthMap(params: {
   month: string;
@@ -641,11 +946,26 @@ export function buildMobileAttendanceMonthMap(params: {
   joiningDate?: string;
   attendanceRows: WithId<Attendance>[];
   leaveRows: WithId<LeaveRecord>[];
+  allLeaveRows?: WithId<LeaveRecord>[];
+  earnedBalance?: number | null;
+  nonCountingLeaveTypeIds?: ReadonlySet<string>;
   holidayRows: WithId<Holiday>[];
   holidaysMap: HolidayMap;
   config: OfficeConfig;
 }): MobileMonthCalendarModel {
-  const { month, today, joiningDate, attendanceRows, leaveRows, holidayRows, holidaysMap, config } = params;
+  const {
+    month,
+    today,
+    joiningDate,
+    attendanceRows,
+    leaveRows,
+    allLeaveRows,
+    earnedBalance,
+    nonCountingLeaveTypeIds,
+    holidayRows,
+    holidaysMap,
+    config,
+  } = params;
   const [y, m] = month.split('-').map(Number);
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const firstKey = `${month}-01`;
@@ -656,6 +976,20 @@ export function buildMobileAttendanceMonthMap(params: {
   const leaveByDate = indexLeaveMap(leaveRows);
   const attendanceByDate = indexAttendanceMap(attendanceRows);
   const approvedLeaveByDate = indexApprovedLeavePortionMap(leaveRows);
+  const lopByDate = computeYearLopMap({
+    year: y,
+    month,
+    today,
+    joiningDate,
+    earnedBalance,
+    leaveRows: allLeaveRows ?? leaveRows,
+    nonCountingLeaveTypeIds,
+    holidayByDate,
+    holidaysMap,
+    attendanceByDate,
+    leaveByDate,
+    config,
+  });
 
   const days: MobileCalendarDayEntry[] = [];
   const gridCells: MobileCalendarGridCell[] = [];
@@ -681,6 +1015,7 @@ export function buildMobileAttendanceMonthMap(params: {
       holiday: hInfo,
       leave: leaveByDate.get(dateKey),
       att: attendanceByDate.get(dateKey),
+      lopPortion: lopByDate.get(dateKey) ?? 0,
       holidaysMap,
       config,
     });
@@ -714,6 +1049,7 @@ export function buildMobileAttendanceMonthMap(params: {
     holidaysMap,
     attendanceByDate,
     approvedLeaveByDate,
+    lopDays: sumLopDaysForMonth(lopByDate, month),
     config,
   });
 
