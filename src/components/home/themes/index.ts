@@ -9,4 +9,5 @@ export {
   ChristmasBackground,
   ChristmasHeroDecor,
   ChristmasSummarySprig,
+  ChristmasTopPine,
 } from './ChristmasArt';

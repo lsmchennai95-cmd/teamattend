@@ -40,7 +40,7 @@ export function ChristmasArt({ paused }: { paused?: boolean }) {
   );
 }
 
-/** Full-viewport fixed Christmas atmosphere: gradient sky, fog, warm bokeh, top pine branch & snowdrift footer. */
+/** Full-viewport fixed Christmas atmosphere: gradient sky, fog, warm bokeh & snowdrift footer behind nav/content. */
 export function ChristmasBackground() {
   return (
     <div className="m-xmas-bg" aria-hidden="true">
@@ -56,13 +56,19 @@ export function ChristmasBackground() {
         height={490}
         className="m-xmas-snow-footer"
       />
-      <ThemeAssetImg
-        src="/theme/christmas/01_top_pine_lights.webp"
-        width={1400}
-        height={531}
-        className="m-xmas-top-pine"
-      />
     </div>
+  );
+}
+
+/** Page-anchored top-right pine branch (scrolls with page, extends into status bar area). */
+export function ChristmasTopPine() {
+  return (
+    <ThemeAssetImg
+      src="/theme/christmas/01_top_pine_lights.webp"
+      width={1400}
+      height={531}
+      className="m-xmas-top-pine"
+    />
   );
 }
 

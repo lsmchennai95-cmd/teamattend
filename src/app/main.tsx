@@ -1,15 +1,29 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
+import { bindServiceWorkerRegistration, syncWaitingWorker } from '@/services/pwa/appUpdateStore';
 import App from './App';
 import '@/styles/global.css';
 import '@/styles/mobile.css';
 
 if (import.meta.env.PROD) {
-  registerSW({ immediate: true });
+  let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
+  updateSW = registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      bindServiceWorkerRegistration({ updateSW, needRefresh: true });
+    },
+    onRegisteredSW(_swUrl, registration) {
+      bindServiceWorkerRegistration({ registration, updateSW });
+    },
+  });
+  bindServiceWorkerRegistration({ updateSW });
 } else if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  // Ensure leftover localhost service workers from prior builds do not serve stale Vite dev modules.
-  void navigator.serviceWorker.getRegistrations().then((regs) => {
-    for (const reg of regs) void reg.unregister();
+  // Clean stale dev workers, while preserving simulated registrations if present.
+  void navigator.serviceWorker.getRegistrations?.().then((regs) => {
+    for (const reg of regs) {
+      if (reg.waiting) syncWaitingWorker(reg);
+      else void reg.unregister();
+    }
   });
 }
 

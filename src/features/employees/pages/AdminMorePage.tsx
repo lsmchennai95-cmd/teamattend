@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import {
   Bell,
   CalendarHeart,
@@ -7,6 +7,7 @@ import {
   FileText,
   KeyRound,
   LogOut,
+  RefreshCw,
   Settings2,
   ShieldCheck,
   UserCog,
@@ -20,7 +21,11 @@ import { useToast } from '@/contexts/toastContext';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { roleLabel } from '@/features/auth/roleHome';
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
+import { clearHolidayYearCache, clearTamilCalendarCache } from '@/services/supabase/office-settings.service';
 import { signOut, updatePassword } from '@/services/supabase/auth.service';
 import { toErrorMessage } from '@/utils/errors';
 
@@ -32,6 +37,14 @@ export default function AdminMorePage() {
   const isSuperAdmin = useCan('manageAdmins');
   const canViewAuditLogs = useCan('viewAuditLogs');
   const { notify } = useToast();
+  const { retry: retryConfig } = useOfficeConfig();
+  const handleRefreshAdminMore = useCallback(() => {
+    clearHolidayYearCache();
+    clearTamilCalendarCache();
+    invalidateCalendarCache('all');
+    retryConfig();
+  }, [retryConfig]);
+  const { appVersion, isRefreshing, refresh } = useAppRefresh(handleRefreshAdminMore);
 
   const [pwOpen, setPwOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -252,6 +265,19 @@ export default function AdminMorePage() {
           <LogOut size={16} aria-hidden="true" />
           <span>Sign out</span>
         </button>
+
+        <div className="m-app-version-row">
+          <span className="m-app-version-text">Version {appVersion} · Refresh app</span>
+          <button
+            type="button"
+            className={`m-refresh-icon-btn${isRefreshing ? ' is-spinning' : ''}`}
+            aria-label="Refresh"
+            disabled={isRefreshing}
+            onClick={() => void refresh('button')}
+          >
+            <RefreshCw size={18} aria-hidden="true" />
+          </button>
+        </div>
 
         <SignOutModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
         {sheets}

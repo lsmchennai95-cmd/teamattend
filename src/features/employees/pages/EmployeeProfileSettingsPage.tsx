@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Bell, KeyRound, LogOut } from 'lucide-react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { Bell, KeyRound, LogOut, RefreshCw } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -11,8 +11,11 @@ import { useSession } from '@/features/auth/hooks/useSession';
 import { roleLabel } from '@/features/auth/roleHome';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
+import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
+import { clearHolidayYearCache, clearTamilCalendarCache } from '@/services/supabase/office-settings.service';
 import { signOut, updatePassword } from '@/services/supabase/auth.service';
 import { formatDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
@@ -22,10 +25,19 @@ const NOTIF_STORAGE_KEY = 'ta.mobileNotifPrefs';
 export default function EmployeeProfileSettingsPage() {
   const isMobile = useIsMobile();
   const { profile } = useSession();
-  const { config } = useOfficeConfig();
+  const { config, retry: retryConfig } = useOfficeConfig();
   const today = useOfficeToday();
   const { notify } = useToast();
   const policy = useEmployeePolicy(profile, today.slice(0, 7));
+  const policyRetry = policy.retry;
+  const handleRefreshProfile = useCallback(() => {
+    clearHolidayYearCache();
+    clearTamilCalendarCache();
+    invalidateCalendarCache('all');
+    retryConfig();
+    policyRetry();
+  }, [retryConfig, policyRetry]);
+  const { appVersion, isRefreshing, refresh } = useAppRefresh(handleRefreshProfile);
 
   const [pwOpen, setPwOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -223,6 +235,19 @@ export default function EmployeeProfileSettingsPage() {
           <LogOut size={16} aria-hidden="true" />
           <span>Sign out</span>
         </button>
+
+        <div className="m-app-version-row">
+          <span className="m-app-version-text">Version {appVersion} · Refresh app</span>
+          <button
+            type="button"
+            className={`m-refresh-icon-btn${isRefreshing ? ' is-spinning' : ''}`}
+            aria-label="Refresh"
+            disabled={isRefreshing}
+            onClick={() => void refresh('button')}
+          >
+            <RefreshCw size={18} aria-hidden="true" />
+          </button>
+        </div>
 
         <SignOutModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
         {sheets}

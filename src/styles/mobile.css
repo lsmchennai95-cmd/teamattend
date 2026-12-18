@@ -5200,19 +5200,24 @@
    so the default and all other seasonal themes stay untouched.
    ========================================================================== */
 .m-main:has(.m-home-page.theme-christmas) {
-  padding: max(calc(62 * var(--xmas-v)), env(safe-area-inset-top, 0px))
-    calc(14 * var(--xmas-u))
-    calc(130 * var(--xmas-v) + env(safe-area-inset-bottom, 0px));
+  padding: 0;
   gap: 0;
 }
 
 .m-home-page.theme-christmas {
   position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   gap: 0;
-  padding-bottom: 0;
+  overflow-x: clip;
+  padding: max(12px, calc(var(--ta-safe-top, env(safe-area-inset-top, 0px)) + 8px))
+    calc(14 * var(--xmas-u))
+    calc(55px + var(--ta-safe-bottom, env(safe-area-inset-bottom, 0px)) + 24px);
 }
 
-.m-home-page.theme-christmas > :not(.m-xmas-bg) {
+.m-home-page.theme-christmas > :not(.m-xmas-bg):not(.m-xmas-top-pine) {
   position: relative;
   z-index: 2;
 }
@@ -5285,24 +5290,26 @@
   height: calc(22 * var(--xmas-u));
 }
 
-.m-xmas-top-pine {
+.m-home-page.theme-christmas > .m-xmas-top-pine {
   position: absolute;
-  top: calc(-14 * var(--xmas-v));
-  right: calc(-14 * var(--xmas-u));
+  top: 0;
+  right: calc(-12 * var(--xmas-u));
   width: calc(238 * var(--xmas-u));
   max-width: none;
   height: auto;
+  z-index: 1;
   pointer-events: none;
   user-select: none;
 }
 
 .m-xmas-snow-footer {
-  position: absolute;
-  bottom: -6px;
+  position: fixed;
+  bottom: 0;
   left: -3%;
   width: 106%;
   max-width: none;
   height: auto;
+  z-index: 0;
   pointer-events: none;
   user-select: none;
   clip-path: inset(0 0 0 5%);
@@ -5373,7 +5380,7 @@
 
 /* ---------- 2. Greeting ---------- */
 .m-home-page.theme-christmas .m-greeting-block {
-  margin-top: calc(14 * var(--xmas-v));
+  margin-top: 14px;
   height: calc(104 * var(--xmas-v));
   min-height: calc(104 * var(--xmas-v));
   padding: 0;
@@ -5453,7 +5460,7 @@
 
 /* ---------- 3. Stat Cards ---------- */
 .m-home-page.theme-christmas .m-hstat-row {
-  margin-top: calc(8 * var(--xmas-v));
+  margin-top: 8px;
   display: flex;
   align-items: stretch;
   gap: calc(9 * var(--xmas-u));
@@ -5616,7 +5623,7 @@
 
 /* ---------- 4. Hero Card ---------- */
 .m-home-page.theme-christmas .m-hero-card {
-  margin-top: calc(15 * var(--xmas-v));
+  margin-top: 15px;
   border-radius: calc(24 * var(--xmas-u));
   padding: calc(15 * var(--xmas-v)) calc(17 * var(--xmas-u));
   background: linear-gradient(150deg, #9a6bff 0%, #6a3de3 40%, #4425b5 100%);
@@ -5625,11 +5632,13 @@
 }
 
 .m-home-page.theme-christmas .m-hero-card:has(.m-hero-pre) {
-  height: calc(225 * var(--xmas-v));
+  min-height: calc(225 * var(--xmas-v));
+  height: auto;
 }
 
 .m-home-page.theme-christmas .m-hero-card:has(.m-hero-live) {
   min-height: calc(225 * var(--xmas-v));
+  height: auto;
   gap: calc(14 * var(--xmas-v));
 }
 
@@ -5853,7 +5862,7 @@
 
 /* ---------- 5. This Week Attendance Card ---------- */
 .m-home-page.theme-christmas .m-week-card {
-  margin-top: calc(17 * var(--xmas-v));
+  margin-top: 17px;
   min-height: calc(125 * var(--xmas-v));
   border-radius: calc(22 * var(--xmas-u));
   background: rgba(255, 255, 255, 0.95);
@@ -5951,27 +5960,30 @@
 
 /* ---------- 6. Bottom Nav ---------- */
 .m-shell:has(.m-home-page.theme-christmas) .m-bottom-nav {
-  left: calc(9 * var(--xmas-u));
-  right: calc(9 * var(--xmas-u));
-  bottom: calc(clamp(16px, 7.11dvh, 60px) + env(safe-area-inset-bottom, 0px));
-  height: calc(55 * var(--xmas-v));
-  border-radius: calc(28 * var(--xmas-u));
+  position: fixed;
+  top: auto;
+  left: 9px;
+  right: 9px;
+  bottom: calc(var(--ta-safe-bottom, env(safe-area-inset-bottom, 0px)) + 10px);
+  height: 55px;
+  z-index: 40;
+  border-radius: 28px;
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 calc(6 * var(--xmas-u)) calc(20 * var(--xmas-u)) rgba(91, 75, 219, 0.14);
-  padding: calc(5 * var(--xmas-v)) calc(5 * var(--xmas-u));
+  box-shadow: 0 6px 20px rgba(91, 75, 219, 0.14);
+  padding: 5px;
   display: flex;
   align-items: center;
-  gap: calc(4 * var(--xmas-u));
+  gap: 4px;
 }
 
 .m-shell:has(.m-home-page.theme-christmas) .m-bottom-tab {
   flex: 1 1 0;
-  height: calc(44 * var(--xmas-v));
-  min-height: calc(44 * var(--xmas-v));
-  border-radius: calc(22 * var(--xmas-u));
-  padding: calc(4 * var(--xmas-v)) calc(4 * var(--xmas-u));
-  gap: calc(2 * var(--xmas-v));
+  height: 44px;
+  min-height: 44px;
+  border-radius: 22px;
+  padding: 4px;
+  gap: 2px;
   color: #1e1b3a;
 }
 
@@ -5984,11 +5996,220 @@
   flex: 0 0 calc(98 * var(--xmas-u));
   background: linear-gradient(160deg, #7c5cf0, #5b3fd6);
   color: #ffffff;
-  box-shadow: 0 calc(5 * var(--xmas-u)) calc(12 * var(--xmas-u)) rgba(91, 63, 214, 0.35);
+  box-shadow: 0 5px 12px rgba(91, 63, 214, 0.35);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .m-xmas-sf {
     animation: none;
+  }
+}
+
+/* ==========================================================================
+   Mobile Pull-to-Refresh, Profile Refresh Button & Waiting SW Update Banner
+   ========================================================================== */
+@media (max-width: 767px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+}
+
+.m-shell,
+.m-main,
+.m-ptr-root {
+  overscroll-behavior-y: contain;
+}
+
+.m-ptr-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.m-ptr-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  will-change: transform;
+}
+
+.m-home-page:not(.theme-christmas) .m-ptr-content {
+  gap: 12px;
+}
+
+.m-home-page.theme-christmas .m-ptr-content {
+  gap: 0;
+}
+
+.m-ptr-root.m-stack .m-ptr-content {
+  gap: 12px;
+}
+
+.m-ptr-indicator {
+  position: fixed;
+  top: calc(var(--ta-safe-top, env(safe-area-inset-top, 0px)) + 8px);
+  left: 50%;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 1px solid #ece8f8;
+  box-shadow: 0 8px 22px rgba(91, 63, 214, 0.22);
+  pointer-events: none;
+}
+
+.m-ptr-indicator.is-refreshing {
+  padding: 6px 12px 6px 6px;
+}
+
+.m-ptr-spinner-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: #f3eeff;
+  color: #5b3fd6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.m-ptr-indicator.is-ready .m-ptr-spinner-circle {
+  background: #5b3fd6;
+  color: #ffffff;
+}
+
+.m-ptr-spinner-circle.is-spinning svg,
+.m-refresh-icon-btn.is-spinning svg,
+.m-update-banner-ico.is-spinning {
+  animation: ta-m-ptr-spin 0.85s linear infinite;
+}
+
+@keyframes ta-m-ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.m-ptr-status-text {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1b1740;
+  white-space: nowrap;
+}
+
+/* ---------- Profile / More Version & Refresh Row ---------- */
+.m-app-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.m-app-version-text {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ta-m-muted);
+}
+
+.m-refresh-icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9999px;
+  border: 0;
+  background: transparent;
+  color: #5b3fd6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-refresh-icon-btn:active {
+  background: #f1eefd;
+}
+
+.m-refresh-icon-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+/* ---------- Waiting Service Worker Banner Above Bottom Nav ---------- */
+.m-update-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--ta-safe-bottom, env(safe-area-inset-bottom, 0px)) + 82px);
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 16px;
+  background: #1b1740;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+}
+
+.m-update-banner-ico {
+  color: #c4b5fd;
+  flex-shrink: 0;
+}
+
+.m-update-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.m-update-banner-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  color: #c4b5fd;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-update-banner-close {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 9999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-ptr-spinner-circle.is-spinning svg,
+  .m-refresh-icon-btn.is-spinning svg,
+  .m-update-banner-ico.is-spinning {
+    animation: none;
+  }
+
+  .m-ptr-content {
+    transform: none !important;
   }
 }

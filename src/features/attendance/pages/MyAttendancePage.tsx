@@ -1,6 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FileSpreadsheet, FileText } from 'lucide-react';
+import { PullToRefresh } from '@/components/mobile';
+import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
+import { clearHolidayYearCache, clearTamilCalendarCache } from '@/services/supabase/office-settings.service';
 import { InlineError } from '@/components/feedback/InlineError';
 import { MonthPicker } from '@/components/common/MonthPicker';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -159,33 +162,47 @@ export default function MyAttendancePage() {
     }
   };
 
+  const mobileCalRetry = mobileCalData.retry;
+  const balanceRetry = balance.retry;
+  const policyRetry = policy.retry;
+  const handleRefreshAttendance = useCallback(() => {
+    clearHolidayYearCache();
+    clearTamilCalendarCache();
+    invalidateCalendarCache('all');
+    mobileCalRetry();
+    balanceRetry();
+    policyRetry();
+  }, [mobileCalRetry, balanceRetry, policyRetry]);
+
   if (isMobile) {
     const cachedMonthModel = mobileCalData.getCachedMonthModel(monthKey, profile?.joiningDate);
     return (
-      <MobileAttendanceCalendar
-        profile={profile}
-        month={month}
-        onChangeMonth={setMonth}
-        today={today}
-        attendanceRows={mobileCalData.attendanceRows}
-        leaveRows={mobileCalData.leaveRows}
-        holidayRows={mobileCalData.holidayRows}
-        holidaysMap={mobileCalData.holidaysMap}
-        config={config}
-        balanceAvailable={balance.balance?.balance ?? null}
-        lateAllowance={lateAllowance}
-        policySummary={policySummary}
-        monthModel={cachedMonthModel}
-        tamilDaysByDate={mobileCalData.tamilDaysByDate}
-        showTamilCalendar={config.showTamilCalendar}
-        loading={mobileCalData.loading}
-        error={mobileCalData.error}
-        onRetry={mobileCalData.retry}
-        view={mobileView}
-        onChangeView={setMobileView}
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
-      />
+      <PullToRefresh onRefresh={handleRefreshAttendance}>
+        <MobileAttendanceCalendar
+          profile={profile}
+          month={month}
+          onChangeMonth={setMonth}
+          today={today}
+          attendanceRows={mobileCalData.attendanceRows}
+          leaveRows={mobileCalData.leaveRows}
+          holidayRows={mobileCalData.holidayRows}
+          holidaysMap={mobileCalData.holidaysMap}
+          config={config}
+          balanceAvailable={balance.balance?.balance ?? null}
+          lateAllowance={lateAllowance}
+          policySummary={policySummary}
+          monthModel={cachedMonthModel}
+          tamilDaysByDate={mobileCalData.tamilDaysByDate}
+          showTamilCalendar={config.showTamilCalendar}
+          loading={mobileCalData.loading}
+          error={mobileCalData.error}
+          onRetry={mobileCalData.retry}
+          view={mobileView}
+          onChangeView={setMobileView}
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+        />
+      </PullToRefresh>
     );
   }
 

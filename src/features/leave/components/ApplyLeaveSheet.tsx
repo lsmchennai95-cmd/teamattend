@@ -8,6 +8,7 @@ import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { monthOfKey } from '@/lib/time';
 import { previewLeave, submitLeaveRequest } from '@/services/supabase/leave.service';
+import { setAppInteractionBusy } from '@/services/pwa/appUpdateStore';
 import type { LeaveType, UserProfile } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
 
@@ -36,6 +37,11 @@ export function ApplyLeaveSheet({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAppInteractionBusy('apply-leave', busy);
+    return () => setAppInteractionBusy('apply-leave', false);
+  }, [busy]);
 
   const policy = useEmployeePolicy(profile, monthOfKey(startDate || today));
   const excludeHolidays = policy.resolved?.version.excludeHolidaysFromLeave ?? true;

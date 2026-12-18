@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BellRing, CalendarCheck2, Clock3, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { BottomSheet, StatusChip } from '@/components/mobile';
+import { BottomSheet, PullToRefresh, StatusChip } from '@/components/mobile';
+import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
+import { clearHolidayYearCache, clearTamilCalendarCache } from '@/services/supabase/office-settings.service';
 import { CheckInSheet } from '@/features/attendance/components/CheckInSheet';
 import { CheckOutSheet } from '@/features/attendance/components/CheckOutSheet';
 import { DayDetailSheet } from '@/features/attendance/components/DayDetailSheet';
@@ -27,6 +29,7 @@ import {
   ChristmasBackground,
   ChristmasHeroDecor,
   ChristmasSummarySprig,
+  ChristmasTopPine,
   ThemeArt,
 } from '@/components/home/themes';
 import { formatTime, toJsDate } from '@/utils/date';
@@ -266,100 +269,128 @@ export default function EmployeeHomeMobile() {
     setDaySheetOpen(true);
   };
 
+  const rangeRetry = rangeAttendance.retry;
+  const todayRetry = todayRow.retry;
+  const leaveRetry = leave.retry;
+  const policyRetry = policy.retry;
+  const balanceRetry = balance.retry;
+  const handleRefreshHome = useCallback(() => {
+    clearHolidayYearCache();
+    clearTamilCalendarCache();
+    invalidateCalendarCache('all');
+    rangeRetry();
+    todayRetry();
+    leaveRetry();
+    policyRetry();
+    balanceRetry();
+  }, [rangeRetry, todayRetry, leaveRetry, policyRetry, balanceRetry]);
+
   return (
     <div className={`m-home-page theme-${themeMeta.theme}`}>
       {isChristmasTheme && <ChristmasBackground />}
-      <HomeHeader
-        name={profile?.name}
-        photoUrl={photoUrl}
-        hasUnreadNotifications={hasUnread}
-        onOpenNotifications={openNotifications}
-      />
+      {isChristmasTheme && <ChristmasTopPine />}
+      <PullToRefresh onRefresh={handleRefreshHome}>
+        <HomeHeader
+          name={profile?.name}
+          photoUrl={photoUrl}
+          hasUnreadNotifications={hasUnread}
+          onOpenNotifications={openNotifications}
+        />
 
-      <GreetingBlock
-        name={profile?.name}
-        jobTitle={jobTitle}
-        festivalBadge={themeMeta.festivalChip}
-        illustration={<ThemeArt theme={themeMeta.theme} />}
-      />
+        <GreetingBlock
+          name={profile?.name}
+          jobTitle={jobTitle}
+          festivalBadge={themeMeta.festivalChip}
+          illustration={<ThemeArt theme={themeMeta.theme} />}
+        />
 
-      <div className="m-hstat-row">
-        <StatCard
-          to={`/employee/attendance?month=${currentMonth}`}
-          label="This Month"
-          icon={<CalendarCheck2 size={15} />}
-          ringPercent={attendancePct}
-          value={fmtDays(presentDays)}
-          total={String(totalWorkingDays)}
-          subtext="Present Days"
-          cornerArt={isChristmasTheme ? <ChristmasSummarySprig /> : undefined}
-          loading={rangeAttendance.loading || todayRow.loading || leave.loading || configLoading}
-          error={rangeAttendance.error ?? todayRow.error ?? configError}
+        <div className="m-hstat-row">
+          <StatCard
+            to={`/employee/attendance?month=${currentMonth}`}
+            label="This Month"
+            icon={<CalendarCheck2 size={15} />}
+            ringPercent={attendancePct}
+            value={fmtDays(presentDays)}
+            total={String(totalWorkingDays)}
+            subtext="Present Days"
+            cornerArt={isChristmasTheme ? <ChristmasSummarySprig /> : undefined}
+            loading={rangeAttendance.loading || todayRow.loading || leave.loading || configLoading}
+            error={rangeAttendance.error ?? todayRow.error ?? configError}
+            onRetry={() => {
+              rangeAttendance.retry();
+              todayRow.retry();
+              retryConfig();
+            }}
+          />
+
+          <StatCard
+            to="/employee/leave"
+            label="Leave Balance"
+            tone="lavender"
+            icon={<Leaf size={15} />}
+            value={fmtDays(leaveTakenThisMonth)}
+            total={balance.balance ? fmtDays(remainingBalance) : '—'}
+            pill={{ label: 'Taken / Available', tone: 'neutral' }}
+            loading={balance.loading || leave.loading || configLoading}
+            error={balance.error ?? leave.error}
+            onRetry={() => {
+              balance.retry();
+              leave.retry();
+            }}
+          />
+
+          <StatCard
+            to={`/employee/attendance?month=${currentMonth}`}
+            label="Late Count"
+            tone="peach"
+            icon={<Clock3 size={15} />}
+            value={String(lateCount)}
+            total={String(freeAllowance)}
+            pill={{
+              label: withinLateLimit ? 'Within Limit' : 'Over Limit',
+              tone: withinLateLimit ? 'green' : 'red',
+            }}
+            loading={rangeAttendance.loading || todayRow.loading || policy.loading || configLoading}
+            error={rangeAttendance.error ?? policy.error}
+            onRetry={() => {
+              rangeAttendance.retry();
+              policy.retry();
+            }}
+          />
+        </div>
+
+        <HeroCard
+          shiftTitle={shiftMeta.title}
+          shiftRange={shiftMeta.range}
+          clockedIn={clockedIn}
+          clockedOut={clockedOut}
+          workedSeconds={workedSeconds}
+          targetSeconds={targetSeconds}
+          checkInText={checkInText}
+          checkOutText={checkOutText}
+          totalMinutes={totalMinutes}
+          blockedReason={clock.blockedReason}
+          decorations={isChristmasTheme ? <ChristmasHeroDecor /> : undefined}
+          busy={clock.busy}
+          loading={todayRow.loading || configLoading}
+          error={todayRow.error ?? configError}
           onRetry={() => {
-            rangeAttendance.retry();
             todayRow.retry();
             retryConfig();
           }}
+          onCheckIn={() => setCheckInOpen(true)}
+          onCheckOut={() => setCheckOutOpen(true)}
         />
 
-        <StatCard
-          to="/employee/leave"
-          label="Leave Balance"
-          tone="lavender"
-          icon={<Leaf size={15} />}
-          value={fmtDays(leaveTakenThisMonth)}
-          total={balance.balance ? fmtDays(remainingBalance) : '—'}
-          pill={{ label: 'Taken / Available', tone: 'neutral' }}
-          loading={balance.loading || leave.loading || configLoading}
-          error={balance.error ?? leave.error}
-          onRetry={() => {
-            balance.retry();
-            leave.retry();
-          }}
+        <WeekStrip
+          startKey={weekModel.startKey}
+          endKey={weekModel.endKey}
+          days={weekModel.days}
+          selectedDateKey={selectedDay?.dateKey}
+          onSelectDay={handleSelectWeekDay}
+          loading={rangeAttendance.loading || leave.loading || configLoading}
         />
-
-        <StatCard
-          to={`/employee/attendance?month=${currentMonth}`}
-          label="Late Count"
-          tone="peach"
-          icon={<Clock3 size={15} />}
-          value={String(lateCount)}
-          total={String(freeAllowance)}
-          pill={{
-            label: withinLateLimit ? 'Within Limit' : 'Over Limit',
-            tone: withinLateLimit ? 'green' : 'red',
-          }}
-          loading={rangeAttendance.loading || todayRow.loading || policy.loading || configLoading}
-          error={rangeAttendance.error ?? policy.error}
-          onRetry={() => {
-            rangeAttendance.retry();
-            policy.retry();
-          }}
-        />
-      </div>
-
-      <HeroCard
-        shiftTitle={shiftMeta.title}
-        shiftRange={shiftMeta.range}
-        clockedIn={clockedIn}
-        clockedOut={clockedOut}
-        workedSeconds={workedSeconds}
-        targetSeconds={targetSeconds}
-        checkInText={checkInText}
-        checkOutText={checkOutText}
-        totalMinutes={totalMinutes}
-        blockedReason={clock.blockedReason}
-        decorations={isChristmasTheme ? <ChristmasHeroDecor /> : undefined}
-        busy={clock.busy}
-        loading={todayRow.loading || configLoading}
-        error={todayRow.error ?? configError}
-        onRetry={() => {
-          todayRow.retry();
-          retryConfig();
-        }}
-        onCheckIn={() => setCheckInOpen(true)}
-        onCheckOut={() => setCheckOutOpen(true)}
-      />
+      </PullToRefresh>
 
       <CheckInSheet
         open={checkInOpen}
@@ -381,15 +412,6 @@ export default function EmployeeHomeMobile() {
         checkInText={checkInText}
         busy={clock.busy}
         onConfirm={clock.clockOut}
-      />
-
-      <WeekStrip
-        startKey={weekModel.startKey}
-        endKey={weekModel.endKey}
-        days={weekModel.days}
-        selectedDateKey={selectedDay?.dateKey}
-        onSelectDay={handleSelectWeekDay}
-        loading={rangeAttendance.loading || leave.loading || configLoading}
       />
 
       <DayDetailSheet

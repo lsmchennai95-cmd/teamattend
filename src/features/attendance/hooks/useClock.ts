@@ -5,6 +5,7 @@ import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { toErrorMessage } from '@/utils/errors';
 import { clockIn, clockInBlockedReason, clockOut } from '@/services/supabase/attendance.service';
+import { setAppInteractionBusy } from '@/services/pwa/appUpdateStore';
 
 /** Clock-in / clock-out actions with busy state and toast feedback. */
 export function useClock() {
@@ -20,6 +21,7 @@ export function useClock() {
     failure: string,
   ): Promise<string | null> => {
     setBusy(true);
+    setAppInteractionBusy('clock', true);
     try {
       await action();
       notify(success);
@@ -29,6 +31,7 @@ export function useClock() {
       notify(msg, 'error');
       return msg;
     } finally {
+      setAppInteractionBusy('clock', false);
       setBusy(false);
     }
   };
