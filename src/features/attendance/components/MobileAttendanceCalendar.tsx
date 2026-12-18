@@ -4,14 +4,13 @@ import {
   ArrowLeft,
   Calendar,
   CalendarDays,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
   Leaf,
-  SlidersHorizontal,
+  X,
   XCircle,
 } from 'lucide-react';
 import { InlineError } from '@/components/feedback/InlineError';
@@ -29,6 +28,7 @@ import {
   buildMobileAttendanceMonthMap,
   buildMonthTamilBanner,
   currentWeekBounds,
+  getCalendarCellPresentation,
   type CalendarCellTone,
   type MobileCalendarDayEntry,
   type MobileMonthCalendarModel,
@@ -44,15 +44,14 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 export type AttendanceViewMode = 'month' | 'week' | 'day' | 'holidays';
 export type CalendarStatusFilter = 'all' | 'present' | 'late' | 'leave' | 'lop' | 'absent' | 'holiday';
 
-const FILTER_OPTIONS: ReadonlyArray<{ id: CalendarStatusFilter; label: string }> = [
-  { id: 'all', label: 'All days' },
-  { id: 'present', label: 'Present' },
-  { id: 'late', label: 'Late' },
-  { id: 'leave', label: 'Leave' },
-  { id: 'lop', label: 'LOP' },
-  { id: 'absent', label: 'Absent' },
-  { id: 'holiday', label: 'Holidays' },
-];
+const FILTER_LABELS: Record<Exclude<CalendarStatusFilter, 'all'>, string> = {
+  present: 'Present',
+  late: 'Late',
+  leave: 'Leave',
+  lop: 'LOP',
+  absent: 'Absent',
+  holiday: 'Holidays',
+};
 
 const fmtStatNum = (n: number): string => {
   const clean = Math.round(n * 100) / 100;
@@ -116,6 +115,7 @@ const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
 function buildDayAriaLabel(day: MobileCalendarDayEntry): string {
   const parts = [formatDate(day.dateKey, 'D MMMM')];
   if (day.isToday) parts.push('Today');
+  if (day.isSunday && day.cellTone !== 'sunday') parts.push('Sunday');
   if (day.cellTone === 'holiday' && day.holiday?.name) {
     parts.push(`Holiday (${day.holiday.name})`);
   } else {
@@ -208,7 +208,6 @@ export function MobileAttendanceCalendar({
   const [pickerYear, setPickerYear] = useState<number>(() => month.year());
   const [jumpOpen, setJumpOpen] = useState(false);
   const [jumpDateInput, setJumpDateInput] = useState<string>(today);
-  const [filterOpen, setFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<CalendarStatusFilter>('all');
 
   const view = controlledView ?? uncontrolledView;
@@ -411,8 +410,11 @@ export function MobileAttendanceCalendar({
     setStatusFilter((prev) => (prev === next ? 'all' : next));
   };
 
-  const activeFilterLabel =
-    statusFilter === 'all' ? null : FILTER_OPTIONS.find((opt) => opt.id === statusFilter)?.label ?? null;
+  const activeFilterLabel = statusFilter === 'all' ? null : FILTER_LABELS[statusFilter];
+  const matchingCount = useMemo(() => {
+    if (statusFilter === 'all') return 0;
+    return model.days.filter((d) => matchesStatusFilter(d, statusFilter)).length;
+  }, [model.days, statusFilter]);
 
   const tamilMonthBanner = useMemo(
     () => (showTamilCalendar ? buildMonthTamilBanner(monthKey, tamilDaysByDate) : null),
@@ -480,7 +482,6 @@ export function MobileAttendanceCalendar({
 
           <div className="m-att-header-copy">
             <h1 className="m-att-title">Attendance</h1>
-            <p className="m-att-subtitle">Track your daily attendance</p>
           </div>
         </div>
 
@@ -495,16 +496,6 @@ export function MobileAttendanceCalendar({
             }}
           >
             <Calendar size={18} aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            className={`m-att-icon-btn ${statusFilter !== 'all' ? 'has-filter' : ''}`}
-            aria-label={statusFilter !== 'all' ? `Filter, active: ${activeFilterLabel}` : 'Filter'}
-            onClick={() => setFilterOpen(true)}
-          >
-            <SlidersHorizontal size={18} aria-hidden="true" />
-            {statusFilter !== 'all' && <span className="m-att-filter-indicator" aria-hidden="true" />}
           </button>
         </div>
       </header>
@@ -562,15 +553,6 @@ export function MobileAttendanceCalendar({
         })}
       </div>
 
-      {activeFilterLabel && (
-        <div className="m-att-active-filter">
-          <span>Showing: {activeFilterLabel}</span>
-          <button type="button" onClick={() => setStatusFilter('all')}>
-            Clear filter
-          </button>
-        </div>
-      )}
-
       {error && <InlineError message={error} onRetry={onRetry} />}
 
       {view === 'month' && (
@@ -578,7 +560,7 @@ export function MobileAttendanceCalendar({
           <div className="m-att-stats-row" role="group" aria-label="Monthly attendance counts">
             <button
               type="button"
-              className={`m-att-stat-card tone-present ${statusFilter === 'present' ? 'is-active-filter' : ''}`}
+              className={`m-att-stat-card tone-present ${statusFilter === 'present' ? 'is-active-filter' : statusFilter !== 'all' ? 'is-dimmed-card' : ''}`}
               aria-pressed={statusFilter === 'present'}
               onClick={() => toggleStatFilter('present')}
             >
@@ -595,7 +577,7 @@ export function MobileAttendanceCalendar({
 
             <button
               type="button"
-              className={`m-att-stat-card tone-late ${statusFilter === 'late' ? 'is-active-filter' : ''}`}
+              className={`m-att-stat-card tone-late ${statusFilter === 'late' ? 'is-active-filter' : statusFilter !== 'all' ? 'is-dimmed-card' : ''}`}
               aria-pressed={statusFilter === 'late'}
               onClick={() => toggleStatFilter('late')}
             >
@@ -614,7 +596,7 @@ export function MobileAttendanceCalendar({
 
             <button
               type="button"
-              className={`m-att-stat-card tone-leave ${statusFilter === 'leave' ? 'is-active-filter' : ''}`}
+              className={`m-att-stat-card tone-leave ${statusFilter === 'leave' ? 'is-active-filter' : statusFilter !== 'all' ? 'is-dimmed-card' : ''}`}
               aria-pressed={statusFilter === 'leave'}
               onClick={() => toggleStatFilter('leave')}
             >
@@ -631,7 +613,7 @@ export function MobileAttendanceCalendar({
 
             <button
               type="button"
-              className={`m-att-stat-card tone-lop ${statusFilter === 'lop' ? 'is-active-filter' : ''}`}
+              className={`m-att-stat-card tone-lop ${statusFilter === 'lop' ? 'is-active-filter' : statusFilter !== 'all' ? 'is-dimmed-card' : ''}`}
               aria-pressed={statusFilter === 'lop'}
               onClick={() => toggleStatFilter('lop')}
             >
@@ -645,6 +627,23 @@ export function MobileAttendanceCalendar({
               <span className="m-att-stat-bar" aria-hidden="true" />
             </button>
           </div>
+
+          {activeFilterLabel && (
+            <div className="m-att-filter-chip-row">
+              <button
+                type="button"
+                className={`m-att-filter-chip tone-${statusFilter}`}
+                data-testid="att-active-filter-chip"
+                onClick={() => setStatusFilter('all')}
+                aria-label={`Clear filter Showing ${activeFilterLabel}, ${matchingCount} ${matchingCount === 1 ? 'day' : 'days'}`}
+              >
+                <span>
+                  Showing: {activeFilterLabel} · {matchingCount} {matchingCount === 1 ? 'day' : 'days'}
+                </span>
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           {loading ? (
             <div className="m-att-cal-card">
@@ -661,7 +660,10 @@ export function MobileAttendanceCalendar({
 
               <div className="m-att-cal-weekdays" aria-hidden="true">
                 {WEEKDAY_HEADERS.map((w, idx) => (
-                  <span key={w} className={idx >= 5 ? 'is-weekend' : ''}>
+                  <span
+                    key={w}
+                    className={idx === 6 ? 'is-sun' : idx === 5 ? 'is-weekend' : ''}
+                  >
                     {w}
                   </span>
                 ))}
@@ -669,7 +671,8 @@ export function MobileAttendanceCalendar({
 
               <div className="m-att-cal-grid">
                 {model.gridCells.map((cell) => {
-                  if (!cell.inCurrentMonth) {
+                  const pres = getCalendarCellPresentation(cell);
+                  if (pres.isOutside || !cell.inCurrentMonth) {
                     return (
                       <span key={cell.dateKey} className="m-att-day-cell is-outside" aria-hidden="true">
                         <span className="m-att-day-num">{cell.dayNumber}</span>
@@ -690,7 +693,8 @@ export function MobileAttendanceCalendar({
                       data-cell-tone={cell.cellTone}
                       className={[
                         'm-att-day-cell',
-                        `is-cell-${cell.cellTone}`,
+                        pres.toneClass,
+                        pres.showSundayMarker ? 'has-sun-marker' : '',
                         cell.isToday ? 'is-today' : '',
                         isSelected ? 'is-selected' : '',
                         isDimmed ? 'is-dimmed' : '',
@@ -699,6 +703,11 @@ export function MobileAttendanceCalendar({
                         .join(' ')}
                     >
                       <span className="m-att-day-num">{cell.dayNumber}</span>
+                      {pres.showSundayMarker && (
+                        <span className="m-att-sun-marker" aria-hidden="true">
+                          Sun
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -735,6 +744,10 @@ export function MobileAttendanceCalendar({
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-holiday" aria-hidden="true" />
                 <span>Holiday</span>
+              </span>
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-sunday" aria-hidden="true" />
+                <span>Sunday (off)</span>
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-today" aria-hidden="true" />
@@ -971,30 +984,6 @@ export function MobileAttendanceCalendar({
             </button>
           </div>
         </form>
-      </BottomSheet>
-
-      <BottomSheet
-        open={filterOpen}
-        title="Filter calendar"
-        subtitle="Highlight days by attendance status"
-        onClose={() => setFilterOpen(false)}
-      >
-        <div className="m-att-filter-list">
-          {FILTER_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`m-att-filter-option ${statusFilter === opt.id ? 'is-active' : ''}`}
-              onClick={() => {
-                setStatusFilter(opt.id);
-                setFilterOpen(false);
-              }}
-            >
-              <span>{opt.label}</span>
-              {statusFilter === opt.id && <Check size={16} aria-hidden="true" />}
-            </button>
-          ))}
-        </div>
       </BottomSheet>
     </div>
   );

@@ -86,6 +86,33 @@ export type MobileCalendarGridCell =
   | (MobileCalendarDayEntry & { inCurrentMonth: true })
   | MobileCalendarOutsideCell;
 
+export interface CalendarCellPresentation {
+  isOutside: boolean;
+  toneClass: string;
+  showSundayMarker: boolean;
+}
+
+/**
+ * Pure presentation helper for calendar grid cells (M06K):
+ * - Outside-month days stay plain faded grey (`is-outside`), never Sunday slate.
+ * - Plain in-month Sundays use solid `#475569` slate (`is-cell-sunday`).
+ * - Sundays with another status (holiday, leave, LOP, worked) use the status colour and keep a small white "Sun" marker.
+ */
+export function getCalendarCellPresentation(cell: MobileCalendarGridCell): CalendarCellPresentation {
+  if (!cell.inCurrentMonth) {
+    return {
+      isOutside: true,
+      toneClass: 'is-outside',
+      showSundayMarker: false,
+    };
+  }
+  return {
+    isOutside: false,
+    toneClass: `is-cell-${cell.cellTone}`,
+    showSundayMarker: cell.isSunday && cell.cellTone !== 'sunday',
+  };
+}
+
 export interface MonthlyAttendanceSummaryResult {
   monthKey: string;
   workingDays: number;

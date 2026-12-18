@@ -3629,28 +3629,50 @@
   flex-shrink: 0;
 }
 
-.m-att-active-filter {
+.m-att-filter-chip-row {
   display: flex;
+  justify-content: flex-start;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 12px;
+}
+
+.m-att-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  border: 1px solid #ddd5f8;
   background: #f1eefd;
   color: #3b288f;
   font-size: 12px;
   font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
-.m-att-active-filter button {
-  border: 0;
-  background: transparent;
-  color: #4329b8;
-  font-size: 12px;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 4px 2px;
+.m-att-filter-chip.tone-present {
+  background: #e3f8ec;
+  border-color: #a7e4c0;
+  color: #0f5132;
+}
+
+.m-att-filter-chip.tone-late {
+  background: #fff3dc;
+  border-color: #fcd38a;
+  color: #78350f;
+}
+
+.m-att-filter-chip.tone-leave {
+  background: #f1eefd;
+  border-color: #c8bbf7;
+  color: #3b288f;
+}
+
+.m-att-filter-chip.tone-lop {
+  background: #ffe8ee;
+  border-color: #fca5b9;
+  color: #881337;
 }
 
 .m-att-stats-row {
@@ -3674,6 +3696,11 @@
   text-align: center;
   cursor: pointer;
   touch-action: manipulation;
+  transition: opacity 150ms ease, box-shadow 150ms ease;
+}
+
+.m-att-stat-card.is-dimmed-card {
+  opacity: 0.5;
 }
 
 .m-att-stat-card.tone-present {
@@ -3718,6 +3745,30 @@
   box-shadow:
     0 0 0 2px #5b3fd6,
     0 4px 12px rgba(91, 63, 214, 0.16);
+}
+
+.m-att-stat-card.tone-present.is-active-filter {
+  box-shadow:
+    0 0 0 2px #1f9d55,
+    0 4px 12px rgba(31, 157, 85, 0.18);
+}
+
+.m-att-stat-card.tone-late.is-active-filter {
+  box-shadow:
+    0 0 0 2px #d97706,
+    0 4px 12px rgba(217, 119, 6, 0.18);
+}
+
+.m-att-stat-card.tone-leave.is-active-filter {
+  box-shadow:
+    0 0 0 2px #7c5cf0,
+    0 4px 12px rgba(124, 92, 240, 0.18);
+}
+
+.m-att-stat-card.tone-lop.is-active-filter {
+  box-shadow:
+    0 0 0 2px #dc2626,
+    0 4px 12px rgba(220, 38, 38, 0.18);
 }
 
 .m-att-stat-icon {
@@ -3788,6 +3839,10 @@
   color: #6b5bd6;
 }
 
+.m-att-cal-weekdays .is-sun {
+  color: #475569;
+}
+
 .m-att-cal-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -3823,9 +3878,9 @@
 
 .m-att-day-cell.is-cell-sunday,
 .m-att-day-cell.is-sunday {
-  background: #f1f2f7;
-  border-color: #e2e8f0;
-  color: #64748b;
+  background: #475569;
+  border: 1px solid #475569;
+  color: #ffffff;
   box-shadow: none;
 }
 
@@ -3905,7 +3960,7 @@
 }
 
 .m-att-day-cell.is-dimmed {
-  opacity: 0.3;
+  opacity: 0.22;
 }
 
 .m-att-day-num {
@@ -3913,6 +3968,24 @@
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.m-att-day-cell.has-sun-marker {
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+}
+
+.m-att-sun-marker {
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.28);
+  padding: 1px 3px;
+  border-radius: 3px;
+  pointer-events: none;
 }
 
 .m-att-today-badge {
@@ -4036,6 +4109,10 @@
 
 .m-att-legend-sq.sq-holiday {
   background: #f9a8d4;
+}
+
+.m-att-legend-sq.sq-sunday {
+  background: #475569;
 }
 
 .m-att-legend-sq.sq-today {

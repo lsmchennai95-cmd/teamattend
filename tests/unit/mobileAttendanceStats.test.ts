@@ -5,6 +5,7 @@ import {
   buildMobileAttendanceMonthMap,
   computeMonthlyAttendanceSummary,
   COUNT_UNEXCUSED_ABSENCE_AS_LOP,
+  getCalendarCellPresentation,
 } from '@/features/attendance/utils/mobileCalendarMap';
 import {
   allocateLeaveYearWithLop,
@@ -622,5 +623,64 @@ describe('Attendance summary cards, client LOP allocation, and full-colour calen
     });
     expect(mUncheckedToday.byDate.get('2026-12-16')?.isToday).toBe(true);
     expect(mUncheckedToday.byDate.get('2026-12-16')?.cellTone).toBe('future');
+  });
+
+  it('selects Sunday cell styles accurately (plain Sunday, Sunday worked, Sunday holiday, Sunday of another month)', () => {
+    // Dec 2026 Sundays: Dec 6 (plain), Dec 13 (worked), Dec 20 (holiday), Jan 3 2027 (outside-month Sunday)
+    const holidayRows: WithId<Holiday>[] = [
+      {
+        id: 'h-sun-20',
+        date: '2026-12-20',
+        name: 'Sunday Festival',
+        type: 'government',
+        category: 'state',
+        isOptional: false,
+        approvalStatus: 'approved',
+        active: true,
+      },
+    ];
+    const attendanceRows: WithId<Attendance>[] = [
+      makeWorkedDay('2026-12-13', '10:00', '18:00', false),
+    ];
+
+    const model = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-22',
+      joiningDate: '2026-10-01',
+      attendanceRows,
+      leaveRows: [],
+      holidayRows,
+      holidaysMap: holidayMap(holidayRows),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    const plainSundayCell = model.gridCells.find((c) => c.dateKey === '2026-12-06')!;
+    expect(getCalendarCellPresentation(plainSundayCell)).toEqual({
+      isOutside: false,
+      toneClass: 'is-cell-sunday',
+      showSundayMarker: false,
+    });
+
+    const workedSundayCell = model.gridCells.find((c) => c.dateKey === '2026-12-13')!;
+    expect(getCalendarCellPresentation(workedSundayCell)).toEqual({
+      isOutside: false,
+      toneClass: 'is-cell-present',
+      showSundayMarker: true,
+    });
+
+    const holidaySundayCell = model.gridCells.find((c) => c.dateKey === '2026-12-20')!;
+    expect(getCalendarCellPresentation(holidaySundayCell)).toEqual({
+      isOutside: false,
+      toneClass: 'is-cell-holiday',
+      showSundayMarker: true,
+    });
+
+    const otherMonthSundayCell = model.gridCells.find((c) => c.dateKey === '2027-01-03')!;
+    expect(otherMonthSundayCell.inCurrentMonth).toBe(false);
+    expect(getCalendarCellPresentation(otherMonthSundayCell)).toEqual({
+      isOutside: true,
+      toneClass: 'is-outside',
+      showSundayMarker: false,
+    });
   });
 });

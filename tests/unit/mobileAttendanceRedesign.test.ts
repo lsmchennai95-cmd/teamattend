@@ -121,7 +121,8 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     const css = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
     const detailSheet = readFileSync(path.resolve('src/features/attendance/components/DayDetailSheet.tsx'), 'utf8');
 
-    expect(component).toContain('Track your daily attendance');
+    expect(component).not.toContain('Track your daily attendance');
+    expect(component).not.toContain('SlidersHorizontal');
     expect(component).toContain('aria-label="Jump to date"');
     expect(component).toContain('This Month Summary');
     expect(component).toContain('Total Working Days:');
@@ -130,6 +131,7 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(component).toContain('Late + half day');
     expect(component).toContain('LOP');
     expect(component).toContain('Holiday');
+    expect(component).toContain('Sunday (off)');
     expect(component).toContain('Today (ring)');
     expect(component).toContain('Absent (outlined)');
     expect(component).toContain("if (day.isToday) parts.push('Today');");
@@ -143,7 +145,8 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(css).toContain('background: #7c5cf0;');
     expect(css).toContain('background: #dc2626;');
     expect(css).toContain('background: #f9a8d4;');
-    expect(css).toContain('background: #f1f2f7;');
+    expect(css).toContain('background: #475569;');
+    expect(css).toContain('opacity: 0.22;');
     expect(css).toContain('0 0 0 4px #5b3fd6');
     expect(css).toContain('linear-gradient(135deg, #8f70f4, #5b3fd6)');
     expect(css).toContain('background: #f6f4fc;');
