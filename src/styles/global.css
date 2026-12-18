@@ -10,7 +10,7 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 html,
@@ -26,7 +26,8 @@ body {
   color: var(--ta-text);
   background: var(--ta-bg);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 img,
@@ -2881,7 +2882,9 @@ a {
     --ta-sidebar-width: 0px;
     display: flex;
     flex-direction: column;
+    height: 100vh;
     height: 100dvh;
+    max-height: 100vh;
     max-height: 100dvh;
     overflow: hidden;
   }

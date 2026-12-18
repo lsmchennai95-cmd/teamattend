@@ -11,7 +11,8 @@
   background: var(--ta-m-bg);
   color: var(--ta-m-text);
   font-family: var(--ta-font);
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   display: flex;
   flex-direction: column;
 }
@@ -2679,8 +2680,8 @@
   padding: 0 20px;
   background: linear-gradient(180deg, #f3eeff 0%, #faf8ff 55%, #f5f1ff 100%);
   color: #0f172a;
-  overflow: hidden;
-  overflow-y: auto;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .m-auth-glows {
@@ -6142,13 +6143,13 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  touch-action: pan-y;
 }
 
 .m-ptr-content {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  will-change: transform;
 }
 
 .m-home-page:not(.theme-christmas) .m-ptr-content {

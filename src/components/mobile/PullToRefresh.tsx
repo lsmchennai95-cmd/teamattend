@@ -4,6 +4,7 @@ import { useAppRefresh } from '@/hooks/useAppRefresh';
 import { isAppUserBusy } from '@/services/pwa/appUpdateStore';
 
 const TRIGGER_THRESHOLD_PX = 70;
+const PULL_ACTIVATE_THRESHOLD_PX = 14;
 const MAX_PULL_PX = 108;
 
 function applyRubberBandResistance(rawDy: number): number {
@@ -12,11 +13,45 @@ function applyRubberBandResistance(rawDy: number): number {
   return Math.min(MAX_PULL_PX, resisted);
 }
 
-function isAtPageTop(el: HTMLElement | null): boolean {
-  if (typeof window === 'undefined') return false;
-  const docTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
-  const elTop = el ? el.scrollTop : 0;
-  return docTop <= 0 && elTop <= 0;
+function getDocumentScrollTop(): number {
+  if (typeof document === 'undefined') return 0;
+  const se = document.scrollingElement;
+  if (se) return se.scrollTop;
+  return window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+}
+
+function isScrollableAncestorNotAtTop(target: EventTarget | null, boundary: HTMLElement): boolean {
+  let node = target instanceof Element ? target : null;
+  while (node && node !== document.documentElement) {
+    if (node instanceof HTMLElement) {
+      if (node.scrollTop > 1) {
+        const style = window.getComputedStyle(node);
+        if (
+          style.overflowY === 'auto' ||
+          style.overflowY === 'scroll' ||
+          style.overflowY === 'overlay' ||
+          node === boundary
+        ) {
+          return true;
+        }
+      }
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
+function isInteractiveTouchTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest('input, textarea, select, option, dialog, [data-no-pull-refresh]'));
+}
+
+function isAtPageTop(el: HTMLElement | null, target: EventTarget | null): boolean {
+  if (typeof window === 'undefined' || !el) return false;
+  if (getDocumentScrollTop() > 1) return false;
+  if (el.scrollTop > 1) return false;
+  if (isScrollableAncestorNotAtTop(target, el)) return false;
+  return true;
 }
 
 function prefersReducedMotion(): boolean {
@@ -26,7 +61,9 @@ function prefersReducedMotion(): boolean {
 
 /**
  * Touch-only pull-to-refresh container for mobile Employee views (Home, Attendance, Leave).
- * Blocked when scrolled down, when any modal/sheet/form is active, or when reduced motion is enabled.
+ * Uses passive touch listeners at rest so native Android Chrome scrolling never blocks,
+ * attaches a temporary non-passive move listener only when pulling down from scrollTop === 0,
+ * and calls preventDefault() only after pulling past a small activation threshold.
  */
 export function PullToRefresh({
   onRefresh,
@@ -43,10 +80,11 @@ export function PullToRefresh({
 
   const dragRef = useRef<{
     active: boolean;
+    pulling: boolean;
     startX: number;
     startY: number;
     pullY: number;
-  }>({ active: false, startX: 0, startY: 0, pullY: 0 });
+  }>({ active: false, pulling: false, startX: 0, startY: 0, pullY: 0 });
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
@@ -57,30 +95,14 @@ export function PullToRefresh({
     const el = rootRef.current;
     if (!el) return undefined;
 
-    const resetDrag = () => {
-      dragRef.current.active = false;
-      dragRef.current.pullY = 0;
-      setPullY(0);
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (prefersReducedMotion()) return;
-      if (e.touches.length !== 1) return;
-      if (isRefreshingRef.current || isAppUserBusy()) return;
-      if (!isAtPageTop(el)) return;
-
-      const touch = e.touches[0];
-      dragRef.current = {
-        active: true,
-        startX: touch.clientX,
-        startY: touch.clientY,
-        pullY: 0,
-      };
-    };
+    let moveAttached = false;
 
     const onTouchMove = (e: TouchEvent) => {
       const drag = dragRef.current;
-      if (!drag.active) return;
+      if (!drag.active) {
+        detachMove();
+        return;
+      }
       if (e.touches.length !== 1 || isAppUserBusy()) {
         resetDrag();
         return;
@@ -90,30 +112,79 @@ export function PullToRefresh({
       const dx = touch.clientX - drag.startX;
       const dy = touch.clientY - drag.startY;
 
-      if (dy <= 0 || !isAtPageTop(el)) {
+      // User is scrolling down the page (finger moving up) or scrolled away from top: hand off to native scroll immediately.
+      if (dy <= 0 || !isAtPageTop(el, e.target)) {
         resetDrag();
         return;
       }
 
-      if (drag.pullY === 0 && Math.abs(dx) > Math.abs(dy)) {
+      // Horizontal swipe (e.g. week view swipe or horizontal scroll): never hijack.
+      if (!drag.pulling && Math.abs(dx) > Math.abs(dy) * 0.85) {
         resetDrag();
         return;
       }
 
-      if (dy < 6 && drag.pullY === 0) return;
-
-      const resisted = applyRubberBandResistance(dy);
-      drag.pullY = resisted;
-      setPullY(resisted);
+      // Wait until the downward pull crosses the small activation threshold before calling preventDefault.
+      if (!drag.pulling) {
+        if (dy < PULL_ACTIVATE_THRESHOLD_PX) return;
+        if (!e.cancelable) {
+          // Browser already committed native scrolling/overscroll for this gesture.
+          resetDrag();
+          return;
+        }
+        drag.pulling = true;
+      }
 
       if (e.cancelable) {
         e.preventDefault();
+      }
+      const resisted = applyRubberBandResistance(dy - PULL_ACTIVATE_THRESHOLD_PX);
+      drag.pullY = resisted;
+      setPullY(resisted);
+    };
+
+    const detachMove = () => {
+      if (!moveAttached) return;
+      el.removeEventListener('touchmove', onTouchMove);
+      moveAttached = false;
+    };
+
+    const resetDrag = () => {
+      detachMove();
+      dragRef.current.active = false;
+      dragRef.current.pulling = false;
+      dragRef.current.pullY = 0;
+      setPullY(0);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (prefersReducedMotion()) return;
+      if (e.touches.length !== 1) return;
+      if (isRefreshingRef.current || isAppUserBusy()) return;
+      if (isInteractiveTouchTarget(e.target)) return;
+      if (!isAtPageTop(el, e.target)) return;
+
+      const touch = e.touches[0];
+      dragRef.current = {
+        active: true,
+        pulling: false,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        pullY: 0,
+      };
+
+      if (!moveAttached) {
+        el.addEventListener('touchmove', onTouchMove, { passive: false });
+        moveAttached = true;
       }
     };
 
     const onTouchEnd = () => {
       const drag = dragRef.current;
-      if (!drag.active) return;
+      if (!drag.active) {
+        detachMove();
+        return;
+      }
       const releasedPull = drag.pullY;
       resetDrag();
 
@@ -130,13 +201,12 @@ export function PullToRefresh({
     };
 
     el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
+      detachMove();
       el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchEnd);
     };

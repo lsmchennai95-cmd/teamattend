@@ -145,5 +145,31 @@ describe('Mobile Manual Refresh, Service Worker Update & Accessibility', () => {
     expect(css).toContain('#5b3fd6');
     expect(css).toContain('min-width: 44px;');
     expect(css).toContain('min-height: 44px;');
+
+    const globalCss = readFileSync(path.resolve('src/styles/global.css'), 'utf8');
+    const headersFile = readFileSync(path.resolve('public/_headers'), 'utf8');
+    const redirectsFile = readFileSync(path.resolve('public/_redirects'), 'utf8');
+    const indexHtml = readFileSync(path.resolve('index.html'), 'utf8');
+
+    expect(viteCfg).toContain("id: '/'");
+    expect(viteCfg).toContain("start_url: '/'");
+    expect(viteCfg).toContain("scope: '/'");
+    expect(viteCfg).toContain("display: 'standalone'");
+    expect(viteCfg).toContain("purpose: 'any'");
+    expect(viteCfg).toContain("purpose: 'maskable'");
+    expect(viteCfg).toContain('enabled: false');
+
+    expect(indexHtml).toContain('name="theme-color"');
+    expect(headersFile).toContain('/manifest.webmanifest');
+    expect(headersFile).toContain('application/manifest+json');
+    expect(headersFile).toContain('/sw.js');
+    expect(headersFile).toContain('no-cache');
+    expect(redirectsFile).toContain('/*  /index.html  200');
+
+    expect(ptr).toContain('PULL_ACTIVATE_THRESHOLD_PX = 14');
+    expect(ptr).toContain("el.addEventListener('touchstart', onTouchStart, { passive: true })");
+    expect(ptr).toContain('detachMove()');
+    expect(globalCss).toContain('overflow-x: clip;');
+    expect(css).toContain('touch-action: pan-y;');
   });
 });

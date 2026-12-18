@@ -18,6 +18,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'prompt',
+      devOptions: {
+        enabled: false,
+      },
       includeAssets: [
         'brand/favicon-32.png',
         'brand/favicon-64.png',
@@ -27,6 +30,7 @@ export default defineConfig({
         'offline.html',
       ],
       manifest: {
+        id: '/',
         name: 'TeamAttend',
         short_name: 'TeamAttend',
         description: 'Employee attendance, leave and workforce tracking.',
@@ -60,7 +64,17 @@ export default defineConfig({
         // Cache static app shell assets only; never cache Supabase auth or API traffic.
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/auth\/v1\//, /^\/rest\/v1\//, /^\/functions\/v1\//, /^\/storage\/v1\//, /^\/realtime\/v1\//],
+        navigateFallbackDenylist: [
+          /^\/auth\/v1\//,
+          /^\/rest\/v1\//,
+          /^\/functions\/v1\//,
+          /^\/storage\/v1\//,
+          /^\/realtime\/v1\//,
+          /^\/manifest\.webmanifest$/,
+          /^\/sw\.js$/,
+          /^\/workbox-.*\.js$/,
+          /^\/brand\//,
+        ],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
