@@ -596,6 +596,14 @@ export function MobileAttendanceCalendar({
                           ? 'is-holiday-optional'
                           : 'is-holiday-gov'
                       : '';
+                  const halfDayClass =
+                    !cell.isToday && !isHoliday && cell.halfDayVisual
+                      ? cell.halfDayVisual === 'late_and_half'
+                        ? 'is-late-half-day'
+                        : cell.halfDayVisual === 'pending_half'
+                          ? 'is-pending-half-day'
+                          : 'is-half-day'
+                      : '';
                   const isDimmed = statusFilter !== 'all' && !matchesStatusFilter(cell, statusFilter);
                   const dotIndicators = cell.isFuture
                     ? []
@@ -614,13 +622,19 @@ export function MobileAttendanceCalendar({
                         'm-att-day-cell',
                         cell.isToday ? 'is-today' : '',
                         !cell.isToday && isHoliday ? `is-holiday ${holidayKindClass}` : '',
-                        !cell.isToday && !isHoliday && cell.isSunday ? 'is-sunday' : '',
+                        halfDayClass,
+                        !cell.isToday && !isHoliday && !halfDayClass && cell.isSunday ? 'is-sunday' : '',
                         isSelected ? 'is-selected' : '',
                         isDimmed ? 'is-dimmed' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
                     >
+                      {cell.halfDayVisual && !cell.isToday && !isHoliday && (
+                        <span className="m-att-half-badge" aria-hidden="true">
+                          1/2
+                        </span>
+                      )}
                       <span className="m-att-day-num">{cell.dayNumber}</span>
 
                       {cell.isToday ? (
@@ -690,6 +704,14 @@ export function MobileAttendanceCalendar({
             </div>
 
             <div className="m-att-legend-row">
+              <span className="m-att-legend-chip tone-half-day">
+                <i className="m-att-swatch is-half-day" aria-hidden="true" />
+                Half day leave
+              </span>
+              <span className="m-att-legend-chip tone-late-half">
+                <i className="m-att-swatch is-late-half-day" aria-hidden="true" />
+                Late + half day
+              </span>
               <span className="m-att-legend-chip tone-festival">
                 <DiyaIcon size={11} />
                 Festival / Optional Holiday

@@ -46,6 +46,7 @@ export function StatCard({
   ringPercent,
   value,
   total,
+  unit,
   subtext,
   pill,
   cornerArt,
@@ -60,8 +61,9 @@ export function StatCard({
   ringPercent?: number;
   value: string;
   total?: string;
+  unit?: string;
   subtext?: string;
-  pill?: { label: string; tone?: 'neutral' | 'green' | 'red' };
+  pill?: { label: string; tone?: 'neutral' | 'green' | 'amber' | 'red' };
   cornerArt?: ReactNode;
   loading?: boolean;
   error?: string | null;
@@ -118,6 +120,7 @@ export function StatCard({
         <span className="m-hstat-metric">
           <strong className="m-hstat-val">{value}</strong>
           <span className="m-hstat-total">{` /${total}`}</span>
+          {unit && <span className="m-hstat-unit">{` ${unit}`}</span>}
         </span>
       ) : (
         <strong className="m-hstat-val">{value}</strong>

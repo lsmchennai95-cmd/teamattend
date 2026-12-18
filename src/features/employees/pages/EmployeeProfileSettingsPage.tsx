@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
-import { Bell, KeyRound, LogOut, RefreshCw } from 'lucide-react';
-import { Navigate } from 'react-router-dom';
+import { Bell, ChevronRight, KeyRound, LogOut, RefreshCw, Sparkles } from 'lucide-react';
+import { Link, Navigate } from 'react-router-dom';
 import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
 import { BottomSheet, ListRow, PageHeader as MobilePageHeader, SignOutModal, StatusChip } from '@/components/mobile';
@@ -17,7 +17,7 @@ import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
 import { clearHolidayYearCache, clearTamilCalendarCache } from '@/services/supabase/office-settings.service';
 import { signOut, updatePassword } from '@/services/supabase/auth.service';
-import { formatDate } from '@/utils/date';
+import { formatShortDisplayDate, tenure } from '@/lib/traineeLeave';
 import { toErrorMessage } from '@/utils/errors';
 
 const NOTIF_STORAGE_KEY = 'ta.mobileNotifPrefs';
@@ -64,6 +64,8 @@ export default function EmployeeProfileSettingsPage() {
     return `${monTxt} · ${satTxt} (${config.timezone})`;
   }, [config]);
 
+  const ten = useMemo(() => tenure(profile?.joiningDate, today), [profile?.joiningDate, today]);
+
   if (!profile) return <Navigate to="/employee/dashboard" replace />;
 
   const savePassword = async (e: FormEvent) => {
@@ -108,8 +110,7 @@ export default function EmployeeProfileSettingsPage() {
 
   const infoRows = [
     { label: 'Department', value: profile.department || '—' },
-    { label: 'Employment type', value: profile.employmentType },
-    { label: 'Joined', value: formatDate(profile.joiningDate, 'D MMM YYYY') },
+    { label: 'Type', value: profile.employmentType },
     { label: 'Shift', value: shiftSummary },
     { label: 'Leave policy', value: policySummary },
   ];
@@ -193,22 +194,73 @@ export default function EmployeeProfileSettingsPage() {
   );
 
   if (isMobile) {
+    const joinedLabel = ten.joinedDate ? formatShortDisplayDate(ten.joinedDate) : '—';
+    const nextMonthLabel = ten.nextAnniversaryDate ? formatShortDisplayDate(ten.nextAnniversaryDate) : '—';
+    const daysLeftLabel =
+      ten.daysLeftToNextMonth !== null
+        ? `${ten.daysLeftToNextMonth} ${ten.daysLeftToNextMonth === 1 ? 'day' : 'days'}`
+        : '—';
+
     return (
       <div className="m-stack">
         <MobilePageHeader title="Profile" />
 
-        <div className="m-card" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <Avatar name={profile.name} size={52} />
+        <div className="m-card ta-profile-head-card">
+          <Avatar name={profile.name} size={54} />
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 17, fontWeight: 700 }}>{profile.name}</div>
-            <div style={{ fontSize: 13, color: 'var(--ta-m-muted)', marginBottom: 6 }}>
+            <div className="ta-profile-head-name">{profile.name}</div>
+            <div className="ta-profile-head-meta">
               {profile.employeeId || 'Employee'} · {profile.email}
             </div>
-            <StatusChip label={roleLabel(profile.role)} />
+            <div className="ta-profile-head-chips">
+              <StatusChip label={roleLabel(profile.role)} tone="indigo" />
+              <StatusChip label={profile.employmentType} tone="green" />
+            </div>
           </div>
         </div>
 
-        <div className="m-section-label">Employment details</div>
+        <Link
+          to="/employee/experience"
+          className="ta-exp-card-link"
+          aria-label={`Experience with us: ${ten.formatted}. Tap for step-by-step calculation.`}
+          data-testid="profile-experience-card"
+        >
+          <div className="ta-exp-hero">
+            <div className="ta-exp-hero-top">
+              <div className="ta-exp-hero-kicker">
+                <Sparkles size={15} aria-hidden="true" />
+                <span>Experience with us</span>
+              </div>
+              <span className="ta-exp-hero-more" aria-hidden="true">
+                <span>Steps</span>
+                <ChevronRight size={15} />
+              </span>
+            </div>
+            <div className="ta-exp-hero-value">{ten.formatted}</div>
+            {ten.kind === 'active' && (
+              <div className="ta-exp-hero-sub">
+                {ten.totalDays} {ten.totalDays === 1 ? 'day' : 'days'} in total
+              </div>
+            )}
+
+            <div className="ta-exp-hero-tiles">
+              <div className="ta-exp-hero-tile">
+                <span>Joined</span>
+                <strong>{joinedLabel}</strong>
+              </div>
+              <div className="ta-exp-hero-tile">
+                <span>Next month</span>
+                <strong>{nextMonthLabel}</strong>
+              </div>
+              <div className="ta-exp-hero-tile">
+                <span>Days left</span>
+                <strong>{daysLeftLabel}</strong>
+              </div>
+            </div>
+          </div>
+        </Link>
+
+        <div className="m-section-label">Employment</div>
         <div className="m-list-card">
           {infoRows.map((row) => (
             <ListRow key={row.label} title={row.label} subtitle={row.value} />
@@ -262,6 +314,33 @@ export default function EmployeeProfileSettingsPage() {
         title={profile.name}
         description={`${roleLabel(profile.role)} · ${profile.employeeId}`}
       />
+      <Card title="Experience with us">
+        <div className="kv-list">
+          <div className="kv-row">
+            <dt>Tenure</dt>
+            <dd>
+              <strong>{ten.formatted}</strong>
+              {ten.kind === 'active' ? ` (${ten.totalDays} days in total)` : ''}
+            </dd>
+          </div>
+          <div className="kv-row">
+            <dt>Joined</dt>
+            <dd>{ten.joinedDate ? formatShortDisplayDate(ten.joinedDate) : '—'}</dd>
+          </div>
+          <div className="kv-row">
+            <dt>Next month anniversary</dt>
+            <dd>
+              {ten.nextAnniversaryDate ? formatShortDisplayDate(ten.nextAnniversaryDate) : '—'}
+              {ten.daysLeftToNextMonth !== null ? ` (${ten.daysLeftToNextMonth} days left)` : ''}
+            </dd>
+          </div>
+        </div>
+        <div className="action-row" style={{ marginTop: 12 }}>
+          <Link to="/employee/experience" className="btn ghost">
+            View step-by-step calculation
+          </Link>
+        </div>
+      </Card>
       <Card title="Profile details">
         <dl className="kv-list">
           {infoRows.map((row) => (

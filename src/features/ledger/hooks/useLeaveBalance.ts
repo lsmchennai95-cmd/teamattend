@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribeEmployeeAttendanceRange } from '@/services/supabase/attendance.service';
-import { useMyLeave } from '@/features/leave/hooks/useLeave';
+import { useActiveLeaveTypes, useMyLeave } from '@/features/leave/hooks/useLeave';
 import { loadAllPolicies } from '@/services/supabase/leave-policy.service';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
@@ -73,6 +73,12 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
   );
   const attendance = useLiveQuery<WithId<Attendance>[]>(uid && first <= today ? attendanceSub : null, []);
   const leave = useMyLeave(uid);
+  const leaveTypes = useActiveLeaveTypes();
+
+  const nonCountingLeaveTypeIds = useMemo(
+    () => new Set(leaveTypes.data.filter((lt) => !lt.countsTowardBalance).map((lt) => lt.id)),
+    [leaveTypes.data],
+  );
 
   const error = ledger.error ?? attendance.error ?? leave.error ?? policyError ?? configError;
   const anyLoading =
@@ -88,11 +94,25 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
       policies,
       attendance: new Map(attendance.data.map((a) => [a.attendanceDate, attendanceFacts(a)])),
       leave: leaveDaysByDate(leave.data),
+      leaveRequests: leave.data,
+      nonCountingLeaveTypeIds,
       config,
       holidays,
       today,
     });
-  }, [profile, policies, anyLoading, error, ledger.data, attendance.data, leave.data, config, holidays, today]);
+  }, [
+    profile,
+    policies,
+    anyLoading,
+    error,
+    ledger.data,
+    attendance.data,
+    leave.data,
+    nonCountingLeaveTypeIds,
+    config,
+    holidays,
+    today,
+  ]);
 
   const currentMonth = monthOfKey(today);
   const hasPolicy = Boolean(

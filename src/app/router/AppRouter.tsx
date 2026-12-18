@@ -20,10 +20,14 @@ const EmployeeDashboardPage = lazy(() => import('@/features/dashboard/employee/E
 const MyAttendancePage = lazy(() => import('@/features/attendance/pages/MyAttendancePage'));
 const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage'));
 const RecordLeavePage = lazy(() => import('@/features/leave/pages/RecordLeavePage'));
+const LeaveCreditsPage = lazy(() => import('@/features/leave/pages/LeaveCreditsPage'));
 const LeaveHistoryPage = lazy(() => import('@/features/leave/pages/LeaveHistoryPage'));
 const MySummaryPage = lazy(() => import('@/features/reports/pages/MySummaryPage'));
 const EmployeeProfileSettingsPage = lazy(
   () => import('@/features/employees/pages/EmployeeProfileSettingsPage'),
+);
+const EmployeeExperiencePage = lazy(
+  () => import('@/features/employees/pages/EmployeeExperiencePage'),
 );
 
 const AdminDashboardPage = lazy(() => import('@/features/dashboard/admin/AdminDashboardPage'));
@@ -70,9 +74,11 @@ export function AppRouter() {
           <Route path="attendance" element={<MyAttendancePage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="leave" element={<RecordLeavePage />} />
+          <Route path="leave/credits" element={<LeaveCreditsPage />} />
           <Route path="leave-history" element={<LeaveHistoryPage />} />
           <Route path="summary" element={<MySummaryPage />} />
           <Route path="profile" element={<EmployeeProfileSettingsPage />} />
+          <Route path="experience" element={<EmployeeExperiencePage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

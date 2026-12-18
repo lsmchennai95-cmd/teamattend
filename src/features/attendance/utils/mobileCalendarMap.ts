@@ -1,9 +1,10 @@
-import { evaluateDay, type HolidayMap } from '@/lib/attendanceRules';
+import { evaluateDay, lateInfo, type HolidayMap } from '@/lib/attendanceRules';
 import { attendanceFacts, leaveDatesOf } from '@/lib/normalize';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { addDays, monthLast, weekdayOfKey } from '@/lib/time';
 import type { WithId } from '@/services/supabase/realtime';
 import type { Attendance, Holiday, HolidayCategory, LeaveRecord, TamilCalendarDay } from '@/types';
+import { toJsDate } from '@/utils/date';
 
 export type CalendarDotKind =
   | 'present'
@@ -28,6 +29,8 @@ export interface MobileCalendarHolidayInfo {
   isOptional: boolean;
 }
 
+export type HalfDayCellVisual = 'approved_half' | 'late_and_half' | 'pending_half';
+
 export interface MobileCalendarDayEntry {
   dateKey: string;
   dayNumber: number;
@@ -38,6 +41,8 @@ export interface MobileCalendarDayEntry {
   dotKind: CalendarDotKind | null;
   indicators: CalendarDotKind[];
   tint: 'indigo' | 'pink' | 'teal' | 'amber' | null;
+  halfDayVisual?: HalfDayCellVisual | null;
+  leaveSessionLabel?: string;
   summaryLabel: string;
   holiday?: MobileCalendarHolidayInfo;
   leave?: WithId<LeaveRecord>;
@@ -393,8 +398,29 @@ function buildSingleCalendarDayEntry(params: {
     };
   }
 
-  // Leave applies when approved or when pending with no attendance record yet.
-  if (leave && (leave.status !== 'pending' || !workedAtt)) {
+  const isHalfDayLeave = Boolean(leave && (leave.leaveType === 'Half Day' || leave.duration === 0.5));
+  const isPendingHalf = Boolean(leave && isHalfDayLeave && leave.status === 'pending');
+  const leaveSessionLabel =
+    leave?.session === 'am'
+      ? 'Morning (AM)'
+      : leave?.session === 'pm'
+        ? 'Afternoon (PM)'
+        : 'morning or afternoon';
+
+  // Display-only clock-in lateness check (never mutates attendance/payroll calculation)
+  const daySched = config.schedule[weekdayOfKey(dateKey)];
+  const clockInDate = workedAtt?.clockInAt ? toJsDate(workedAtt.clockInAt) : null;
+  const rawLate =
+    workedAtt && daySched?.working && clockInDate
+      ? lateInfo(clockInDate, daySched)
+      : { isLate: Boolean(workedAtt?.isLate), lateMinutes: workedAtt?.lateMinutes ?? 0 };
+  const isDisplayLate = Boolean(workedAtt && (rawLate.isLate || workedAtt.isLate || evaluated.isLate));
+  const displayLateMinutes = rawLate.isLate
+    ? rawLate.lateMinutes
+    : workedAtt?.lateMinutes || evaluated.lateMinutes;
+
+  // Leave priority: Full leave > Late + Half day > Half day
+  if (leave && !isHalfDayLeave && (leave.status !== 'pending' || !workedAtt)) {
     const isPending = leave.status === 'pending';
     return {
       dateKey,
@@ -406,6 +432,7 @@ function buildSingleCalendarDayEntry(params: {
       dotKind: isFuture ? null : isPending ? 'pending_leave' : 'approved_leave',
       indicators,
       tint: isPending ? null : 'indigo',
+      halfDayVisual: null,
       summaryLabel: isPending ? 'Pending leave' : 'Approved leave',
       holiday,
       leave,
@@ -413,6 +440,78 @@ function buildSingleCalendarDayEntry(params: {
       workingMinutes: evaluated.workingMinutes,
       isLate: evaluated.isLate,
       lateMinutes: evaluated.lateMinutes,
+      shiftLabel,
+    };
+  }
+
+  if (leave && isHalfDayLeave) {
+    if (isPendingHalf) {
+      return {
+        dateKey,
+        dayNumber,
+        isToday,
+        isFuture,
+        isSunday,
+        kind: workedAtt ? 'worked' : 'leave',
+        dotKind: isFuture ? null : 'pending_leave',
+        indicators,
+        tint: null,
+        halfDayVisual: 'pending_half',
+        leaveSessionLabel,
+        summaryLabel: 'Pending half-day leave',
+        holiday,
+        leave,
+        attendance: workedAtt ?? att,
+        workingMinutes: workedAtt ? evaluated.workingMinutes || workedAtt.workingMinutes : 0,
+        isLate: isDisplayLate,
+        lateMinutes: displayLateMinutes,
+        shiftLabel,
+      };
+    }
+
+    if (workedAtt && isDisplayLate) {
+      return {
+        dateKey,
+        dayNumber,
+        isToday,
+        isFuture,
+        isSunday,
+        kind: 'worked',
+        dotKind: isFuture ? null : 'late',
+        indicators,
+        tint: 'amber',
+        halfDayVisual: 'late_and_half',
+        leaveSessionLabel,
+        summaryLabel: 'Late + Half day',
+        holiday,
+        leave,
+        attendance: workedAtt,
+        workingMinutes: evaluated.workingMinutes || workedAtt.workingMinutes,
+        isLate: true,
+        lateMinutes: displayLateMinutes,
+        shiftLabel,
+      };
+    }
+
+    return {
+      dateKey,
+      dayNumber,
+      isToday,
+      isFuture,
+      isSunday,
+      kind: workedAtt ? 'worked' : 'leave',
+      dotKind: isFuture ? null : 'approved_leave',
+      indicators,
+      tint: null,
+      halfDayVisual: 'approved_half',
+      leaveSessionLabel,
+      summaryLabel: 'Half day leave',
+      holiday,
+      leave,
+      attendance: workedAtt ?? att,
+      workingMinutes: workedAtt ? evaluated.workingMinutes || workedAtt.workingMinutes : 0,
+      isLate: false,
+      lateMinutes: 0,
       shiftLabel,
     };
   }

@@ -180,8 +180,30 @@ export function DayDetailSheet({
                 <strong style={{ fontSize: 16 }}>
                   {entry.leave.leaveTypeName || entry.leave.leaveType}
                 </strong>
-                <StatusChip label={entry.leave.status === 'pending' ? 'Pending' : 'Approved'} />
+                <StatusChip
+                  label={
+                    entry.halfDayVisual
+                      ? `Half day · ${entry.leave.status === 'pending' ? 'Pending' : 'Approved'}`
+                      : entry.leave.status === 'pending'
+                        ? 'Pending'
+                        : 'Approved'
+                  }
+                  tone={entry.leave.status === 'pending' ? 'amber' : 'indigo'}
+                />
               </div>
+              {entry.halfDayVisual && (
+                <div className="m-list-card">
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">Half-day schedule</div>
+                      <div className="m-list-row-sub">
+                        Half day leave, {entry.leaveSessionLabel || 'morning or afternoon'},{' '}
+                        {entry.leave.status === 'pending' ? 'Pending' : 'Approved'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="m-list-card">
                 <div className="m-list-row">
                   <div className="m-list-row-body">
@@ -225,20 +247,35 @@ export function DayDetailSheet({
             const isAuto = Boolean(entry.attendance.autoCheckedOut || entry.attendance.checkOutSource === 'auto');
             const isEdited = Boolean(entry.attendance.checkInEdited || entry.attendance.checkOutEdited);
             const isFlaggedOpen = !entry.attendance.clockOutAt && entry.attendance.status === 'Incomplete';
+            const isLateHalfDay = entry.halfDayVisual === 'late_and_half';
+            const isHalfWorked = Boolean(entry.halfDayVisual);
+            const leaveStatusText = entry.leave?.status === 'pending' ? 'Pending' : 'Approved';
             return (
               <>
                 <div className="m-row-between">
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                     <StatusChip
-                      label={entry.isLate ? `Late (+${entry.lateMinutes}m)` : entry.summaryLabel}
-                      tone={entry.isLate || isFlaggedOpen ? 'amber' : 'green'}
+                      label={
+                        isLateHalfDay
+                          ? `Late + Half day${entry.lateMinutes > 0 ? ` (+${entry.lateMinutes}m)` : ''}`
+                          : isHalfWorked
+                            ? 'Half day leave'
+                            : entry.isLate
+                              ? `Late (+${entry.lateMinutes}m)`
+                              : entry.summaryLabel
+                      }
+                      tone={isLateHalfDay || entry.isLate || isFlaggedOpen ? 'amber' : 'green'}
                     />
                     {isEdited && <StatusChip label="Edited" tone="indigo" />}
                     {isAuto && <StatusChip label="Auto check-out" tone="amber" />}
                   </div>
                 </div>
                 <div className="m-grid-3">
-                  <StatTile label="Check-in" value={formatTime(entry.attendance.clockInAt)} tone="green" />
+                  <StatTile
+                    label="Check-in"
+                    value={formatTime(entry.attendance.clockInAt)}
+                    tone={isLateHalfDay || entry.isLate ? 'amber' : 'green'}
+                  />
                   <StatTile
                     label="Check-out"
                     value={entry.attendance.clockOutAt ? formatTime(entry.attendance.clockOutAt) : '—:—'}
@@ -250,6 +287,20 @@ export function DayDetailSheet({
                     tone="blue"
                   />
                 </div>
+                {isHalfWorked && entry.leave && (
+                  <div className="m-list-card">
+                    <div className="m-list-row">
+                      <div className="m-list-row-body">
+                        <div className="m-list-row-title">
+                          {entry.leave.leaveTypeName || entry.leave.leaveType}
+                        </div>
+                        <div className="m-list-row-sub">
+                          Half day leave, {entry.leaveSessionLabel || 'morning or afternoon'}, {leaveStatusText}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {!correctionMode && (
                   <div className="m-grid-2">
                     <button type="button" className="m-pill-btn" onClick={handleClose}>

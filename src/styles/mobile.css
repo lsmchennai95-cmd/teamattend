@@ -1707,6 +1707,14 @@
   margin-left: 2px;
 }
 
+.m-hstat-unit {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  margin-left: 3px;
+}
+
 .m-hstat-sub {
   font-size: 11px;
   font-weight: 600;
@@ -1736,6 +1744,11 @@
 .m-hstat-pill.tone-green {
   background: #e8f5ec;
   color: #166534;
+}
+
+.m-hstat-pill.tone-amber {
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .m-hstat-pill.tone-red {
@@ -3780,6 +3793,7 @@
 }
 
 .m-att-day-cell {
+  position: relative;
   width: 100%;
   height: 38px;
   padding: 3px 2px;
@@ -5571,6 +5585,13 @@
   margin-left: calc(1 * var(--xmas-f));
 }
 
+.m-home-page.theme-christmas .m-hstat-unit {
+  font-size: calc(11 * var(--xmas-f));
+  font-weight: 600;
+  color: #64748b;
+  margin-left: calc(2 * var(--xmas-f));
+}
+
 .m-home-page.theme-christmas .m-hstat-sub {
   position: relative;
   z-index: 1;
@@ -5602,6 +5623,11 @@
 .m-home-page.theme-christmas .m-hstat-pill.tone-green {
   background: #d7f3df;
   color: #166534;
+}
+
+.m-home-page.theme-christmas .m-hstat-pill.tone-amber {
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .m-home-page.theme-christmas .m-hstat-pill.tone-red {
@@ -6212,4 +6238,503 @@
   .m-ptr-content {
     transform: none !important;
   }
+}
+
+/* ---------- Profile M09E & Experience M09F ---------- */
+.ta-profile-head-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ta-profile-head-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ta-profile-head-meta {
+  font-size: 13px;
+  color: var(--ta-m-muted);
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.ta-profile-head-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ta-exp-card-link {
+  display: block;
+  text-decoration: none;
+  border-radius: 22px;
+}
+
+.ta-exp-hero {
+  background: linear-gradient(135deg, #7c5cf0, #5b3fd6);
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 18px;
+  box-shadow: 0 10px 26px rgba(91, 63, 214, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-exp-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ta-exp-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ede9fe;
+}
+
+.ta-exp-hero-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
+  padding: 4px 10px;
+  border-radius: 9999px;
+}
+
+.ta-exp-hero-value {
+  margin: 2px 0 0;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.ta-exp-hero-sub {
+  margin: 0;
+  font-size: 13px;
+  color: #e9d5ff;
+}
+
+.ta-exp-hero-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.ta-exp-hero-tile {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ta-exp-hero-tile span {
+  font-size: 11px;
+  color: #e9d5ff;
+  font-weight: 600;
+}
+
+.ta-exp-hero-tile strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ta-exp-steps-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ta-exp-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #5b3fd6;
+}
+
+.ta-exp-sec-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ta-exp-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ta-exp-step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f8f7fe;
+  border: 1px solid #ece8f8;
+}
+
+.ta-exp-step-row.is-result {
+  background: #efebfb;
+  border-color: #d8d0f8;
+}
+
+.ta-exp-step-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e4def7;
+  color: #5b3fd6;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ta-exp-step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ta-exp-step-body strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.ta-exp-step-body span {
+  font-size: 12px;
+  color: #5b6579;
+}
+
+.ta-exp-step-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #4338ca;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.ta-exp-empty-note {
+  margin: 0;
+  font-size: 13.5px;
+  color: #5b6579;
+}
+
+/* ---------- Leave Credit Timeline M05N ---------- */
+.m-leave-timeline-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.m-leave-timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.m-leave-timeline-head strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.m-leave-timeline-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #4c3fb8;
+  background: #f5f3ff;
+  border: 1px solid #e4def7;
+  border-radius: 12px;
+  padding: 9px 11px;
+}
+
+.m-leave-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.m-leave-tl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid #ece8f8;
+  background: #faf9ff;
+}
+
+.m-leave-tl-row.is-credited {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.m-leave-tl-row.is-next {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.m-leave-tl-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #ffffff;
+  color: #64748b;
+}
+
+.m-leave-tl-row.is-credited .m-leave-tl-icon {
+  color: #16a34a;
+}
+
+.m-leave-tl-row.is-next .m-leave-tl-icon {
+  color: #d97706;
+}
+
+.m-leave-tl-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.m-leave-tl-copy strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.m-leave-tl-copy span {
+  font-size: 12px;
+  color: #5b6579;
+}
+
+.m-leave-tl-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.m-leave-tl-pill.is-credited {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.m-leave-tl-pill.is-next {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* ---------- Calendar Half-Day Diagonal Colours M06F ---------- */
+.m-att-day-cell.is-half-day {
+  background: linear-gradient(135deg, #ffffff 50%, #38bdf8 50%);
+  color: #0f172a;
+  border: 1px solid #bae6fd;
+}
+
+.m-att-day-cell.is-late-half-day {
+  background: linear-gradient(135deg, #f5a524 50%, #38bdf8 50%);
+  color: #0f172a;
+  border: 1px solid #f59e0b;
+}
+
+.m-att-day-cell.is-pending-half-day {
+  background: linear-gradient(
+    135deg,
+    transparent 48.5%,
+    rgba(56, 189, 248, 0.75) 48.5%,
+    rgba(56, 189, 248, 0.75) 51.5%,
+    transparent 51.5%
+  );
+  color: #0f172a;
+  border: 1.5px dashed #38bdf8;
+}
+
+.m-att-day-cell.is-half-day .m-att-day-num,
+.m-att-day-cell.is-late-half-day .m-att-day-num,
+.m-att-day-cell.is-pending-half-day .m-att-day-num {
+  color: #0f172a;
+  font-weight: 700;
+  padding-right: 11px;
+}
+
+.m-att-half-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font-size: 7.5px;
+  line-height: 1;
+  font-weight: 800;
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 4px;
+  padding: 1px 2.5px;
+  pointer-events: none;
+}
+
+.m-att-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.m-att-swatch.is-half-day {
+  background: linear-gradient(135deg, #ffffff 50%, #38bdf8 50%);
+  border: 1px solid #38bdf8;
+}
+
+.m-att-swatch.is-late-half-day {
+  background: linear-gradient(135deg, #f5a524 50%, #38bdf8 50%);
+  border: 1px solid #f59e0b;
+}
+
+.m-att-legend-chip.tone-half-day {
+  background: #f0f9ff;
+  color: #0369a1;
+}
+
+.m-att-legend-chip.tone-late-half {
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+/* ---------- Leave Credits M05O & M05P ---------- */
+.m-leave-see-all-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  width: 100%;
+  border-radius: 14px;
+  background: #efebfb;
+  color: #4338ca;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  margin-top: 2px;
+}
+
+.m-credits-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.m-credits-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.m-credits-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #5b6579;
+}
+
+.m-credits-year-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.m-credits-year-tab {
+  min-height: 44px;
+  min-width: 78px;
+  padding: 0 18px;
+  border-radius: 14px;
+  border: 1px solid #e4def7;
+  background: #ffffff;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-credits-year-tab.is-active {
+  background: #5b4bdb;
+  border-color: #5b4bdb;
+  color: #ffffff;
+}
+
+.m-leave-tl-row.is-history-credit {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.m-leave-tl-row.is-history-credit .m-leave-tl-icon {
+  color: #16a34a;
+}
+
+.m-leave-tl-row.is-history-debit {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.m-leave-tl-row.is-history-debit .m-leave-tl-icon {
+  color: #dc2626;
+}
+
+.m-credits-amount {
+  font-size: 14px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.m-credits-amount.is-joined {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.m-credits-amount.is-credit {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.m-credits-amount.is-debit {
+  background: #fee2e2;
+  color: #dc2626;
 }

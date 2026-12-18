@@ -4,6 +4,7 @@ import { Alert } from '@/components/feedback/Alert';
 import { Card } from '@/components/ui/Card';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
+import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { useActiveLeaveTypes } from '../hooks/useLeave';
 import type { LeaveType, UserProfile } from '@/types';
 import { monthOfKey } from '@/lib/time';
@@ -24,6 +25,7 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const balance = useLeaveBalance(profile);
   const policy = useEmployeePolicy(profile, monthOfKey(start || today));
   const excludeHolidays = policy.resolved?.version.excludeHolidaysFromLeave ?? true;
   const ctx = { config, holidays, excludeHolidays };
@@ -50,15 +52,29 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
         { type, startDate: start, endDate: end, reason },
         { config, holidays, excludeHolidays },
       );
-      return { text: `${plan.duration} day${plan.duration === 1 ? '' : 's'} of leave`, error: null };
+      return { text: `${plan.duration} day${plan.duration === 1 ? '' : 's'} of leave`, duration: plan.duration, error: null };
     } catch (err) {
-      return { text: null, error: toErrorMessage(err) };
+      return { text: null, duration: 0, error: toErrorMessage(err) };
     }
   }, [type, start, end, reason, config, holidays, excludeHolidays]);
+
+  const available = balance.balance?.balance ?? null;
+  const countsTowardBalance = selectedCategory?.countsTowardBalance !== false;
+  const insufficientBalanceError =
+    countsTowardBalance &&
+    available !== null &&
+    !preview.error &&
+    preview.duration > available
+      ? `Insufficient leave balance: ${Number.isInteger(available) ? available : available.toFixed(1)} day(s) available, ${preview.duration} day(s) requested.`
+      : null;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
+    if (insufficientBalanceError) {
+      setMessage({ tone: 'error', text: insufficientBalanceError });
+      return;
+    }
     setBusy(true);
     try {
       await submitLeaveRequest(
@@ -160,10 +176,10 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
           />
         </label>
         <p className="leave-footnote" aria-live="polite">
-          {preview.text ?? preview.error}
+          {insufficientBalanceError ?? preview.text ?? preview.error}
         </p>
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
-        <button className="btn primary" disabled={busy || preview.error !== null}>
+        <button className="btn primary" disabled={busy || preview.error !== null || Boolean(insufficientBalanceError)}>
           {busy ? 'Submitting…' : 'Submit leave request'}
           <ArrowRight size={15} />
         </button>

@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Leaf, Plus } from 'lucide-react';
+import { ArrowRight, CalendarClock, CheckCircle2, ChevronRight, Clock3, Leaf, Plus } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ListRow, PageHeader as MobilePageHeader, PullToRefresh, StatusChip } from '@/components/mobile';
+import { ListRow, PageHeader as MobilePageHeader, PullToRefresh, StatTile, StatusChip } from '@/components/mobile';
 import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
 import { clearHolidayYearCache } from '@/services/supabase/office-settings.service';
 import { Badge } from '@/components/ui/Badge';
@@ -17,6 +17,7 @@ import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { formatDate } from '@/utils/date';
 import { BalanceFigures } from '@/features/ledger/components/BalanceFigures';
 import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
+import { formatTraineeLeaveDisplay } from '@/lib/traineeLeave';
 import { ApplyLeaveSheet } from '../components/ApplyLeaveSheet';
 import { LeaveForm } from '../components/LeaveForm';
 import { useActiveLeaveTypes, useMyLeave } from '../hooks/useLeave';
@@ -60,7 +61,15 @@ export default function RecordLeavePage() {
   if (isMobile) {
     const avail = balance.balance?.balance ?? 0;
     const usedTotal = balance.balance?.used ?? 0;
-    const totalPool = Math.max(avail + usedTotal, avail, 0);
+    const trainee = balance.balance?.traineeCredit ?? null;
+    const earnedTotal = trainee ? trainee.earned : Math.max(avail + usedTotal, avail, 0);
+    const totalPool = Math.max(earnedTotal, avail, 1);
+    const currentYear = Number(today.slice(0, 4));
+    const leaveDisplay = formatTraineeLeaveDisplay(
+      trainee ?? { used: usedTotal, earned: earnedTotal, available: avail },
+      currentYear,
+    );
+    const barPct = Math.min(100, Math.max(0, (usedTotal / totalPool) * 100));
 
     return (
       <>
@@ -93,33 +102,98 @@ export default function RecordLeavePage() {
             </div>
           ) : (
             <div className="m-stack">
-              <div className="m-card">
+              <div className="m-card" data-testid="leave-balance-summary">
                 <div className="m-row-between" style={{ marginBottom: 8 }}>
-                  <strong style={{ fontSize: 14 }}>Available leave balance</strong>
+                  <strong style={{ fontSize: 14 }}>{leaveDisplay.leaveCardLabel}</strong>
                   <strong style={{ fontSize: 15, color: 'var(--ta-m-accent)' }}>
-                    {fmt(avail)} / {fmt(totalPool)} days
+                    {leaveDisplay.leaveCardValue}
                   </strong>
                 </div>
-                <div className="m-progress-bar" aria-hidden="true">
+                <div style={{ marginBottom: 10 }}>
+                  <StatusChip label={leaveDisplay.chipLabel} tone={leaveDisplay.chipTone} />
+                </div>
+                <div className="m-progress-bar" aria-hidden="true" style={{ marginBottom: 12 }}>
                   <div
                     className="m-progress-fill"
-                    style={{ width: `${totalPool > 0 ? Math.min(100, Math.max(0, (avail / totalPool) * 100)) : 0}%` }}
+                    style={{ width: `${barPct}%` }}
+                  />
+                </div>
+                <div className="m-grid-3">
+                  <StatTile
+                    label="Earned"
+                    value={`${fmt(earnedTotal)}d`}
+                    tone="green"
+                  />
+                  <StatTile
+                    label="Used"
+                    value={`${fmt(usedTotal)}d`}
+                    tone="indigo"
+                  />
+                  <StatTile
+                    label="Next credit"
+                    value={trainee ? formatDate(trainee.nextCreditDate, 'D MMM') : '1st / mo'}
+                    tone="amber"
                   />
                 </div>
               </div>
+
+              {trainee && (
+                <section className="m-card m-leave-timeline-card" aria-label="Leave credit timeline">
+                  <div className="m-leave-timeline-head">
+                    <strong>Leave credit timeline</strong>
+                    <span className="m-chip tone-indigo">Latest 3</span>
+                  </div>
+                  <p className="m-leave-timeline-note">
+                    Trainees earn {fmt(trainee.monthlyCredit)} day{trainee.monthlyCredit === 1 ? '' : 's'} on the 1st of
+                    each calendar month after the joining month (fresh balance every 1 Jan).
+                  </p>
+                  <div className="m-leave-timeline-list">
+                    {trainee.latestTimeline.map((step) => (
+                      <div key={step.id} className={`m-leave-tl-row is-${step.status}`}>
+                        <span className="m-leave-tl-icon" aria-hidden="true">
+                          {step.status === 'credited' ? (
+                            <CheckCircle2 size={16} />
+                          ) : step.status === 'next' ? (
+                            <Clock3 size={16} />
+                          ) : (
+                            <CalendarClock size={16} />
+                          )}
+                        </span>
+                        <div className="m-leave-tl-copy">
+                          <strong>{step.title}</strong>
+                          <span>
+                            {formatDate(step.date, 'D MMM YYYY')} · {step.subtitle}
+                          </span>
+                        </div>
+                        <span className={`m-leave-tl-pill is-${step.status}`}>
+                          {step.badgeText}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <Link
+                    to="/employee/leave/credits"
+                    className="m-leave-see-all-btn"
+                    data-testid="see-all-credits-link"
+                  >
+                    <span>See all credits</span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </Link>
+                </section>
+              )}
 
               {leaveTypes.data.length > 0 && (
                 <div className="m-grid-2">
                   {leaveTypes.data.map((lt) => {
                     const used = usedByType.get(lt.id) ?? usedByType.get(lt.name) ?? 0;
-                    const rem = lt.countsTowardBalance ? avail : Math.max(0, totalPool - used);
-                    const denom = Math.max(totalPool, rem + used, 1);
+                    const rem = lt.countsTowardBalance ? avail : Math.max(0, earnedTotal - used);
+                    const denom = Math.max(earnedTotal, rem + used, 1);
                     const pct = Math.min(100, Math.max(0, (rem / denom) * 100));
                     return (
                       <div key={lt.id} className="m-card" style={{ padding: 12 }}>
                         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>{lt.name}</div>
                         <div style={{ fontSize: 12, color: 'var(--ta-m-muted)', marginBottom: 8 }}>
-                          {lt.countsTowardBalance ? `${fmt(rem)} / ${fmt(totalPool)} days` : `${fmt(used)}d used`}
+                          {lt.countsTowardBalance ? `${fmt(rem)} / ${fmt(earnedTotal)} days` : `${fmt(used)}d used`}
                         </div>
                         <div className="m-progress-bar" aria-hidden="true">
                           <div className="m-progress-fill" style={{ width: `${pct}%` }} />

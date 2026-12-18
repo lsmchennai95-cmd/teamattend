@@ -57,7 +57,9 @@ export const ADMIN_NAV: NavSection[] = [
 
 /** Breadcrumb titles for routes that are not in the sidebar. */
 export const EXTRA_TITLES: Record<string, string> = {
+  '/employee/leave/credits': 'Leave Credits',
   '/employee/leave-history': 'Leave History',
   '/employee/profile': 'Profile',
+  '/employee/experience': 'Experience Calculation',
   '/admin/more': 'More',
 };

@@ -78,13 +78,25 @@ export function ApplyLeaveSheet({
   }, [effectiveType, startDate, endDate, halfDay, reason, config, holidays, excludeHolidays]);
 
   const available = balance.balance?.balance ?? null;
-  const balanceAfter = available !== null ? available - preview.duration : null;
+  const countsTowardBalance = selectedCategory?.countsTowardBalance !== false;
+  const insufficientBalanceError =
+    countsTowardBalance &&
+    available !== null &&
+    !preview.error &&
+    preview.duration > available
+      ? `Insufficient leave balance: ${formatDays(available)} day${available === 1 ? '' : 's'} available, ${formatDays(preview.duration)} day${preview.duration === 1 ? '' : 's'} requested.`
+      : null;
+  const balanceAfter = available !== null ? available - (countsTowardBalance ? preview.duration : 0) : null;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!config.employeesCanRecordOwnLeave) {
       setError('Leave requests are recorded by your administrator.');
+      return;
+    }
+    if (insufficientBalanceError) {
+      setError(insufficientBalanceError);
       return;
     }
     setBusy(true);
@@ -131,7 +143,7 @@ export function ApplyLeaveSheet({
             type="submit"
             form="m-apply-leave-form"
             className="m-pill-btn primary"
-            disabled={busy || !config.employeesCanRecordOwnLeave || Boolean(preview.error)}
+            disabled={busy || !config.employeesCanRecordOwnLeave || Boolean(preview.error) || Boolean(insufficientBalanceError)}
           >
             {busy ? 'Submitting…' : 'Submit'}
           </button>
@@ -218,6 +230,11 @@ export function ApplyLeaveSheet({
           </div>
           {preview.error && (
             <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ta-m-red-fg)' }}>{preview.error}</p>
+          )}
+          {insufficientBalanceError && (
+            <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ta-m-red-fg)' }}>
+              {insufficientBalanceError}
+            </p>
           )}
         </div>
 

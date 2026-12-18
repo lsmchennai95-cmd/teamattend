@@ -321,7 +321,8 @@ describe('Mobile Attendance Month stat cards & unified IST counting rules', () =
     expect(homeComp).not.toContain('countWorkingDaysSoFar');
     expect(homeComp).not.toContain('attendanceStats');
     expect(homeComp).toContain('total={String(totalWorkingDays)}');
-    expect(homeComp).toContain("total={balance.balance ? fmtDays(remainingBalance) : '—'}");
+    expect(homeComp).toContain('fmtDays(remainingBalance)');
+    expect(homeComp).toContain('traineeLeaveDisplay.earnedText');
     expect(homeComp).toContain('total={String(freeAllowance)}');
     expect(homeStatCard).toContain('m-hstat-metric');
     expect(homeStatCard).toContain('m-hstat-total');

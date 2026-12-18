@@ -24,6 +24,7 @@ import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { dayType } from '@/lib/attendanceRules';
 import type { OfficeConfig } from '@/lib/officeSettings';
+import { formatTraineeLeaveDisplay } from '@/lib/traineeLeave';
 import { monthFirst, monthLast, monthOfKey, parseHHmm, weekdayOfKey } from '@/lib/time';
 import {
   ChristmasBackground,
@@ -190,6 +191,10 @@ export default function EmployeeHomeMobile() {
   const freeAllowance = policy.resolved?.version.allowedLateCount ?? 0;
   const withinLateLimit = lateCount <= freeAllowance;
   const remainingBalance = balance.balance?.balance ?? 0;
+  const traineeCredit = balance.balance?.traineeCredit ?? null;
+  const traineeLeaveDisplay = traineeCredit
+    ? formatTraineeLeaveDisplay(traineeCredit, Number(today.slice(0, 4)))
+    : null;
 
   const weekModel = useMemo(
     () =>
@@ -328,9 +333,20 @@ export default function EmployeeHomeMobile() {
             label="Leave Balance"
             tone="lavender"
             icon={<Leaf size={15} />}
-            value={fmtDays(leaveTakenThisMonth)}
-            total={balance.balance ? fmtDays(remainingBalance) : '—'}
-            pill={{ label: 'Taken / Available', tone: 'neutral' }}
+            value={traineeLeaveDisplay ? traineeLeaveDisplay.usedText : fmtDays(leaveTakenThisMonth)}
+            total={
+              traineeLeaveDisplay
+                ? traineeLeaveDisplay.earnedText
+                : balance.balance
+                  ? fmtDays(remainingBalance)
+                  : '—'
+            }
+            unit={traineeLeaveDisplay ? 'used' : undefined}
+            pill={
+              traineeLeaveDisplay
+                ? { label: traineeLeaveDisplay.chipLabel, tone: traineeLeaveDisplay.chipTone }
+                : { label: 'Taken / Available', tone: 'neutral' }
+            }
             loading={balance.loading || leave.loading || configLoading}
             error={balance.error ?? leave.error}
             onRetry={() => {
