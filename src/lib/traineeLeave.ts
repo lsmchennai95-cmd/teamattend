@@ -337,6 +337,73 @@ export interface TraineeLeaveDisplay {
   chipTone: 'green' | 'amber';
 }
 
+export function formatDaysLeftLabel(days: number): string {
+  const clean = Math.max(0, cleanNum(days));
+  if (clean === 0) return '0 days left';
+  return `${fmtDays(clean)} ${clean <= 1 ? 'day' : 'days'} left`;
+}
+
+export interface LeavePageHeroDisplay {
+  ringRatioText: string;
+  progress: number;
+  yearLabel: string;
+  daysLeftLabel: string;
+  headline: string;
+  subline: string;
+  amberChip: string | null;
+  earnedTile: string;
+  usedTile: string;
+}
+
+/**
+ * Presentation model for the Leave page's purple gradient hero card (M05R).
+ * Reuses `useLeaveBalance` / `computeTraineeLeaveCredit` figures directly.
+ */
+export function formatLeavePageHeroDisplay(params: {
+  used: number;
+  earned: number;
+  available: number;
+  year: number;
+  monthlyCredit?: number;
+  nextCreditDateShort?: string | null;
+}): LeavePageHeroDisplay {
+  const used = cleanNum(Math.max(0, params.used));
+  const earned = cleanNum(Math.max(0, params.earned));
+  const available = cleanNum(Math.max(0, params.available));
+  const monthlyCredit = cleanNum(Math.max(0, params.monthlyCredit ?? 1));
+
+  const ringRatioText = `${fmtDays(used)}/${fmtDays(earned)}`;
+  const progress = earned <= 0 ? 0 : Math.min(1, Math.max(0, used / earned));
+  const daysLeftLabel = formatDaysLeftLabel(available);
+
+  let headline = daysLeftLabel;
+  let amberChip: string | null = null;
+
+  if (earned <= 0) {
+    headline = 'No leave yet';
+    if (params.nextCreditDateShort) {
+      amberChip = `First credit on ${params.nextCreditDateShort}`;
+    }
+  } else if (available <= 0) {
+    headline = 'No leave left';
+    if (params.nextCreditDateShort) {
+      amberChip = `Next +${fmtDays(monthlyCredit)} on ${params.nextCreditDateShort}`;
+    }
+  }
+
+  return {
+    ringRatioText,
+    progress,
+    yearLabel: `Leave · ${params.year}`,
+    daysLeftLabel,
+    headline,
+    subline: `Used ${fmtDays(used)} of ${fmtDays(earned)} earned days`,
+    amberChip,
+    earnedTile: `${fmtDays(earned)}d`,
+    usedTile: `${fmtDays(used)}d`,
+  };
+}
+
 /**
  * Single formatting helper shared by Home's Leave Balance card (M04M) and Leave page's summary card.
  * Example: used 1 of 2 -> "1 /2 used", "1 day left", "Leave used · 2026", "1 / 2 days".

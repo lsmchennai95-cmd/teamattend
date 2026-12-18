@@ -7,6 +7,8 @@ import { normalizePolicy } from '@/lib/policies';
 import {
   buildTraineeCreditsPageModel,
   computeTraineeLeaveCredit,
+  formatDaysLeftLabel,
+  formatLeavePageHeroDisplay,
   formatTraineeLeaveDisplay,
   tenure,
   traineeNextCreditDate,
@@ -224,6 +226,57 @@ describe('Trainee calendar-month 1st leave credit rules (Part A & Part B)', () =
       chipLabel: '0.5 day left',
       chipTone: 'green',
     });
+  });
+
+  it('formats Leave page hero labels, plural days left, amber/zero states, "No leave yet", and ring progress (M05R)', () => {
+    expect(formatDaysLeftLabel(1)).toBe('1 day left');
+    expect(formatDaysLeftLabel(0.5)).toBe('0.5 day left');
+    expect(formatDaysLeftLabel(0)).toBe('0 days left');
+    expect(formatDaysLeftLabel(2)).toBe('2 days left');
+
+    // Trainee with 1 of 2 used -> 50% ring progress, "1/2", "1 day left"
+    const oneUsed = formatLeavePageHeroDisplay({
+      used: 1,
+      earned: 2,
+      available: 1,
+      year: 2026,
+      monthlyCredit: 1,
+      nextCreditDateShort: '1 Jan',
+    });
+    expect(oneUsed.ringRatioText).toBe('1/2');
+    expect(oneUsed.progress).toBe(0.5);
+    expect(oneUsed.yearLabel).toBe('Leave · 2026');
+    expect(oneUsed.headline).toBe('1 day left');
+    expect(oneUsed.subline).toBe('Used 1 of 2 earned days');
+    expect(oneUsed.amberChip).toBeNull();
+
+    // 0 left -> "No leave left" + amber chip "Next +1 on 1 Jan"
+    const zeroLeft = formatLeavePageHeroDisplay({
+      used: 2,
+      earned: 2,
+      available: 0,
+      year: 2026,
+      monthlyCredit: 1,
+      nextCreditDateShort: '1 Jan',
+    });
+    expect(zeroLeft.ringRatioText).toBe('2/2');
+    expect(zeroLeft.progress).toBe(1);
+    expect(zeroLeft.headline).toBe('No leave left');
+    expect(zeroLeft.amberChip).toBe('Next +1 on 1 Jan');
+
+    // 0 earned (before first credit) -> ring 0, "No leave yet", "First credit on 1 Nov"
+    const zeroEarned = formatLeavePageHeroDisplay({
+      used: 0,
+      earned: 0,
+      available: 0,
+      year: 2026,
+      monthlyCredit: 1,
+      nextCreditDateShort: '1 Nov',
+    });
+    expect(zeroEarned.ringRatioText).toBe('0/0');
+    expect(zeroEarned.progress).toBe(0);
+    expect(zeroEarned.headline).toBe('No leave yet');
+    expect(zeroEarned.amberChip).toBe('First credit on 1 Nov');
   });
 });
 
