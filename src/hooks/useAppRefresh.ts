@@ -2,20 +2,24 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useToast } from '@/contexts/toastContext';
 import {
   activateWaitingAndReload,
+  checkForAppUpdate,
   consumeJustUpdatedFlag,
   dismissUpdateBanner,
+  getAppBuildTimeLabel,
   getAppUpdateSnapshot,
   getAppVersion,
+  maybeAutoCheckForUpdate,
   registerPageRefreshHandler,
-  resolveServiceWorkerRegistration,
   runAppRefresh,
   subscribeAppUpdate,
   type AppRefreshTrigger,
 } from '@/services/pwa/appUpdateStore';
 
+const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
 /**
  * Shared refresh & PWA update hook reused by mobile pull-to-refresh,
- * the Profile/More "Refresh app" button, and the waiting-worker update banner.
+ * the Profile/More "App update" card, and the waiting-worker update banner.
  */
 export function useAppRefresh(onRefresh?: () => Promise<void> | void) {
   const { notify } = useToast();
@@ -27,19 +31,21 @@ export function useAppRefresh(onRefresh?: () => Promise<void> | void) {
   }, [onRefresh]);
 
   useEffect(() => {
-    const sync = () => {
-      void resolveServiceWorkerRegistration();
+    const syncAndCheck = () => {
+      void maybeAutoCheckForUpdate();
     };
-    sync();
+    syncAndCheck();
 
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') sync();
+      if (document.visibilityState === 'visible') syncAndCheck();
     };
-    window.addEventListener('focus', sync);
+    window.addEventListener('focus', syncAndCheck);
     document.addEventListener('visibilitychange', onVisibility);
+    const intervalId = window.setInterval(syncAndCheck, AUTO_CHECK_INTERVAL_MS);
     return () => {
-      window.removeEventListener('focus', sync);
+      window.removeEventListener('focus', syncAndCheck);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(intervalId);
     };
   }, []);
 
@@ -54,6 +60,10 @@ export function useAppRefresh(onRefresh?: () => Promise<void> | void) {
     [onRefresh, notify],
   );
 
+  const checkForUpdates = useCallback(() => {
+    return checkForAppUpdate();
+  }, []);
+
   const activateUpdate = useCallback(() => {
     return activateWaitingAndReload();
   }, []);
@@ -64,13 +74,20 @@ export function useAppRefresh(onRefresh?: () => Promise<void> | void) {
 
   return {
     appVersion: getAppVersion(),
+    buildTimeLabel: getAppBuildTimeLabel(),
     isRefreshing: state.isRefreshing,
+    isChecking: state.isChecking,
+    isUpdating: state.isUpdating,
+    updateProgress: state.updateProgress,
+    checkedUpToDateAt: state.checkedUpToDateAt,
     statusText: state.statusText,
     liveAnnouncement: state.liveAnnouncement,
     reloadDeferred: state.reloadDeferred,
     updateAvailable: state.updateAvailable,
+    dismissed: state.dismissed,
     showUpdateBanner: state.updateAvailable && !state.dismissed,
     refresh,
+    checkForUpdates,
     activateUpdate,
     dismissUpdate,
   };

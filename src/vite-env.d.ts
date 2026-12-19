@@ -2,6 +2,7 @@
 /// <reference types="vite-plugin-pwa/client" />
 
 declare const __APP_VERSION__: string | undefined;
+declare const __APP_BUILD_TIME__: string | undefined;
 
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string;

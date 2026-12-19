@@ -7,7 +7,6 @@ import {
   FileText,
   KeyRound,
   LogOut,
-  RefreshCw,
   Settings2,
   ShieldCheck,
   UserCog,
@@ -15,6 +14,7 @@ import {
 import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
 import { BottomSheet, ListRow, PageHeader as MobilePageHeader, SignOutModal, StatusChip } from '@/components/mobile';
+import { AppUpdateCard } from '@/components/pwa/AppUpdateCard';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
 import { useToast } from '@/contexts/toastContext';
@@ -44,7 +44,7 @@ export default function AdminMorePage() {
     invalidateCalendarCache('all');
     retryConfig();
   }, [retryConfig]);
-  const { appVersion, isRefreshing, refresh } = useAppRefresh(handleRefreshAdminMore);
+  useAppRefresh(handleRefreshAdminMore);
 
   const [pwOpen, setPwOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -261,23 +261,12 @@ export default function AdminMorePage() {
           />
         </div>
 
+        <AppUpdateCard />
+
         <button type="button" className="m-pill-btn dark" onClick={() => setSignOutOpen(true)}>
           <LogOut size={16} aria-hidden="true" />
           <span>Sign out</span>
         </button>
-
-        <div className="m-app-version-row">
-          <span className="m-app-version-text">Version {appVersion} · Refresh app</span>
-          <button
-            type="button"
-            className={`m-refresh-icon-btn${isRefreshing ? ' is-spinning' : ''}`}
-            aria-label="Refresh"
-            disabled={isRefreshing}
-            onClick={() => void refresh('button')}
-          >
-            <RefreshCw size={18} aria-hidden="true" />
-          </button>
-        </div>
 
         <SignOutModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
         {sheets}

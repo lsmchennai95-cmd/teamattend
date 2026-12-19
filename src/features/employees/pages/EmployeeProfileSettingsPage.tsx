@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
-import { Bell, ChevronRight, KeyRound, LogOut, RefreshCw, Sparkles } from 'lucide-react';
+import { Bell, ChevronRight, KeyRound, LogOut, Sparkles } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
 import { BottomSheet, ListRow, PageHeader as MobilePageHeader, SignOutModal, StatusChip } from '@/components/mobile';
+import { AppUpdateCard } from '@/components/pwa/AppUpdateCard';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
 import { useToast } from '@/contexts/toastContext';
@@ -37,7 +38,7 @@ export default function EmployeeProfileSettingsPage() {
     retryConfig();
     policyRetry();
   }, [retryConfig, policyRetry]);
-  const { appVersion, isRefreshing, refresh } = useAppRefresh(handleRefreshProfile);
+  useAppRefresh(handleRefreshProfile);
 
   const [pwOpen, setPwOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -283,23 +284,12 @@ export default function EmployeeProfileSettingsPage() {
           />
         </div>
 
+        <AppUpdateCard />
+
         <button type="button" className="m-pill-btn dark" onClick={() => setSignOutOpen(true)}>
           <LogOut size={16} aria-hidden="true" />
           <span>Sign out</span>
         </button>
-
-        <div className="m-app-version-row">
-          <span className="m-app-version-text">Version {appVersion} · Refresh app</span>
-          <button
-            type="button"
-            className={`m-refresh-icon-btn${isRefreshing ? ' is-spinning' : ''}`}
-            aria-label="Refresh"
-            disabled={isRefreshing}
-            onClick={() => void refresh('button')}
-          >
-            <RefreshCw size={18} aria-hidden="true" />
-          </button>
-        </div>
 
         <SignOutModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
         {sheets}

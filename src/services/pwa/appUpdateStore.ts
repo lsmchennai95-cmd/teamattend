@@ -1,15 +1,25 @@
-export type AppRefreshTrigger = 'pull' | 'button' | 'banner';
+import { OFFICE_TIMEZONE } from '@/lib/constants';
+import { dayjs } from '@/utils/date';
+
+export type AppRefreshTrigger = 'pull' | 'button' | 'banner' | 'card';
 
 export interface AppUpdateSnapshot {
   updateAvailable: boolean;
   dismissed: boolean;
   isRefreshing: boolean;
+  isChecking: boolean;
+  isUpdating: boolean;
+  updateProgress: number;
+  checkedUpToDateAt: number | null;
   statusText: string;
   liveAnnouncement: string;
   reloadDeferred: boolean;
 }
 
 export const JUST_UPDATED_STORAGE_KEY = 'ta.appJustUpdated';
+export const RELOAD_LOOP_GUARD_STORAGE_KEY = 'ta.swReloadGuard';
+const RELOAD_LOOP_WINDOW_MS = 5000;
+const AUTO_UPDATE_CHECK_COOLDOWN_MS = 5 * 60 * 1000;
 
 type PageRefreshFn = () => Promise<void> | void;
 
@@ -28,14 +38,22 @@ let reloadExecutor: () => void = () => {
   }
 };
 let deferredTimerId: number | null = null;
+let progressTimerId: number | null = null;
 let hasDeferredReload = false;
 let deferredWaitingWorker: ServiceWorker | null = null;
 let refreshingInFlight: Promise<'updated' | 'up-to-date' | 'deferred' | 'skipped'> | null = null;
+let checkInFlight: Promise<'update-available' | 'up-to-date'> | null = null;
+let activatingInFlight: Promise<'updated' | 'deferred'> | null = null;
+let lastAutoCheckAt = 0;
 
 let snapshot: AppUpdateSnapshot = {
   updateAvailable: false,
   dismissed: false,
   isRefreshing: false,
+  isChecking: false,
+  isUpdating: false,
+  updateProgress: 0,
+  checkedUpToDateAt: null,
   statusText: '',
   liveAnnouncement: '',
   reloadDeferred: false,
@@ -54,6 +72,17 @@ function setSnapshot(patch: Partial<AppUpdateSnapshot>): void {
 
 export function getAppVersion(): string {
   return typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '0.1.0';
+}
+
+export function formatBuildTimeIst(iso?: string | null): string {
+  const source = iso && dayjs(iso).isValid() ? iso : null;
+  if (!source) return 'Built locally';
+  return `Built ${dayjs(source).tz(OFFICE_TIMEZONE).format('D MMM YYYY, h:mm A')}`;
+}
+
+export function getAppBuildTimeLabel(): string {
+  const raw = typeof __APP_BUILD_TIME__ !== 'undefined' && __APP_BUILD_TIME__ ? __APP_BUILD_TIME__ : null;
+  return formatBuildTimeIst(raw);
 }
 
 export function getAppUpdateSnapshot(): AppUpdateSnapshot {
@@ -146,6 +175,7 @@ export function syncWaitingWorker(reg?: ServiceWorkerRegistration | null): boole
     setSnapshot({
       updateAvailable: true,
       dismissed: isSameDismissed ? snapshot.dismissed : false,
+      checkedUpToDateAt: null,
     });
     return true;
   }
@@ -164,7 +194,7 @@ export function bindServiceWorkerRegistration(params: {
     syncWaitingWorker(params.registration);
   }
   if (params.needRefresh) {
-    setSnapshot({ updateAvailable: true, dismissed: false });
+    setSnapshot({ updateAvailable: true, dismissed: false, checkedUpToDateAt: null });
   }
 }
 
@@ -212,7 +242,80 @@ export function consumeJustUpdatedFlag(): boolean {
   return false;
 }
 
+export function clearReloadLoopGuard(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage?.removeItem(RELOAD_LOOP_GUARD_STORAGE_KEY);
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function canExecuteReloadOnce(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.sessionStorage?.getItem(RELOAD_LOOP_GUARD_STORAGE_KEY);
+    if (raw) {
+      const ts = Number(raw);
+      if (Number.isFinite(ts) && Date.now() - ts < RELOAD_LOOP_WINDOW_MS) {
+        return false;
+      }
+    }
+    window.sessionStorage?.setItem(RELOAD_LOOP_GUARD_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage error and proceed with reload
+  }
+  return true;
+}
+
+function stopProgressTicker(finalProgress?: number): void {
+  if (progressTimerId !== null && typeof window !== 'undefined') {
+    window.clearInterval(progressTimerId);
+    progressTimerId = null;
+  }
+  if (typeof finalProgress === 'number') {
+    setSnapshot({ updateProgress: finalProgress });
+  }
+}
+
+function startProgressTicker(): void {
+  stopProgressTicker();
+  setSnapshot({ updateProgress: 20 });
+  if (typeof window === 'undefined') return;
+  progressTimerId = window.setInterval(() => {
+    setSnapshot({
+      updateProgress: Math.min(92, snapshot.updateProgress + 12),
+    });
+  }, 180);
+}
+
+/**
+ * Deletes stale Cache Storage entries so reloading pulls the newly published app bundle cleanly.
+ */
+export async function deleteOldAppCaches(): Promise<number> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+  const cacheStorage = typeof globalThis !== 'undefined' ? (globalThis as { caches?: CacheStorage }).caches : undefined;
+  if (!cacheStorage || typeof cacheStorage.keys !== 'function') return 0;
+  try {
+    const keys = await cacheStorage.keys();
+    await Promise.all(keys.map((key) => cacheStorage.delete(key)));
+    return keys.length;
+  } catch {
+    return 0;
+  }
+}
+
 function triggerReload(): void {
+  stopProgressTicker(100);
+  if (!canExecuteReloadOnce()) {
+    setSnapshot({
+      isUpdating: false,
+      reloadDeferred: false,
+      updateAvailable: false,
+      liveAnnouncement: 'Update applied',
+    });
+    return;
+  }
   setSnapshot({ reloadDeferred: false });
   reloadExecutor();
 }
@@ -220,7 +323,11 @@ function triggerReload(): void {
 function scheduleDeferredReload(waiting: ServiceWorker | null): void {
   hasDeferredReload = true;
   deferredWaitingWorker = waiting;
-  setSnapshot({ reloadDeferred: true, liveAnnouncement: 'Update ready, waiting for form completion' });
+  setSnapshot({
+    isUpdating: false,
+    reloadDeferred: true,
+    liveAnnouncement: 'Update ready, waiting for form completion',
+  });
   if (typeof window === 'undefined') return;
   if (deferredTimerId !== null) window.clearInterval(deferredTimerId);
 
@@ -237,46 +344,179 @@ function scheduleDeferredReload(waiting: ServiceWorker | null): void {
   }, 300);
 }
 
-export async function activateWaitingAndReload(explicitWaiting?: ServiceWorker | null): Promise<'updated' | 'deferred'> {
-  const reg = await resolveServiceWorkerRegistration();
-  const waiting = explicitWaiting ?? reg?.waiting ?? null;
+export async function activateWaitingAndReload(
+  explicitWaiting?: ServiceWorker | null,
+): Promise<'updated' | 'deferred'> {
+  if (activatingInFlight) return activatingInFlight;
 
-  if (isAppUserBusy()) {
-    scheduleDeferredReload(waiting);
-    return 'deferred';
-  }
+  const task = (async (): Promise<'updated' | 'deferred'> => {
+    const reg = await resolveServiceWorkerRegistration();
+    const waiting = explicitWaiting ?? reg?.waiting ?? null;
 
-  markJustUpdatedForNextLoad();
+    if (isAppUserBusy()) {
+      scheduleDeferredReload(waiting);
+      return 'deferred';
+    }
 
-  if (waiting && typeof waiting.postMessage === 'function') {
-    let reloaded = false;
-    const onControllerChange = () => {
-      if (reloaded) return;
-      reloaded = true;
-      navigator.serviceWorker?.removeEventListener?.('controllerchange', onControllerChange);
-      triggerReload();
-    };
-    navigator.serviceWorker?.addEventListener?.('controllerchange', onControllerChange);
-    waiting.postMessage({ type: 'SKIP_WAITING' });
+    setSnapshot({
+      isUpdating: true,
+      dismissed: false,
+      liveAnnouncement: 'Updating to latest version',
+    });
+    startProgressTicker();
+    markJustUpdatedForNextLoad();
 
-    if (typeof window !== 'undefined') {
-      window.setTimeout(() => {
+    await deleteOldAppCaches();
+
+    if (waiting && typeof waiting.postMessage === 'function') {
+      let reloaded = false;
+      const finishReload = () => {
         if (reloaded) return;
         reloaded = true;
         navigator.serviceWorker?.removeEventListener?.('controllerchange', onControllerChange);
         triggerReload();
-      }, 300);
+      };
+      const onControllerChange = () => {
+        finishReload();
+      };
+      navigator.serviceWorker?.addEventListener?.('controllerchange', onControllerChange);
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          finishReload();
+        }, 350);
+      }
+      return 'updated';
     }
-    return 'updated';
-  }
 
-  if (updateSwInvoker) {
-    await updateSwInvoker(true);
-    return 'updated';
-  }
+    if (updateSwInvoker) {
+      try {
+        await updateSwInvoker(true);
+      } catch {
+        // Fallback to direct guarded reload
+      }
+      triggerReload();
+      return 'updated';
+    }
 
-  triggerReload();
-  return 'updated';
+    triggerReload();
+    return 'updated';
+  })();
+
+  activatingInFlight = task;
+  try {
+    return await task;
+  } finally {
+    activatingInFlight = null;
+  }
+}
+
+async function waitForInstallingWorkerIfPresent(reg: ServiceWorkerRegistration | null): Promise<void> {
+  const installing = reg?.installing;
+  if (!installing || typeof installing.addEventListener !== 'function') return;
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      installing.removeEventListener('statechange', onState);
+      resolve();
+    };
+    const onState = () => {
+      if (installing.state === 'installed' || installing.state === 'activated' || installing.state === 'redundant') {
+        done();
+      }
+    };
+    installing.addEventListener('statechange', onState);
+    if (typeof window !== 'undefined') {
+      window.setTimeout(done, 4000);
+    } else {
+      done();
+    }
+  });
+}
+
+/**
+ * Checks with the service worker for a newly published build without immediately reloading.
+ * If an update is found, moves the UI into State 2 ("Update available"); otherwise stays in State 1.
+ */
+export async function checkForAppUpdate(opts?: {
+  minCheckMs?: number;
+  silent?: boolean;
+}): Promise<'update-available' | 'up-to-date'> {
+  if (checkInFlight) return checkInFlight;
+
+  const task = (async (): Promise<'update-available' | 'up-to-date'> => {
+    const startedAt = Date.now();
+    const minMs = opts?.minCheckMs ?? (opts?.silent ? 0 : 500);
+    if (!opts?.silent) {
+      setSnapshot({
+        isChecking: true,
+        liveAnnouncement: 'Checking for updates',
+      });
+    }
+
+    try {
+      const reg = await resolveServiceWorkerRegistration();
+      if (reg && typeof reg.update === 'function') {
+        try {
+          await reg.update();
+        } catch {
+          // Ignore network/offline errors during SW check
+        }
+      }
+
+      const refreshedReg = await resolveServiceWorkerRegistration();
+      if (refreshedReg?.installing) {
+        await waitForInstallingWorkerIfPresent(refreshedReg);
+      }
+
+      if (minMs > 0) {
+        const elapsed = Date.now() - startedAt;
+        if (elapsed < minMs) {
+          await new Promise((r) => setTimeout(r, minMs - elapsed));
+        }
+      }
+
+      const latestReg = await resolveServiceWorkerRegistration();
+      const hasWaiting = syncWaitingWorker(latestReg) || snapshot.updateAvailable;
+
+      if (hasWaiting) {
+        setSnapshot({
+          isChecking: false,
+          updateAvailable: true,
+          dismissed: false,
+          liveAnnouncement: 'Update available',
+        });
+        return 'update-available';
+      }
+
+      setSnapshot({
+        isChecking: false,
+        checkedUpToDateAt: opts?.silent ? snapshot.checkedUpToDateAt : Date.now(),
+        liveAnnouncement: opts?.silent ? snapshot.liveAnnouncement : 'You have the latest version',
+      });
+      return 'up-to-date';
+    } finally {
+      if (snapshot.isChecking) {
+        setSnapshot({ isChecking: false });
+      }
+      checkInFlight = null;
+    }
+  })();
+
+  checkInFlight = task;
+  return task;
+}
+
+/** Runs silent background update checks on focus / visibility / interval with cooldown. */
+export async function maybeAutoCheckForUpdate(): Promise<void> {
+  if (snapshot.isUpdating || snapshot.isChecking) return;
+  const now = Date.now();
+  if (now - lastAutoCheckAt < AUTO_UPDATE_CHECK_COOLDOWN_MS) return;
+  lastAutoCheckAt = now;
+  await checkForAppUpdate({ silent: true, minCheckMs: 0 });
 }
 
 export async function runAppRefresh(params: {
@@ -366,6 +606,7 @@ export function __setAppUpdateTestHooks(opts: {
     if (deferredTimerId !== null && typeof window !== 'undefined') {
       window.clearInterval(deferredTimerId);
     }
+    stopProgressTicker();
     deferredTimerId = null;
     hasDeferredReload = false;
     deferredWaitingWorker = null;
@@ -373,12 +614,19 @@ export function __setAppUpdateTestHooks(opts: {
     updateSwInvoker = null;
     dismissedWorker = null;
     refreshingInFlight = null;
+    checkInFlight = null;
+    activatingInFlight = null;
+    lastAutoCheckAt = 0;
     busyLocks.clear();
     refreshHandlers.clear();
     snapshot = {
       updateAvailable: false,
       dismissed: false,
       isRefreshing: false,
+      isChecking: false,
+      isUpdating: false,
+      updateProgress: 0,
+      checkedUpToDateAt: null,
       statusText: '',
       liveAnnouncement: '',
       reloadDeferred: false,

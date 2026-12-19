@@ -9,10 +9,12 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
   version?: string;
 };
 const appVersion = pkg.version ?? '0.1.0';
+const appBuildTime = new Date().toISOString();
 
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
+    __APP_BUILD_TIME__: JSON.stringify(appBuildTime),
   },
   plugins: [
     react(),
@@ -62,6 +64,7 @@ export default defineConfig({
       },
       workbox: {
         // Cache static app shell assets only; never cache Supabase auth or API traffic.
+        cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [

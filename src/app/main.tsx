@@ -1,6 +1,10 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
-import { bindServiceWorkerRegistration, syncWaitingWorker } from '@/services/pwa/appUpdateStore';
+import {
+  bindServiceWorkerRegistration,
+  clearReloadLoopGuard,
+  syncWaitingWorker,
+} from '@/services/pwa/appUpdateStore';
 import App from './App';
 import '@/styles/global.css';
 import '@/styles/mobile.css';
@@ -34,6 +38,7 @@ createRoot(root).render(<App />);
 
 if (typeof window !== 'undefined') {
   window.setTimeout(() => {
+    clearReloadLoopGuard();
     try {
       window.sessionStorage?.removeItem('ta.chunkReloaded');
     } catch {
