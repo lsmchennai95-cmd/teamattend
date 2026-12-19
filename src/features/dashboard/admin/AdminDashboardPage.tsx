@@ -82,11 +82,6 @@ function AdminDashboardDesktop() {
     return employees.filter((e) => !presentUids.has(e.uid) && !onLeaveUids.has(e.uid)).length;
   }, [employees, presentUids, onLeaveUids, isHolidayToday]);
 
-  const pendingLeaveCount = useMemo(
-    () => allLeave.data.filter((l) => l.status === 'pending').length,
-    [allLeave.data],
-  );
-
   const monthTrendData = useMemo<TrendPoint[]>(() => {
     const byDate = new Map<string, { present: number; late: number }>();
     for (const row of monthAttendance.data) {
@@ -117,9 +112,7 @@ function AdminDashboardDesktop() {
       else if (r.status === 'cancelled') counts.cancelled += 1;
     }
     return [
-      { name: 'Approved', value: counts.approved, color: '#16A36A' },
-      { name: 'Pending', value: counts.pending, color: '#3157D5' },
-      { name: 'Rejected', value: counts.rejected, color: '#DC4545' },
+      { name: 'Applied', value: counts.approved, color: '#16A36A' },
       { name: 'Cancelled', value: counts.cancelled, color: '#94A3B8' },
     ].filter((s) => s.value > 0);
   }, [allLeave.data, first, last]);
@@ -249,9 +242,9 @@ function AdminDashboardDesktop() {
         />
         <StatCard
           icon={<CalendarClock size={22} />}
-          label="Pending leave requests"
-          value={allLeave.error ? '—' : String(pendingLeaveCount)}
-          note={allLeave.error ? 'Could not load' : 'Awaiting review'}
+          label="Applied leaves"
+          value={allLeave.error ? '—' : String(allLeave.data.filter((l) => l.status === 'approved' && l.endDate >= today).length)}
+          note={allLeave.error ? 'Could not load' : 'Active & upcoming'}
           tone="blue"
         />
       </div>
@@ -306,7 +299,7 @@ function AdminDashboardDesktop() {
           subtitle={`Requests overlapping ${month.format('MMMM YYYY')}`}
           action={
             <Link className="inline-link" to="/admin/leave-records">
-              Manage leave <ArrowRight size={14} aria-hidden="true" />
+              View records <ArrowRight size={14} aria-hidden="true" />
             </Link>
           }
         >

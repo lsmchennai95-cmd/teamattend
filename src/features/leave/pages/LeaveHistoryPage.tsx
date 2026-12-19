@@ -8,7 +8,10 @@ import { PageHeader as MobilePageHeader, StatusChip } from '@/components/mobile'
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { useToast } from '@/contexts/toastContext';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { sortByStartDesc } from '@/services/supabase/leave.service';
 import {
   LEAVE_EXPORT_COLUMNS,
@@ -17,7 +20,7 @@ import {
 } from '@/services/supabase/reports.service';
 import { formatDate } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { CancelLeaveDialog } from '../components/CancelLeaveDialog';
+import { CancelLeaveSheet } from '../components/CancelLeaveSheet';
 import { LEAVE_COLUMNS, type LeaveRow } from '../components/leaveColumns';
 import { useMyLeave } from '../hooks/useLeave';
 
@@ -29,8 +32,11 @@ const fmtDays = (n: number) => {
 export default function LeaveHistoryPage() {
   const isMobile = useIsMobile();
   const { profile } = useSession();
+  const { config } = useOfficeConfig();
+  const today = useOfficeToday();
   const { notify } = useToast();
   const { data, loading, error, retry } = useMyLeave(profile?.uid);
+  const balance = useLeaveBalance(profile);
   const [cancelling, setCancelling] = useState<LeaveRow | null>(null);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -69,9 +75,9 @@ export default function LeaveHistoryPage() {
       key: 'actions',
       header: '',
       render: (r) =>
-        r.status === 'pending' ? (
+        r.status === 'approved' && r.startDate >= today ? (
           <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
-            Withdraw
+            Cancel leave
           </button>
         ) : null,
     },
@@ -93,14 +99,10 @@ export default function LeaveHistoryPage() {
         ) : (
           <div className="m-list">
             {rows.map((r) => {
-              const statusText =
-                r.status === 'pending'
-                  ? 'Pending'
-                  : r.status === 'rejected'
-                    ? 'Rejected'
-                    : r.status === 'cancelled'
-                      ? 'Cancelled'
-                      : 'Approved';
+              const isCancelled = r.status === 'cancelled';
+              const canSelfCancel = r.status === 'approved' && r.startDate >= today;
+              const statusText = isCancelled ? 'Cancelled' : r.status === 'rejected' ? 'Rejected' : 'Applied';
+              const cancelNote = r.cancelReason || r.reviewNote;
               return (
                 <div key={r.id} className="m-card m-stack" style={{ gap: 8 }}>
                   <div className="m-leave-history-row">
@@ -119,11 +121,16 @@ export default function LeaveHistoryPage() {
                         {r.reason ? ` · ${r.reason}` : ''}
                       </span>
                     </div>
-                    <StatusChip label={statusText} />
+                    <StatusChip label={statusText} tone={isCancelled ? 'grey' : 'green'} />
                   </div>
-                  {r.status === 'pending' && (
-                    <button type="button" className="m-pill-btn" onClick={() => setCancelling(r)}>
-                      Withdraw
+                  {isCancelled && cancelNote && (
+                    <div className="m-leave-cancel-reason-box">
+                      <strong>Reason:</strong> {cancelNote}
+                    </div>
+                  )}
+                  {canSelfCancel && (
+                    <button type="button" className="m-leave-item-cancel-btn" onClick={() => setCancelling(r)}>
+                      Cancel leave
                     </button>
                   )}
                 </div>
@@ -131,12 +138,15 @@ export default function LeaveHistoryPage() {
             })}
           </div>
         )}
-        {cancelling && profile && (
-          <CancelLeaveDialog
+        {profile && (
+          <CancelLeaveSheet
+            open={cancelling !== null}
             record={cancelling}
-            employeeName={profile.name}
+            availableBalance={balance.balance?.balance ?? null}
+            lastClosedMonth={config.lastClosedMonth}
             actorUid={profile.uid}
             onClose={() => setCancelling(null)}
+            onCancelled={retry}
           />
         )}
       </div>
@@ -148,7 +158,7 @@ export default function LeaveHistoryPage() {
       <PageHeader
         eyebrow="PERSONAL SPACE"
         title="Leave history"
-        description="Your submitted leave requests, approval status and personal Excel/PDF downloads."
+        description="Your applied and cancelled leave records and personal Excel/PDF downloads."
         actions={
           <>
             <button className="btn ghost" disabled={!rows.length || exporting} onClick={() => void exportFile('excel')}>
@@ -181,12 +191,15 @@ export default function LeaveHistoryPage() {
           </div>
         }
       />
-      {cancelling && profile && (
-        <CancelLeaveDialog
+      {profile && (
+        <CancelLeaveSheet
+          open={cancelling !== null}
           record={cancelling}
-          employeeName={profile.name}
+          availableBalance={balance.balance?.balance ?? null}
+          lastClosedMonth={config.lastClosedMonth}
           actorUid={profile.uid}
           onClose={() => setCancelling(null)}
+          onCancelled={retry}
         />
       )}
     </>

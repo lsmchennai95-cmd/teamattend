@@ -105,6 +105,12 @@ export type LeaveType = 'Full Day' | 'Half Day' | 'Multiple Days';
 
 export type LeaveRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'recorded';
 
+export interface LeaveRequestDayDetail {
+  date: string;
+  portion: number;
+  isLop: boolean;
+}
+
 export interface LeaveRecord {
   employeeUid: string;
   startDate: string;
@@ -113,16 +119,21 @@ export interface LeaveRecord {
   leaveTypeId?: string;
   leaveTypeName?: string;
   duration: number;
+  paidDays?: number;
+  lopDays?: number;
   reason: string;
   status: LeaveRequestStatus;
   session?: 'am' | 'pm';
   dates?: string[];
+  dayDetails?: LeaveRequestDayDetail[];
   reviewedBy?: string | null;
   reviewedAt?: TimestampValue | null;
   reviewNote?: string | null;
   createdBy?: string;
   createdAt?: TimestampValue;
   cancelReason?: string;
+  cancelledAt?: TimestampValue | null;
+  cancelledBy?: string | null;
   updatedAt?: TimestampValue;
   updatedBy?: string;
   lastAuditId?: string;
@@ -218,6 +229,19 @@ export interface AuditLog {
   after?: unknown;
   reason?: string;
   timestamp?: TimestampValue;
+}
+
+export interface AppNotification {
+  id: string;
+  recipientUserId: string;
+  kind: 'leave_applied' | 'leave_cancelled';
+  title: string;
+  body: string;
+  leaveRequestId?: string | null;
+  actorEmployeeId?: string | null;
+  isRead: boolean;
+  readAt?: TimestampValue | null;
+  createdAt: TimestampValue;
 }
 
 export type OfficeSettings = Record<string, unknown>;

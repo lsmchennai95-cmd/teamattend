@@ -3,7 +3,8 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { Bell, LogOut, Menu } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Drawer } from '@/components/ui/Dialog';
-import { officeNow } from '@/utils/date';
+import type { AppNotification } from '@/types';
+import { formatDateTime, officeNow } from '@/utils/date';
 import { BottomTabs } from './BottomTabs';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -28,6 +29,9 @@ export function AppShell({
   bottomTabs,
   isMobileHome = false,
   noticeText,
+  notifications = [],
+  unreadCount = 0,
+  onMarkAllRead,
   children,
 }: {
   sections: NavSection[];
@@ -38,6 +42,9 @@ export function AppShell({
   bottomTabs: Array<NavItem & { shortLabel?: string }>;
   isMobileHome?: boolean;
   noticeText?: string;
+  notifications?: AppNotification[];
+  unreadCount?: number;
+  onMarkAllRead?: () => void | Promise<void>;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
@@ -78,7 +85,15 @@ export function AppShell({
         onSignOut={onSignOut}
       />
       <main className="main">
-        <Topbar title={title} userName={userName} onMenu={() => setMenuOpen((o) => !o)} noticeText={noticeText} />
+        <Topbar
+          title={title}
+          userName={userName}
+          onMenu={() => setMenuOpen((o) => !o)}
+          noticeText={noticeText}
+          notifications={notifications}
+          unreadCount={unreadCount}
+          onMarkAllRead={onMarkAllRead}
+        />
 
         <header className={`mobile-header ${isMobileHome ? 'home' : 'compact'}`}>
           <div className="mobile-header-top">
@@ -101,18 +116,34 @@ export function AppShell({
               <button
                 type="button"
                 className="bell-btn mobile"
-                aria-label="Notifications"
+                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
                 aria-expanded={bellOpen}
-                onClick={() => setBellOpen((o) => !o)}
+                onClick={() => {
+                  const next = !bellOpen;
+                  setBellOpen(next);
+                  if (next && unreadCount > 0 && onMarkAllRead) void onMarkAllRead();
+                }}
               >
                 <Bell size={18} aria-hidden="true" />
+                {unreadCount > 0 && <span className="m-home-bell-dot" aria-hidden="true" />}
               </button>
               <Avatar name={userName} size={40} />
             </div>
           </div>
           {bellOpen && (
             <div className="mobile-notice" role="region" aria-label="Workspace notifications">
-              {noticeText ?? 'All workspace systems are up to date.'}
+              {notifications.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {notifications.slice(0, 6).map((n) => (
+                    <div key={n.id} style={{ fontSize: 12.5 }}>
+                      <strong>{n.body}</strong>{' '}
+                      <span style={{ color: '#64748b' }}>({formatDateTime(n.createdAt)})</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                noticeText ?? 'All workspace systems are up to date.'
+              )}
             </div>
           )}
         </header>

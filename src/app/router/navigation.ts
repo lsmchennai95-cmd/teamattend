@@ -33,7 +33,7 @@ export const ADMIN_NAV: NavSection[] = [
       { label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
       { label: 'Employees', path: '/admin/employees', icon: Users },
       { label: 'Attendance', path: '/admin/attendance', icon: Fingerprint },
-      { label: 'Leave Records', path: '/admin/leave-records', icon: Leaf },
+      { label: 'Leave records', path: '/admin/leave-records', icon: Leaf },
       { label: 'Reports', path: '/admin/reports', icon: FileText },
     ],
   },

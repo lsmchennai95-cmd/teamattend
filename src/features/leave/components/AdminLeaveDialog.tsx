@@ -10,7 +10,7 @@ import { monthOfKey } from '@/lib/time';
 import type { LeaveRecord, LeaveType, UserProfile } from '@/types';
 import { formatDate, officeToday } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
-import { correctLeave, previewLeave, reviewLeaveRequest, submitLeaveRequest } from '@/services/supabase/leave.service';
+import { correctLeave, previewLeave, submitLeaveRequest } from '@/services/supabase/leave.service';
 
 const LEAVE_TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
 
@@ -89,12 +89,11 @@ export function AdminLeaveDialog({
         );
         notify(`Leave for ${employee.name} corrected.`);
       } else {
-        const newId = await submitLeaveRequest(
+        await submitLeaveRequest(
           { employeeUid: employee.uid, employeeRecordId: employee.employeeRecordId, actorUid, byAdmin: true, input },
           ctx,
         );
-        await reviewLeaveRequest(newId, 'approved', reason.trim());
-        notify(`Leave recorded & approved for ${employee.name}.`);
+        notify(`Leave applied for ${employee.name}.`);
       }
       onClose();
     } catch (e) {

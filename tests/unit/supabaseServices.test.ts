@@ -196,8 +196,8 @@ describe('Supabase domain services (Phases 4–6)', () => {
         byAdmin: false,
         input: {
           type: 'Full Day',
-          startDate: '2026-12-15',
-          endDate: '2026-12-15',
+          startDate: '2026-12-22',
+          endDate: '2026-12-22',
           reason: 'Personal appointment',
         },
       },
@@ -207,7 +207,7 @@ describe('Supabase domain services (Phases 4–6)', () => {
     expect(rpcMock).toHaveBeenCalledWith('submit_leave_request', expect.objectContaining({
       p_leave_type_id: 'lt-1',
       p_duration_mode: 'full_day',
-      p_start_date: '2026-12-15',
+      p_start_date: '2026-12-22',
       p_target_employee_id: null,
     }));
 

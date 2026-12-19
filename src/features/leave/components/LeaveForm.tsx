@@ -1,20 +1,30 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowRight, Leaf, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Leaf } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { Card } from '@/components/ui/Card';
-import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useToast } from '@/contexts/toastContext';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
-import { useActiveLeaveTypes } from '../hooks/useLeave';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import {
+  ALLOW_BACKDATE_DAYS,
+  assertEmployeeStartDateAllowed,
+  planLeave,
+  previewLopSplit,
+} from '@/lib/leaveRules';
+import { addDays, monthOfKey } from '@/lib/time';
+import { submitLeaveRequest } from '@/services/supabase/leave.service';
 import type { LeaveType, UserProfile } from '@/types';
-import { monthOfKey } from '@/lib/time';
 import { toErrorMessage } from '@/utils/errors';
-import { previewLeave, submitLeaveRequest } from '@/services/supabase/leave.service';
+import { useActiveLeaveTypes } from '../hooks/useLeave';
 
 const LEAVE_TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
 
-/** Employee leave request form. Counts working days only (Sundays and, per policy, holidays are skipped). */
+const fmtDays = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** Employee leave application form (instant apply + server-synced LOP split). */
 export function LeaveForm({ profile, today }: { profile: UserProfile; today: string }) {
+  const { notify } = useToast();
   const { config, holidays } = useOfficeConfig();
   const leaveTypes = useActiveLeaveTypes();
   const [leaveTypeId, setLeaveTypeId] = useState('');
@@ -29,10 +39,14 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
   const policy = useEmployeePolicy(profile, monthOfKey(start || today));
   const excludeHolidays = policy.resolved?.version.excludeHolidaysFromLeave ?? true;
   const ctx = { config, holidays, excludeHolidays };
+  const minAllowedDate = useMemo(() => addDays(today, -ALLOW_BACKDATE_DAYS), [today]);
 
   useEffect(() => {
     if (!leaveTypeId && leaveTypes.data.length > 0) {
-      const def = leaveTypes.data.find((t) => t.code === 'annual') ?? leaveTypes.data[0];
+      const def =
+        leaveTypes.data.find((t) => t.code === 'casual') ??
+        leaveTypes.data.find((t) => t.code === 'annual') ??
+        leaveTypes.data[0];
       if (def) setLeaveTypeId(def.id);
     }
   }, [leaveTypeId, leaveTypes.data]);
@@ -48,33 +62,39 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
 
   const preview = useMemo(() => {
     try {
-      const plan = previewLeave(
-        { type, startDate: start, endDate: end, reason },
-        { config, holidays, excludeHolidays },
-      );
-      return { text: `${plan.duration} day${plan.duration === 1 ? '' : 's'} of leave`, duration: plan.duration, error: null };
+      assertEmployeeStartDateAllowed(start, today, false);
+      const plan = planLeave({ type, startDate: start, endDate: end, excludeHolidays }, config, holidays);
+      return {
+        text: `${fmtDays(plan.duration)} day${plan.duration === 1 ? '' : 's'} of leave`,
+        days: plan.days,
+        duration: plan.duration,
+        error: null,
+      };
     } catch (err) {
-      return { text: null, duration: 0, error: toErrorMessage(err) };
+      return {
+        text: null,
+        days: [] as Array<{ date: string; portion: number }>,
+        duration: 0,
+        error: toErrorMessage(err),
+      };
     }
-  }, [type, start, end, reason, config, holidays, excludeHolidays]);
+  }, [type, start, end, today, config, holidays, excludeHolidays]);
 
   const available = balance.balance?.balance ?? null;
   const countsTowardBalance = selectedCategory?.countsTowardBalance !== false;
-  const insufficientBalanceError =
-    countsTowardBalance &&
-    available !== null &&
-    !preview.error &&
-    preview.duration > available
-      ? `Insufficient leave balance: ${Number.isInteger(available) ? available : available.toFixed(1)} day(s) available, ${preview.duration} day(s) requested.`
-      : null;
+  const lopSplit = useMemo(
+    () =>
+      previewLopSplit({
+        days: preview.days,
+        available,
+        countsTowardBalance,
+      }),
+    [preview.days, available, countsTowardBalance],
+  );
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
-    if (insufficientBalanceError) {
-      setMessage({ tone: 'error', text: insufficientBalanceError });
-      return;
-    }
     setBusy(true);
     try {
       await submitLeaveRequest(
@@ -95,9 +115,10 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
         ctx,
       );
       setReason('');
-      setMessage({ tone: 'success', text: 'Leave request submitted for admin approval.' });
+      notify('Leave applied');
+      setMessage({ tone: 'success', text: 'Leave applied.' });
     } catch (err) {
-      setMessage({ tone: 'error', text: toErrorMessage(err, 'Could not record leave.') });
+      setMessage({ tone: 'error', text: toErrorMessage(err, 'Could not apply leave.') });
     } finally {
       setBusy(false);
     }
@@ -106,7 +127,7 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
   return (
     <Card
       title="Leave details"
-      subtitle="Enter the dates and a short reason."
+      subtitle="Enter the dates and a short note."
       className="leave-form-card"
       action={
         <div className="round-icon purple">
@@ -141,6 +162,7 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
             Start date
             <input
               type="date"
+              min={minAllowedDate}
               value={start}
               onChange={(e) => {
                 setStart(e.target.value);
@@ -153,7 +175,13 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
         {type === 'Multiple Days' && (
           <label>
             End date
-            <input type="date" min={start} value={end} onChange={(e) => setEnd(e.target.value)} required />
+            <input
+              type="date"
+              min={start || minAllowedDate}
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+              required
+            />
           </label>
         )}
         {type === 'Half Day' && (
@@ -176,17 +204,28 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
           />
         </label>
         <p className="leave-footnote" aria-live="polite">
-          {insufficientBalanceError ?? preview.text ?? preview.error}
+          {preview.error ??
+            `${preview.text ?? ''}${
+              !preview.error && lopSplit.balanceAfter !== null
+                ? ` · Balance after applying: ${fmtDays(lopSplit.balanceAfter)}d`
+                : ''
+            }`}
         </p>
+        {!preview.error && lopSplit.hasLop && (
+          <div className="m-leave-lop-warning" role="status">
+            {countsTowardBalance && lopSplit.paidDays > 0
+              ? `Includes ${fmtDays(lopSplit.paidDays)} paid day(s) and ${fmtDays(lopSplit.lopDays)} day(s) as Loss of Pay (LOP).`
+              : `${fmtDays(lopSplit.lopDays)} day(s) will be applied as Loss of Pay (LOP).`}
+          </div>
+        )}
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
-        <button className="btn primary" disabled={busy || preview.error !== null || Boolean(insufficientBalanceError)}>
-          {busy ? 'Submitting…' : 'Submit leave request'}
+        <button type="submit" className="btn primary" disabled={busy || preview.error !== null}>
+          {busy ? 'Applying…' : lopSplit.hasLop ? 'Submit as LOP' : 'Apply leave'}
           <ArrowRight size={15} />
         </button>
       </form>
       <div className="leave-footnote">
-        <ShieldCheck size={14} /> Sundays{excludeHolidays ? ' and holidays' : ''} are not counted. Your leave record is
-        visible to you and authorized admins.
+        <CheckCircle2 size={14} /> No approval needed. Your leave is applied instantly and your manager is notified.
       </div>
     </Card>
   );

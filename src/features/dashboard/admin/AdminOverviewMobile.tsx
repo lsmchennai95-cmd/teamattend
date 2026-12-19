@@ -1,26 +1,31 @@
-import { useMemo } from 'react';
-import { AlarmClock, AlertCircle, CheckCircle2, Leaf, UserX } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlarmClock, AlertCircle, Bell, BellRing, CheckCircle2, Leaf, UserX } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
-import { ListRow, PageHeader, StatTile, StatusChip } from '@/components/mobile';
+import { BottomSheet, ListRow, PageHeader, StatTile, StatusChip } from '@/components/mobile';
 import { Avatar } from '@/components/ui/Avatar';
 import { useTeamAttendance } from '@/features/attendance/hooks/useAttendance';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { useUsers } from '@/features/employees/hooks/useEmployees';
 import { useAllLeave, useLeaveOn } from '@/features/leave/hooks/useLeave';
+import { useMyNotifications } from '@/features/notifications/useNotifications';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { dayType } from '@/lib/attendanceRules';
 import { attendanceStats } from '@/services/reports/monthlyReport';
-import { formatDate } from '@/utils/date';
+import { formatDate, formatDateTime } from '@/utils/date';
 
 export default function AdminOverviewMobile() {
+  const { profile } = useSession();
   const today = useOfficeToday();
   const { config, holidays } = useOfficeConfig();
   const users = useUsers();
   const todayAttendance = useTeamAttendance(today, today);
   const onLeave = useLeaveOn(today);
   const allLeave = useAllLeave();
+  const notifications = useMyNotifications(profile?.uid);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   const employees = useMemo(
     () => users.data.filter((u) => u.role === 'employee' && u.accountStatus === 'active'),
@@ -38,9 +43,12 @@ export default function AdminOverviewMobile() {
     return employees.filter((e) => !presentUids.has(e.uid) && !onLeaveUids.has(e.uid));
   }, [employees, presentUids, onLeaveUids, isHolidayToday]);
 
-  const pendingLeaveCount = useMemo(
-    () => allLeave.data.filter((l) => l.status === 'pending').length,
-    [allLeave.data],
+  const upcomingLeaveCount = useMemo(
+    () =>
+      allLeave.data.filter(
+        (l) => (l.status === 'approved' || l.status === 'recorded') && (l.endDate || l.startDate) >= today,
+      ).length,
+    [allLeave.data, today],
   );
 
   const lateToday = useMemo(
@@ -69,7 +77,24 @@ export default function AdminOverviewMobile() {
 
   return (
     <div className="m-stack">
-      <PageHeader title="Overview" subtitle={formatDate(today, 'ddd, D MMM YYYY · IST')} />
+      <PageHeader
+        title="Overview"
+        subtitle={formatDate(today, 'ddd, D MMM YYYY · IST')}
+        action={
+          <button
+            type="button"
+            className="m-home-bell-btn"
+            aria-label={notifications.unreadCount > 0 ? `Notifications, ${notifications.unreadCount} unread` : 'Notifications'}
+            onClick={() => {
+              setNotifOpen(true);
+              if (notifications.unreadCount > 0) void notifications.markAllRead();
+            }}
+          >
+            <Bell size={19} aria-hidden="true" />
+            {notifications.unreadCount > 0 && <span className="m-home-bell-dot" aria-hidden="true" />}
+          </button>
+        }
+      />
 
       {anyError && (
         <InlineError
@@ -123,10 +148,10 @@ export default function AdminOverviewMobile() {
         ) : (
           <div className="m-stack">
             <ListRow
-              to="/admin/leave-records?status=pending"
-              title="Pending leave requests"
-              subtitle={pendingLeaveCount ? `${pendingLeaveCount} awaiting review` : 'All caught up'}
-              trailing={<StatusChip label={String(pendingLeaveCount)} tone={pendingLeaveCount ? 'amber' : 'green'} />}
+              to="/admin/leave-records"
+              title="Leave records"
+              subtitle={upcomingLeaveCount ? `${upcomingLeaveCount} active or upcoming` : 'Reference log'}
+              trailing={<StatusChip label={String(upcomingLeaveCount)} tone="indigo" />}
               showChevron
             />
             <ListRow
@@ -171,6 +196,29 @@ export default function AdminOverviewMobile() {
           </div>
         )}
       </div>
+
+      <BottomSheet open={notifOpen} title="Notifications" onClose={() => setNotifOpen(false)}>
+        {notifications.data.length === 0 ? (
+          <EmptyState text="No leave updates yet." />
+        ) : (
+          <div className="m-list">
+            {notifications.data.map((n) => (
+              <div key={n.id} className="m-card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span className="m-notif-tile" aria-hidden="true">
+                  <BellRing size={16} />
+                </span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{n.body}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--ta-m-muted)', marginTop: 2 }}>
+                    {formatDateTime(n.createdAt)}
+                  </div>
+                </div>
+                <StatusChip label={n.kind === 'leave_cancelled' ? 'Cancelled' : 'Applied'} tone={n.kind === 'leave_cancelled' ? 'grey' : 'green'} />
+              </div>
+            ))}
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

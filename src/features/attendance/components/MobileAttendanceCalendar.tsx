@@ -366,8 +366,8 @@ export function MobileAttendanceCalendar({
 
   const openMonthDate = (entry: MobileCalendarDayEntry) => {
     setSelectedDate(entry.dateKey);
-    // Dates after today only open if they are a holiday; future non-holidays do not open attendance details.
-    if (entry.isFuture && entry.kind !== 'holiday') {
+    // Future dates open when they are a holiday OR carry an applied leave (M06O).
+    if (entry.isFuture && entry.kind !== 'holiday' && entry.kind !== 'leave') {
       return;
     }
     setSheetCorrectionMode(false);

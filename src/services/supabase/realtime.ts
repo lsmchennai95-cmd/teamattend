@@ -18,6 +18,19 @@ export function logSupabaseReadError(target: string, error: unknown): void {
 }
 
 let channelSeq = 0;
+const tableRefreshListeners = new Set<(tables: ReadonlySet<string>) => void>();
+
+/**
+ * Triggers immediate refetch on all active `subscribeTable` listeners watching any of `tables`.
+ * Ensures UI lists, balances, and notifications update immediately after RPC mutations without
+ * waiting for Realtime websocket latency.
+ */
+export function notifyTablesChanged(tables: string[]): void {
+  const set = new Set(tables);
+  for (const listener of tableRefreshListeners) {
+    listener(set);
+  }
+}
 
 /**
  * Fetches initial data and subscribes to Supabase Realtime postgres_changes on `tables`,
@@ -68,8 +81,16 @@ export function subscribeTable<T>(
   }
   channel.subscribe();
 
+  const onManualInvalidation = (changed: ReadonlySet<string>) => {
+    if (tables.some((t) => changed.has(t))) {
+      void runFetch();
+    }
+  };
+  tableRefreshListeners.add(onManualInvalidation);
+
   return () => {
     active = false;
+    tableRefreshListeners.delete(onManualInvalidation);
     if (supabase) void supabase.removeChannel(channel);
   };
 }

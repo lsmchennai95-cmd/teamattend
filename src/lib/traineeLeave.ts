@@ -288,8 +288,11 @@ export interface TraineeLeaveRequestLike {
   id?: string;
   status: string;
   duration: number;
+  paidDays?: number;
+  lopDays?: number;
   startDate?: string;
   dates?: string[];
+  dayDetails?: ReadonlyArray<{ date: string; portion: number; isLop: boolean }>;
   leaveType?: string;
   leaveTypeName?: string;
   leaveTypeId?: string;
@@ -438,6 +441,19 @@ export function formatTraineeLeaveDisplay(
 
 function leaveDurationInYear(r: TraineeLeaveRequestLike, year: number): number {
   const prefix = `${year}-`;
+  if (r.dayDetails && r.dayDetails.length > 0) {
+    return cleanNum(
+      r.dayDetails
+        .filter((d) => !d.isLop && d.date.startsWith(prefix))
+        .reduce((s, d) => s + cleanNum(d.portion), 0),
+    );
+  }
+  if (typeof r.paidDays === 'number' && r.paidDays >= 0) {
+    if (!r.startDate || r.startDate.startsWith(prefix)) {
+      return cleanNum(r.paidDays);
+    }
+    return 0;
+  }
   if (r.dates && r.dates.length > 0) {
     const perDay = r.leaveType === 'Half Day' ? 0.5 : (r.duration || 0) / r.dates.length;
     const inYear = r.dates.filter((d) => d.startsWith(prefix)).length;
@@ -447,6 +463,40 @@ function leaveDurationInYear(r: TraineeLeaveRequestLike, year: number): number {
     return cleanNum(r.duration || 0);
   }
   return 0;
+}
+
+export interface NextCreditCycleProgress {
+  previousCreditDate: string;
+  nextCreditDate: string;
+  daysPassed: number;
+  totalDays: number;
+  daysRemaining: number;
+  progressRatio: number;
+}
+
+/**
+ * Computes progress through the current credit cycle for M05Y:
+ * `daysPassed` since the last credit date (or joining date in the joining month) divided by `totalDays` until next credit.
+ */
+export function computeNextCreditCycleProgress(params: {
+  joinedDate: string;
+  today: string;
+  nextCreditDate: string;
+}): NextCreditCycleProgress {
+  const { joinedDate, today, nextCreditDate } = params;
+  const currentMonthStart = monthFirstKey(today);
+  const previousCreditDate = joinedDate > currentMonthStart ? joinedDate : currentMonthStart;
+  const totalDays = Math.max(1, diffCalendarDays(previousCreditDate, nextCreditDate));
+  const daysRemaining = Math.max(0, diffCalendarDays(today, nextCreditDate));
+  const daysPassed = Math.min(totalDays, Math.max(0, diffCalendarDays(previousCreditDate, today)));
+  return {
+    previousCreditDate,
+    nextCreditDate,
+    daysPassed,
+    totalDays,
+    daysRemaining,
+    progressRatio: Math.min(1, Math.max(0, daysPassed / totalDays)),
+  };
 }
 
 export function computeTraineeLeaveCredit(params: {
@@ -713,6 +763,25 @@ export function allocateLeaveYearWithLop(params: {
       Boolean(r.leaveTypeId && nonCountingLeaveTypeIds?.has(r.leaveTypeId)) ||
       (typeof r.leaveTypeName === 'string' && /loss\s*of\s*pay|unpaid/i.test(r.leaveTypeName));
 
+    if (r.dayDetails && r.dayDetails.length > 0) {
+      for (const detail of r.dayDetails) {
+        if (!detail.date.startsWith(yearPrefix) || offDates?.has(detail.date)) continue;
+        if (isExplicitUnpaid || detail.isLop) {
+          const nextLop = cleanNum((lopByDate.get(detail.date) ?? 0) + detail.portion);
+          lopByDate.set(detail.date, nextLop);
+          totalLopDays = cleanNum(totalLopDays + detail.portion);
+        } else {
+          countedItems.push({
+            dateKey: detail.date,
+            portion: detail.portion,
+            statusRank: r.status === 'pending' ? 1 : 0,
+            order: idx,
+          });
+        }
+      }
+      return;
+    }
+
     const expanded = expandLeaveRequestDatesForYear(r, year, offDates);
     for (const item of expanded) {
       if (isExplicitUnpaid) {
@@ -847,19 +916,25 @@ export function buildTraineeCreditsPageModel(params: {
     if (r.countsTowardBalance === false) return;
     if (r.leaveTypeId && nonCountingLeaveTypeIds?.has(r.leaveTypeId)) return;
     if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') return;
-    const dur = cleanNum(r.duration || 0);
-    if (dur <= 0) return;
+    const paidDur = cleanNum(
+      typeof r.paidDays === 'number'
+        ? r.paidDays
+        : r.dayDetails && r.dayDetails.length > 0
+          ? r.dayDetails.filter((d) => !d.isLop).reduce((s, d) => s + cleanNum(d.portion), 0)
+          : r.duration || 0,
+    );
+    if (paidDur <= 0) return;
     const dateKey = r.startDate || today;
     const typeName = r.leaveTypeName || r.leaveType || 'Leave';
-    const dayWord = dur === 1 ? 'day' : 'days';
+    const dayWord = paidDur === 1 ? 'day' : 'days';
     allEvents.push({
       id: r.id ? `debit-${r.id}` : `debit-${idx}-${dateKey}`,
       date: dateKey,
       kind: 'debit',
-      title: `${formatShortDisplayDate(dateKey)}, ${typeName}, ${fmtDays(dur)} ${dayWord} used`,
-      subtitle: r.status === 'pending' ? 'Pending approval' : 'Approved',
-      amountText: `-${fmtDays(dur)}`,
-      badgeText: r.status === 'pending' ? 'Pending' : undefined,
+      title: `${formatShortDisplayDate(dateKey)}, ${typeName}, ${fmtDays(paidDur)} ${dayWord} used`,
+      subtitle: 'Applied',
+      amountText: `-${fmtDays(paidDur)}`,
+      badgeText: undefined,
     });
   });
 

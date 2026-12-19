@@ -12,6 +12,7 @@ export type ChipTone =
 const VARIANT_MAP: Record<string, ChipTone> = {
   present: 'green',
   approved: 'green',
+  applied: 'green',
   active: 'green',
   'on time': 'green',
   late: 'amber',

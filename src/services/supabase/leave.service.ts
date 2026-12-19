@@ -1,9 +1,11 @@
 import { evaluateMonth, summarizeDays, type AttendanceFacts, type HolidayMap } from '@/lib/attendanceRules';
 import { planMonthClose, type LedgerEntry, type MonthClosePlan } from '@/lib/ledger';
 import {
+  assertEmployeeStartDateAllowed,
   assertOpenMonth,
   LeaveRuleError,
   planLeave,
+  validateCancelReason,
   validateLeaveReason,
   type LeavePlan,
 } from '@/lib/leaveRules';
@@ -11,10 +13,12 @@ import { attendanceFacts, normalizeLeaveRecord, policyAssignments } from '@/lib/
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { resolvePolicy } from '@/lib/policies';
 import { addDays, addMonths, isMonthKey, istMonthKey, monthFirst, monthLast, monthOfKey } from '@/lib/time';
+import { officeToday } from '@/utils/date';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type {
   Attendance,
   LeaveRecord,
+  LeaveRequestDayDetail,
   LeaveRequestStatus,
   LeaveType,
   LeaveTypeOption,
@@ -26,7 +30,7 @@ import { requireSupabase } from './client';
 import { fetchAllEmployees, resolveEmployeeDbId } from './employees.service';
 import { loadAllPolicies } from './leave-policy.service';
 import { fetchActiveSettings } from './office-settings.service';
-import { subscribeTable, toServiceError, type Unsubscribe, type WithId } from './realtime';
+import { notifyTablesChanged, subscribeTable, toServiceError, type Unsubscribe, type WithId } from './realtime';
 
 type Rows = WithId<LeaveRecord>[];
 type OnError = (error: Error) => void;
@@ -50,26 +54,31 @@ interface LeaveRequestDbRow {
   duration_mode: 'full_day' | 'half_day' | 'multiple_days';
   session: 'am' | 'pm' | null;
   total_days: number;
+  paid_days?: number | null;
+  lop_days?: number | null;
   reason: string;
   status: LeaveRequestStatus;
   reviewed_by: string | null;
   reviewed_at: string | null;
   review_note: string | null;
+  cancel_reason?: string | null;
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
   employee: { profile_id: string } | null;
   leave_type: { id: string; code: string; name: string } | null;
-  days?: Array<{ leave_date: string }>;
+  days?: Array<{ leave_date: string; portion?: number; is_lop?: boolean }>;
 }
 
 const LEAVE_SELECT = `
   id, employee_id, leave_type_id, start_date, end_date, duration_mode, session,
-  total_days, reason, status, reviewed_by, reviewed_at, review_note,
-  created_by, created_at, updated_at,
+  total_days, paid_days, lop_days, reason, status, reviewed_by, reviewed_at, review_note,
+  cancel_reason, cancelled_at, cancelled_by, created_by, created_at, updated_at,
   employee:employees!leave_requests_employee_id_fkey(profile_id),
   leave_type:leave_types!leave_requests_leave_type_id_fkey(id, code, name),
-  days:leave_request_days(leave_date)
+  days:leave_request_days(leave_date, portion, is_lop)
 `;
 
 const fromDurationMode = (mode: LeaveRequestDbRow['duration_mode']): LeaveType => {
@@ -85,7 +94,22 @@ const toDurationMode = (t: LeaveType): LeaveRequestDbRow['duration_mode'] => {
 };
 
 function mapLeaveRow(r: LeaveRequestDbRow): WithId<LeaveRecord> {
-  const dates = (r.days ?? []).map((d) => d.leave_date).sort();
+  const defaultPortion = r.duration_mode === 'half_day' ? 0.5 : 1;
+  const dayDetails: LeaveRequestDayDetail[] = (r.days ?? [])
+    .map((d) => ({
+      date: d.leave_date,
+      portion: typeof d.portion === 'number' ? Number(d.portion) : defaultPortion,
+      isLop: Boolean(d.is_lop),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const dates = dayDetails.map((d) => d.date);
+  const derivedPaid = dayDetails.length
+    ? Math.round(dayDetails.filter((d) => !d.isLop).reduce((s, d) => s + d.portion, 0) * 100) / 100
+    : undefined;
+  const derivedLop = dayDetails.length
+    ? Math.round(dayDetails.filter((d) => d.isLop).reduce((s, d) => s + d.portion, 0) * 100) / 100
+    : undefined;
+
   return normalizeLeaveRecord({
     id: r.id,
     employeeUid: r.employee?.profile_id ?? r.employee_id,
@@ -95,14 +119,21 @@ function mapLeaveRow(r: LeaveRequestDbRow): WithId<LeaveRecord> {
     leaveTypeId: r.leave_type_id,
     leaveTypeName: r.leave_type?.name,
     duration: Number(r.total_days),
+    paidDays: r.paid_days != null ? Number(r.paid_days) : derivedPaid,
+    lopDays: r.lop_days != null ? Number(r.lop_days) : derivedLop,
     reason: r.reason ?? '',
     status: r.status,
     session: r.session ?? undefined,
     dates: dates.length ? dates : undefined,
+    dayDetails: dayDetails.length ? dayDetails : undefined,
     reviewedBy: r.reviewed_by,
     reviewedAt: r.reviewed_at,
     reviewNote: r.review_note,
-    cancelReason: r.status === 'cancelled' || r.status === 'rejected' ? (r.review_note ?? undefined) : undefined,
+    cancelReason:
+      r.cancel_reason ??
+      (r.status === 'cancelled' || r.status === 'rejected' ? (r.review_note ?? undefined) : undefined),
+    cancelledAt: r.cancelled_at ?? null,
+    cancelledBy: r.cancelled_by ?? null,
     createdBy: r.created_by ?? undefined,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -282,6 +313,7 @@ export async function submitLeaveRequest(
   if (!byAdmin && !ctx.config.employeesCanRecordOwnLeave) {
     throw new LeaveRuleError('Leave is recorded by your administrator.');
   }
+  assertEmployeeStartDateAllowed(input.startDate, officeToday(), byAdmin);
   const problem = validateLeaveReason(input.reason, byAdmin);
   if (problem) throw new LeaveRuleError(problem);
   previewLeave(input, ctx);
@@ -302,6 +334,7 @@ export async function submitLeaveRequest(
   });
   if (error) throw toServiceError(error, 'Could not submit leave request.');
   invalidateCalendarCache('leave');
+  notifyTablesChanged(['leave_requests', 'leave_request_days', 'leave_transactions', 'employee_leave_balances', 'notifications']);
   return String((data as { id?: string } | null)?.id ?? '');
 }
 
@@ -321,6 +354,7 @@ export async function reviewLeaveRequest(
   });
   if (error) throw toServiceError(error, `Could not ${decision === 'approved' ? 'approve' : 'reject'} leave request.`);
   invalidateCalendarCache('leave');
+  notifyTablesChanged(['leave_requests', 'leave_request_days', 'leave_transactions', 'employee_leave_balances']);
 }
 
 export async function cancelLeaveRequest(
@@ -331,6 +365,8 @@ export async function cancelLeaveRequest(
 ): Promise<void> {
   void _actorUid;
   void _lastClosedMonth;
+  const reasonError = validateCancelReason(reason);
+  if (reasonError) throw new LeaveRuleError(reasonError);
   const client = requireSupabase();
   const { error } = await client.rpc('cancel_leave_request', {
     p_request_id: recordId,
@@ -338,6 +374,7 @@ export async function cancelLeaveRequest(
   });
   if (error) throw toServiceError(error, 'Could not cancel leave request.');
   invalidateCalendarCache('leave');
+  notifyTablesChanged(['leave_requests', 'leave_request_days', 'leave_transactions', 'employee_leave_balances', 'notifications']);
 }
 
 export async function correctLeave(
@@ -347,9 +384,8 @@ export async function correctLeave(
 ): Promise<string> {
   const reason = params.input.reason.trim();
   if (reason.length < 10) throw new LeaveRuleError('Give a reason of at least 10 characters.');
-  await cancelLeaveRequest(oldRecordId, `Replaced by correction: ${reason}`.slice(0, 300), params.actorUid, ctx.config.lastClosedMonth);
+  await cancelLeaveRequest(oldRecordId, `Replaced by correction: ${reason}`.slice(0, 200), params.actorUid, ctx.config.lastClosedMonth);
   const newId = await submitLeaveRequest({ ...params, byAdmin: true }, ctx);
-  await reviewLeaveRequest(newId, 'approved', `Auto-approved correction: ${reason}`.slice(0, 300));
   return newId;
 }
 

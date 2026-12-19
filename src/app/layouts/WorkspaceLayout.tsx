@@ -1,4 +1,4 @@
-import { Suspense, useMemo } from 'react';
+import { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/navigation/AppShell';
 import type { NavSection } from '@/components/navigation/types';
@@ -7,9 +7,8 @@ import { RouteErrorBoundary } from '@/components/feedback/RouteErrorBoundary';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { isAdminRole, roleLabel } from '@/features/auth/roleHome';
+import { useMyNotifications } from '@/features/notifications/useNotifications';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import { useLiveQuery } from '@/hooks/useLiveQuery';
-import { subscribeAllLeave } from '@/services/supabase/leave.service';
 import { signOut } from '@/services/supabase/auth.service';
 import { OfficeConfigProvider } from '@/features/settings/OfficeConfigProvider';
 import { can } from '@/lib/permissions';
@@ -20,11 +19,7 @@ export function WorkspaceLayout({ sections: allSections }: { sections: NavSectio
   const { profile, claims } = useSession();
   const isMobile = useIsMobile();
   const isAdmin = profile ? isAdminRole(profile.role) : claims.isAdmin;
-  const adminLeave = useLiveQuery(isMobile && isAdmin ? subscribeAllLeave : null, []);
-  const pendingLeaveCount = useMemo(
-    () => adminLeave.data.filter((l) => l.status === 'pending').length,
-    [adminLeave.data],
-  );
+  const adminNotifications = useMyNotifications(isAdmin ? profile?.uid : undefined);
   const sections = allSections
     .map((s) => ({ ...s, items: s.items.filter((i) => !i.cap || can(claims, i.cap)) }))
     .filter((s) => s.items.length);
@@ -60,7 +55,6 @@ export function WorkspaceLayout({ sections: allSections }: { sections: NavSectio
           bottomNav={
             <BottomNav
               role={profile?.role ?? (isAdmin ? 'admin' : 'employee')}
-              pendingLeaveCount={pendingLeaveCount}
             />
           }
         >
@@ -80,6 +74,9 @@ export function WorkspaceLayout({ sections: allSections }: { sections: NavSectio
           }
           onSignOut={() => void signOut()}
           bottomTabs={bottomTabs}
+          notifications={adminNotifications.data}
+          unreadCount={adminNotifications.unreadCount}
+          onMarkAllRead={adminNotifications.markAllRead}
           isMobileHome={isMobileHome}
         >
           <RouteErrorBoundary>

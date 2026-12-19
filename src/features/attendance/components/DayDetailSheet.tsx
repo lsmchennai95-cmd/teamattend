@@ -3,9 +3,14 @@ import { ClipboardCheck } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet, StatTile, StatusChip } from '@/components/mobile';
 import { useToast } from '@/contexts/toastContext';
+import { useSession } from '@/features/auth/hooks/useSession';
+import { CancelLeaveSheet } from '@/features/leave/components/CancelLeaveSheet';
+import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { formatHHmm, istMinutesOfDay } from '@/lib/time';
-import type { TamilCalendarDay } from '@/types';
-import { formatDate, formatDuration, formatTime, toJsDate } from '@/utils/date';
+import type { WithId } from '@/services/supabase/realtime';
+import type { LeaveRecord, TamilCalendarDay } from '@/types';
+import { formatDate, formatDateTime, formatDuration, formatTime, toJsDate } from '@/utils/date';
 import type { MobileCalendarDayEntry } from '../utils/mobileCalendarMap';
 
 const fmtDays = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
@@ -30,11 +35,15 @@ export function DayDetailSheet({
   showTamilCalendar?: boolean;
 }) {
   const { notify } = useToast();
+  const { profile } = useSession();
+  const { config } = useOfficeConfig();
+  const today = useOfficeToday();
   const [correctionForKey, setCorrectionForKey] = useState<string | null>(null);
   const [reqClockIn, setReqClockIn] = useState('10:00');
   const [reqClockOut, setReqClockOut] = useState('19:00');
   const [reqReason, setReqReason] = useState('');
   const [feedbackText, setFeedbackText] = useState<{ dateKey: string; text: string } | null>(null);
+  const [cancellingLeave, setCancellingLeave] = useState<WithId<LeaveRecord> | null>(null);
 
   const correctionMode = Boolean(
     entry && (correctionForKey === entry.dateKey || (openInCorrectionMode && correctionForKey !== '__cancelled__')),
@@ -174,82 +183,91 @@ export function DayDetailSheet({
             </>
           )}
 
-          {entry.kind === 'leave' && entry.leave && (
-            <>
-              <div className="m-row-between">
-                <strong style={{ fontSize: 16 }}>
-                  {entry.leave.leaveTypeName || entry.leave.leaveType}
-                </strong>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  {entry.isLopDay && <StatusChip label="LOP" tone="red" />}
-                  <StatusChip
-                    label={
-                      entry.halfDayVisual
-                        ? `Half day · ${entry.leave.status === 'pending' ? 'Pending' : 'Approved'}`
-                        : entry.leave.status === 'pending'
-                          ? 'Pending'
-                          : 'Approved'
-                    }
-                    tone={entry.leave.status === 'pending' ? 'amber' : 'indigo'}
-                  />
+          {entry.kind === 'leave' && entry.leave && (() => {
+            const leaveRecord = entry.leave;
+            const canCancel = leaveRecord.status === 'approved' && leaveRecord.startDate >= today && Boolean(profile);
+            const isApplied = leaveRecord.status === 'approved' || leaveRecord.status === 'recorded';
+            const chipLabel = entry.halfDayVisual
+              ? `Half day · ${isApplied ? 'Applied' : 'Cancelled'}`
+              : isApplied
+                ? 'Applied'
+                : leaveRecord.status === 'pending'
+                  ? 'Pending'
+                  : 'Cancelled';
+            return (
+              <>
+                <div className="m-row-between">
+                  <strong style={{ fontSize: 16 }}>
+                    {leaveRecord.leaveTypeName || leaveRecord.leaveType}
+                  </strong>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {entry.isLopDay && <StatusChip label="LOP" tone="red" />}
+                    <StatusChip label={chipLabel} tone={isApplied ? 'green' : 'grey'} />
+                  </div>
                 </div>
-              </div>
-              {entry.isLopDay && (
-                <Alert tone="error">
-                  Leave balance was finished, so this day is Loss of Pay.
-                </Alert>
-              )}
-              {entry.halfDayVisual && (
+                {entry.isLopDay && (
+                  <Alert tone="error">
+                    Leave balance was finished, so this day is Loss of Pay.
+                  </Alert>
+                )}
+                {entry.halfDayVisual && (
+                  <div className="m-list-card">
+                    <div className="m-list-row">
+                      <div className="m-list-row-body">
+                        <div className="m-list-row-title">Half-day schedule</div>
+                        <div className="m-list-row-sub">
+                          Half day leave, {entry.leaveSessionLabel || 'morning or afternoon'},{' '}
+                          {isApplied ? 'Applied' : 'Cancelled'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div className="m-list-card">
                   <div className="m-list-row">
                     <div className="m-list-row-body">
-                      <div className="m-list-row-title">Half-day schedule</div>
+                      <div className="m-list-row-title">Duration</div>
                       <div className="m-list-row-sub">
-                        Half day leave, {entry.leaveSessionLabel || 'morning or afternoon'},{' '}
-                        {entry.leave.status === 'pending' ? 'Pending' : 'Approved'}
+                        {fmtDays(leaveRecord.duration)} day{leaveRecord.duration === 1 ? '' : 's'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">Applied on</div>
+                      <div className="m-list-row-sub">
+                        {leaveRecord.createdAt ? formatDateTime(leaveRecord.createdAt) : '—'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">Reason</div>
+                      <div className="m-list-row-sub">{leaveRecord.reason || '—'}</div>
+                    </div>
+                  </div>
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">Balance after</div>
+                      <div className="m-list-row-sub">
+                        {balanceAvailable !== null ? `${fmtDays(balanceAvailable)} days available` : '—'}
                       </div>
                     </div>
                   </div>
                 </div>
-              )}
-              <div className="m-list-card">
-                <div className="m-list-row">
-                  <div className="m-list-row-body">
-                    <div className="m-list-row-title">Duration</div>
-                    <div className="m-list-row-sub">
-                      {fmtDays(entry.leave.duration)} day{entry.leave.duration === 1 ? '' : 's'}
-                    </div>
-                  </div>
-                </div>
-                <div className="m-list-row">
-                  <div className="m-list-row-body">
-                    <div className="m-list-row-title">Approver</div>
-                    <div className="m-list-row-sub">
-                      {entry.leave.status === 'pending'
-                        ? 'Pending review'
-                        : entry.leave.reviewedBy
-                          ? 'Administrator'
-                          : 'Workspace admin'}
-                    </div>
-                  </div>
-                </div>
-                <div className="m-list-row">
-                  <div className="m-list-row-body">
-                    <div className="m-list-row-title">Reason</div>
-                    <div className="m-list-row-sub">{entry.leave.reason || '—'}</div>
-                  </div>
-                </div>
-                <div className="m-list-row">
-                  <div className="m-list-row-body">
-                    <div className="m-list-row-title">Balance after</div>
-                    <div className="m-list-row-sub">
-                      {balanceAvailable !== null ? `${fmtDays(balanceAvailable)} days available` : '—'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    className="m-leave-item-cancel-btn"
+                    onClick={() => setCancellingLeave(leaveRecord)}
+                    data-testid="day-detail-cancel-leave-btn"
+                  >
+                    Cancel this leave
+                  </button>
+                )}
+              </>
+            );
+          })()}
 
           {entry.kind === 'worked' && entry.attendance && (() => {
             const isAuto = Boolean(entry.attendance.autoCheckedOut || entry.attendance.checkOutSource === 'auto');
@@ -309,11 +327,24 @@ export function DayDetailSheet({
                           {entry.leave.leaveTypeName || entry.leave.leaveType}
                         </div>
                         <div className="m-list-row-sub">
-                          Half day leave, {entry.leaveSessionLabel || 'morning or afternoon'}, {leaveStatusText}
+                          Half day leave, {entry.leaveSessionLabel || 'morning or afternoon'},{' '}
+                          {entry.leave.status === 'approved' || entry.leave.status === 'recorded'
+                            ? 'Applied'
+                            : leaveStatusText}
                         </div>
                       </div>
                     </div>
                   </div>
+                )}
+                {isHalfWorked && entry.leave && entry.leave.status === 'approved' && entry.leave.startDate >= today && profile && (
+                  <button
+                    type="button"
+                    className="m-leave-item-cancel-btn"
+                    onClick={() => setCancellingLeave(entry.leave!)}
+                    data-testid="day-detail-cancel-leave-btn"
+                  >
+                    Cancel this leave
+                  </button>
                 )}
                 {!correctionMode && (
                   <div className="m-grid-2">
@@ -401,6 +432,20 @@ export function DayDetailSheet({
             </Alert>
           )}
         </div>
+      )}
+      {profile && (
+        <CancelLeaveSheet
+          open={cancellingLeave !== null}
+          record={cancellingLeave}
+          availableBalance={balanceAvailable}
+          lastClosedMonth={config.lastClosedMonth}
+          actorUid={profile.uid}
+          onClose={() => setCancellingLeave(null)}
+          onCancelled={() => {
+            setCancellingLeave(null);
+            onClose();
+          }}
+        />
       )}
     </BottomSheet>
   );

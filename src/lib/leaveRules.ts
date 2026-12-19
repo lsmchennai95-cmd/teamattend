@@ -1,7 +1,12 @@
 import type { LeaveType } from '@/types';
 import { dayType, type HolidayMap } from './attendanceRules';
 import type { OfficeConfig } from './officeSettings';
-import { daysInclusive, eachDateKey, isDateKey, monthOfKey } from './time';
+import { addDays, daysInclusive, eachDateKey, isDateKey, monthOfKey } from './time';
+
+/** Mirror of server constant ALLOW_BACKDATE_DAYS in submit_leave_request(). */
+export const ALLOW_BACKDATE_DAYS = 0;
+export const CANCEL_REASON_MIN = 3;
+export const CANCEL_REASON_MAX = 200;
 
 /** Longest calendar span one leave record may cover (firestore.rules enforces the same limit). */
 export const MAX_LEAVE_SPAN_DAYS = 31;
@@ -92,4 +97,110 @@ export function validateLeaveReason(reason: string, byAdmin: boolean): string | 
   if (text.length > REASON_MAX) return `Reason must be ${REASON_MAX} characters or fewer.`;
   if (byAdmin && text.length < ADMIN_REASON_MIN) return `Give a reason of at least ${ADMIN_REASON_MIN} characters.`;
   return null;
+}
+
+/** Validates employee backdate restriction matching server ALLOW_BACKDATE_DAYS. */
+export function assertEmployeeStartDateAllowed(startDate: string, today: string, byAdmin: boolean): void {
+  if (byAdmin) return;
+  if (!isDateKey(startDate) || !isDateKey(today)) return;
+  const minDate = addDays(today, -ALLOW_BACKDATE_DAYS);
+  if (startDate < minDate) {
+    throw new LeaveRuleError(
+      ALLOW_BACKDATE_DAYS === 0
+        ? 'Leave can only be applied from today onward.'
+        : `Leave cannot be applied earlier than ${ALLOW_BACKDATE_DAYS} day(s) back.`,
+    );
+  }
+}
+
+export function validateCancelReason(reason: string): string | null {
+  const text = reason.trim();
+  if (text.length < CANCEL_REASON_MIN || text.length > CANCEL_REASON_MAX) {
+    return `Cancellation reason must be between ${CANCEL_REASON_MIN} and ${CANCEL_REASON_MAX} characters.`;
+  }
+  return null;
+}
+
+export interface LopSplitPreview {
+  totalDays: number;
+  paidDays: number;
+  lopDays: number;
+  hasLop: boolean;
+  balanceAfter: number | null;
+}
+
+/**
+ * Mirrors server `submit_leave_request` chronological paid-then-LOP allocation:
+ * consumes available paid balance first day by day, marking overflow days (or non-counted leave types) as LOP.
+ */
+export function previewLopSplit(params: {
+  days: ReadonlyArray<{ portion: number }>;
+  available: number | null;
+  countsTowardBalance: boolean;
+}): LopSplitPreview {
+  const { days, available, countsTowardBalance } = params;
+  const totalDays = Math.round(days.reduce((s, d) => s + d.portion, 0) * 100) / 100;
+
+  if (!countsTowardBalance) {
+    return {
+      totalDays,
+      paidDays: 0,
+      lopDays: totalDays,
+      hasLop: totalDays > 0,
+      balanceAfter: available,
+    };
+  }
+
+  if (available === null) {
+    return {
+      totalDays,
+      paidDays: totalDays,
+      lopDays: 0,
+      hasLop: false,
+      balanceAfter: null,
+    };
+  }
+
+  let remaining = Math.max(0, Math.round(available * 100) / 100);
+  let paidDays = 0;
+  let lopDays = 0;
+
+  for (const d of days) {
+    if (remaining + 1e-9 >= d.portion) {
+      paidDays = Math.round((paidDays + d.portion) * 100) / 100;
+      remaining = Math.round(Math.max(0, remaining - d.portion) * 100) / 100;
+    } else {
+      lopDays = Math.round((lopDays + d.portion) * 100) / 100;
+    }
+  }
+
+  return {
+    totalDays,
+    paidDays,
+    lopDays,
+    hasLop: lopDays > 0,
+    balanceAfter: remaining,
+  };
+}
+
+/** Computes how many paid (non-LOP) days of a leave request return to balance on cancel. */
+export function computeRefundablePaidDays(record: {
+  duration: number;
+  paidDays?: number;
+  dayDetails?: ReadonlyArray<{ date?: string; portion: number; isLop: boolean }>;
+  leaveTypeName?: string;
+}): number {
+  if (typeof record.paidDays === 'number' && Number.isFinite(record.paidDays)) {
+    return Math.max(0, Math.round(record.paidDays * 100) / 100);
+  }
+  if (record.dayDetails && record.dayDetails.length > 0) {
+    return Math.max(
+      0,
+      Math.round(record.dayDetails.filter((d) => !d.isLop).reduce((s, d) => s + d.portion, 0) * 100) / 100,
+    );
+  }
+  if (record.leaveTypeName && /loss\s*of\s*pay|unpaid/i.test(record.leaveTypeName)) {
+    return 0;
+  }
+  return Math.max(0, Math.round((record.duration || 0) * 100) / 100);
 }

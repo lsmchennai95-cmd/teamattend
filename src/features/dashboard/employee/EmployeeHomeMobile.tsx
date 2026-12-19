@@ -213,12 +213,15 @@ export default function EmployeeHomeMobile() {
   const notifications = useMemo(() => {
     const items: Array<{ id: string; title: string; detail: string; status: string }> = [];
     for (const r of leave.data.slice(0, 4)) {
-      if (r.status === 'approved' || r.status === 'rejected' || r.status === 'pending') {
-        const label = r.status === 'approved' ? 'Approved' : r.status === 'rejected' ? 'Rejected' : 'Pending';
+      if (r.status === 'approved' || r.status === 'recorded' || r.status === 'cancelled') {
+        const label = r.status === 'cancelled' ? 'Cancelled' : 'Applied';
         items.push({
           id: r.id,
           title: `${r.leaveTypeName || r.leaveType} (${r.duration}d)`,
-          detail: r.reason || 'Leave request update',
+          detail:
+            r.status === 'cancelled'
+              ? r.cancelReason || r.reviewNote || 'Leave cancelled'
+              : r.reason || 'Leave applied',
           status: label,
         });
       }

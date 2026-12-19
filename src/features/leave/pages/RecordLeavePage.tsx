@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, ChevronRight, Leaf, Plus } from 'lucide-react';
+import { Check, ChevronRight, Leaf, Plus } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
@@ -15,11 +15,17 @@ import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { formatDate } from '@/utils/date';
-import { BalanceFigures } from '@/features/ledger/components/BalanceFigures';
 import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
-import { diffCalendarDays, formatLeavePageHeroDisplay } from '@/lib/traineeLeave';
-import type { LeaveTypeOption } from '@/types';
+import {
+  computeNextCreditCycleProgress,
+  diffCalendarDays,
+  formatLeavePageHeroDisplay,
+} from '@/lib/traineeLeave';
+import type { LeaveRecord, LeaveTypeOption } from '@/types';
+import type { WithId } from '@/services/supabase/realtime';
+import { computeRefundablePaidDays } from '@/lib/leaveRules';
 import { ApplyLeaveSheet } from '../components/ApplyLeaveSheet';
+import { CancelLeaveSheet } from '../components/CancelLeaveSheet';
 import { LeaveForm } from '../components/LeaveForm';
 import { useActiveLeaveTypes, useMyLeave } from '../hooks/useLeave';
 import { sortByStartDesc } from '@/services/supabase/leave.service';
@@ -29,18 +35,24 @@ const fmt = (n: number) => {
   return Number.isInteger(clean) ? String(clean) : String(clean);
 };
 
-function leaveTypeToneClass(lt: Pick<LeaveTypeOption, 'code' | 'name' | 'countsTowardBalance'>): string {
-  const code = lt.code.trim().toLowerCase();
-  const name = lt.name.trim().toLowerCase();
-  if (code === 'casual' || name.includes('casual')) return 'tone-casual';
-  if (code === 'sick' || name.includes('sick')) return 'tone-sick';
-  if (code === 'unpaid' || !lt.countsTowardBalance || name.includes('loss of pay') || name.includes('unpaid')) {
-    return 'tone-lop';
-  }
-  return 'tone-annual';
+function shortLeaveTypeChipLabel(name?: string, fallback?: string): string {
+  const raw = (name || fallback || 'Leave').trim();
+  const stripped = raw.replace(/\s+leave$/i, '').trim();
+  if (/loss\s*of\s*pay|unpaid/i.test(stripped)) return 'LOP';
+  return stripped || raw;
 }
 
-const LEAVE_HERO_RING_SIZE = 92;
+function leaveDateSubline(r: Pick<LeaveRecord, 'startDate' | 'endDate' | 'leaveType' | 'session'>): string {
+  const datePart =
+    r.endDate !== r.startDate
+      ? `${formatDate(r.startDate, 'ddd, D MMM')} – ${formatDate(r.endDate, 'ddd, D MMM')}`
+      : formatDate(r.startDate, 'ddd, D MMM YYYY');
+  const modePart =
+    r.leaveType === 'Half Day' ? (r.session === 'pm' ? 'Afternoon' : 'Morning') : 'Full day';
+  return `${datePart} · ${modePart}`;
+}
+
+const LEAVE_HERO_RING_SIZE = 98;
 const LEAVE_HERO_RING_STROKE = 9;
 const LEAVE_HERO_RING_RADIUS = (LEAVE_HERO_RING_SIZE - LEAVE_HERO_RING_STROKE) / 2;
 const LEAVE_HERO_RING_CIRC = 2 * Math.PI * LEAVE_HERO_RING_RADIUS;
@@ -53,30 +65,98 @@ export default function RecordLeavePage() {
   const { data, loading, error, retry } = useMyLeave(profile?.uid);
   const leaveTypes = useActiveLeaveTypes();
   const [applyOpen, setApplyOpen] = useState(false);
+  const [cancellingRecord, setCancellingRecord] = useState<WithId<LeaveRecord> | null>(null);
+  const [activeTab, setActiveTab] = useState<'applied' | 'credits'>('applied');
   const allSorted = useMemo(() => sortByStartDesc(data), [data]);
   const recent = allSorted.slice(0, 5);
   const balance = useLeaveBalance(profile);
   const currentYear = Number(today.slice(0, 4));
   const currentYearPrefix = `${currentYear}-`;
 
-  const usedByType = useMemo(() => {
-    const map = new Map<string, number>();
+  const leaveTypeById = useMemo(() => {
+    const map = new Map<string, LeaveTypeOption>();
+    for (const lt of leaveTypes.data) map.set(lt.id, lt);
+    return map;
+  }, [leaveTypes.data]);
+
+  // Used chips per leave type for types the employee actually has used this year (including LOP split)
+  const usedTypeChips = useMemo(() => {
+    const totals = new Map<string, number>();
     for (const r of data) {
-      if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') continue;
+      if (r.status !== 'approved' && r.status !== 'recorded') continue;
       const inYear =
         r.dates && r.dates.length > 0
           ? r.dates.some((d) => d.startsWith(currentYearPrefix))
           : r.startDate.startsWith(currentYearPrefix);
       if (!inYear) continue;
-      const dur =
+
+      const lt = r.leaveTypeId ? leaveTypeById.get(r.leaveTypeId) : undefined;
+      const isExplicitLop =
+        lt?.countsTowardBalance === false ||
+        Boolean(r.leaveTypeName && /loss\s*of\s*pay|unpaid/i.test(r.leaveTypeName));
+
+      if (r.dayDetails && r.dayDetails.length > 0) {
+        let paidInYear = 0;
+        let lopInYear = 0;
+        for (const d of r.dayDetails) {
+          if (!d.date.startsWith(currentYearPrefix)) continue;
+          if (isExplicitLop || d.isLop) lopInYear += d.portion;
+          else paidInYear += d.portion;
+        }
+        if (paidInYear > 0) {
+          const label = shortLeaveTypeChipLabel(r.leaveTypeName, r.leaveType);
+          totals.set(label, (totals.get(label) ?? 0) + paidInYear);
+        }
+        if (lopInYear > 0) {
+          totals.set('LOP', (totals.get('LOP') ?? 0) + lopInYear);
+        }
+        continue;
+      }
+
+      const yearDays =
         r.dates && r.dates.length > 0 && r.leaveType !== 'Half Day'
           ? r.dates.filter((d) => d.startsWith(currentYearPrefix)).length
           : r.duration ?? 0;
-      const key = r.leaveTypeId || r.leaveTypeName || r.leaveType;
-      map.set(key, (map.get(key) ?? 0) + dur);
+
+      if (isExplicitLop) {
+        totals.set('LOP', (totals.get('LOP') ?? 0) + yearDays);
+      } else {
+        const paid = typeof r.paidDays === 'number' ? r.paidDays : yearDays;
+        const lop = typeof r.lopDays === 'number' ? r.lopDays : 0;
+        if (paid > 0) {
+          const label = shortLeaveTypeChipLabel(r.leaveTypeName, r.leaveType);
+          totals.set(label, (totals.get(label) ?? 0) + paid);
+        }
+        if (lop > 0) {
+          totals.set('LOP', (totals.get('LOP') ?? 0) + lop);
+        }
+      }
     }
-    return map;
-  }, [data, currentYearPrefix]);
+    return [...totals.entries()]
+      .filter(([, amt]) => amt > 0)
+      .map(([label, amt]) => ({ label, amount: Math.round(amt * 100) / 100 }));
+  }, [data, currentYearPrefix, leaveTypeById]);
+
+  const appliedAndCancelled = useMemo(
+    () =>
+      allSorted.filter(
+        (r) => r.status === 'approved' || r.status === 'recorded' || r.status === 'cancelled',
+      ),
+    [allSorted],
+  );
+
+  const upcomingList = useMemo(
+    () =>
+      appliedAndCancelled
+        .filter((r) => (r.endDate || r.startDate) >= today)
+        .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+    [appliedAndCancelled, today],
+  );
+
+  const earlierList = useMemo(
+    () => appliedAndCancelled.filter((r) => (r.endDate || r.startDate) < today),
+    [appliedAndCancelled, today],
+  );
 
   const leaveTypesRetry = leaveTypes.retry;
   const balanceRetry = balance.retry;
@@ -103,16 +183,68 @@ export default function RecordLeavePage() {
       nextCreditDateShort: nextCreditShort,
     });
     const ringOffset = LEAVE_HERO_RING_CIRC * (1 - hero.progress);
-    const latestRequest = allSorted[0] ?? null;
-    const latestStatusText = latestRequest
-      ? latestRequest.status === 'pending'
-        ? 'Pending'
-        : latestRequest.status === 'rejected'
-          ? 'Rejected'
-          : latestRequest.status === 'cancelled'
-            ? 'Cancelled'
-            : 'Approved'
-      : '';
+    const cycle = trainee
+      ? computeNextCreditCycleProgress({
+          joinedDate: trainee.joinedDate,
+          today,
+          nextCreditDate: trainee.nextCreditDate,
+        })
+      : null;
+
+    const renderLeaveCard = (r: WithId<LeaveRecord>) => {
+      const isCancelled = r.status === 'cancelled';
+      const canSelfCancel = !isCancelled && r.status === 'approved' && r.startDate >= today;
+      const isLop = (r.lopDays ?? 0) > 0 || computeRefundablePaidDays(r) < r.duration;
+      const cancelNote = r.cancelReason || r.reviewNote;
+
+      return (
+        <article
+          key={r.id}
+          className={`m-leave-item-card ${isCancelled ? 'is-cancelled' : 'is-applied'}`}
+          data-testid={`leave-item-card-${r.id}`}
+        >
+          <div className="m-leave-item-main">
+            <div className={`m-leave-date-badge ${isCancelled ? 'is-muted' : ''}`} aria-hidden="true">
+              <strong>{formatDate(r.startDate, 'D')}</strong>
+              <span>{formatDate(r.startDate, 'MMM')}</span>
+            </div>
+
+            <div className="m-leave-item-copy">
+              <div className="m-leave-item-title-row">
+                <strong>
+                  {r.leaveTypeName || r.leaveType} · {fmt(r.duration)} {r.duration === 1 ? 'day' : 'days'}
+                </strong>
+                {isLop && <StatusChip label="LOP" tone="red" />}
+              </div>
+              <span className="m-leave-item-sub">{leaveDateSubline(r)}</span>
+            </div>
+
+            <StatusChip label={isCancelled ? 'Cancelled' : 'Applied'} tone={isCancelled ? 'grey' : 'green'} />
+          </div>
+
+          {!isCancelled && r.reason && (
+            <p className="m-leave-item-note">{r.reason}</p>
+          )}
+
+          {isCancelled && cancelNote && (
+            <div className="m-leave-cancel-reason-box" data-testid="leave-cancelled-reason-box">
+              <strong>Reason:</strong> {cancelNote}
+            </div>
+          )}
+
+          {canSelfCancel && (
+            <button
+              type="button"
+              className="m-leave-item-cancel-btn"
+              onClick={() => setCancellingRecord(r)}
+              data-testid={`cancel-leave-btn-${r.id}`}
+            >
+              Cancel leave
+            </button>
+          )}
+        </article>
+      );
+    };
 
     return (
       <>
@@ -143,218 +275,246 @@ export default function RecordLeavePage() {
               <EmptyState text="No leave policy assigned yet. Ask your administrator." />
             </div>
           ) : (
-            <>
-              <section
-                className="m-leave-hero-card"
-                data-testid="leave-balance-summary"
-                aria-label="Leave balance summary"
-              >
-                <div className="m-leave-hero-top">
-                  <div
-                    className="m-leave-hero-ring"
-                    role="img"
-                    aria-label={`${hero.ringRatioText} used (${Math.round(hero.progress * 100)}%)`}
+            <section
+              className="m-leave-hero-card m-leave-hero-m05y"
+              data-testid="leave-balance-summary"
+              aria-label="Leave balance summary"
+            >
+              <span className="m-leave-hero-circle-a" aria-hidden="true" />
+              <span className="m-leave-hero-circle-b" aria-hidden="true" />
+
+              <div className="m-leave-hero-top">
+                <div
+                  className="m-leave-hero-ring m-leave-hero-ring-98"
+                  role="img"
+                  aria-label={`${hero.ringRatioText} used (${Math.round(hero.progress * 100)}%)`}
+                >
+                  <svg
+                    width={LEAVE_HERO_RING_SIZE}
+                    height={LEAVE_HERO_RING_SIZE}
+                    viewBox={`0 0 ${LEAVE_HERO_RING_SIZE} ${LEAVE_HERO_RING_SIZE}`}
+                    aria-hidden="true"
                   >
-                    <svg
-                      width={LEAVE_HERO_RING_SIZE}
-                      height={LEAVE_HERO_RING_SIZE}
-                      viewBox={`0 0 ${LEAVE_HERO_RING_SIZE} ${LEAVE_HERO_RING_SIZE}`}
-                      aria-hidden="true"
-                    >
+                    <circle
+                      cx={LEAVE_HERO_RING_SIZE / 2}
+                      cy={LEAVE_HERO_RING_SIZE / 2}
+                      r={LEAVE_HERO_RING_RADIUS}
+                      fill="none"
+                      stroke="rgba(255, 255, 255, 0.22)"
+                      strokeWidth={LEAVE_HERO_RING_STROKE}
+                    />
+                    {hero.progress > 0 && (
                       <circle
                         cx={LEAVE_HERO_RING_SIZE / 2}
                         cy={LEAVE_HERO_RING_SIZE / 2}
                         r={LEAVE_HERO_RING_RADIUS}
                         fill="none"
-                        stroke="rgba(255, 255, 255, 0.22)"
+                        stroke="#ffffff"
                         strokeWidth={LEAVE_HERO_RING_STROKE}
+                        strokeLinecap="round"
+                        strokeDasharray={LEAVE_HERO_RING_CIRC}
+                        strokeDashoffset={ringOffset}
+                        transform={`rotate(-90 ${LEAVE_HERO_RING_SIZE / 2} ${LEAVE_HERO_RING_SIZE / 2})`}
                       />
-                      {hero.progress > 0 && (
-                        <circle
-                          cx={LEAVE_HERO_RING_SIZE / 2}
-                          cy={LEAVE_HERO_RING_SIZE / 2}
-                          r={LEAVE_HERO_RING_RADIUS}
-                          fill="none"
-                          stroke="#ffffff"
-                          strokeWidth={LEAVE_HERO_RING_STROKE}
-                          strokeLinecap="round"
-                          strokeDasharray={LEAVE_HERO_RING_CIRC}
-                          strokeDashoffset={ringOffset}
-                          transform={`rotate(-90 ${LEAVE_HERO_RING_SIZE / 2} ${LEAVE_HERO_RING_SIZE / 2})`}
-                        />
-                      )}
-                    </svg>
-                    <div className="m-leave-hero-ring-center">
-                      <strong data-testid="leave-hero-ratio">{hero.ringRatioText}</strong>
-                      <span>used</span>
-                    </div>
-                  </div>
-
-                  <div className="m-leave-hero-copy">
-                    <span className="m-leave-hero-kicker">{hero.yearLabel}</span>
-                    <strong className="m-leave-hero-headline" data-testid="leave-hero-headline">
-                      {hero.headline}
-                    </strong>
-                    <span className="m-leave-hero-sub">{hero.subline}</span>
-                    {hero.amberChip && (
-                      <span className="m-leave-hero-amber-chip" data-testid="leave-hero-amber-chip">
-                        {hero.amberChip}
-                      </span>
                     )}
+                  </svg>
+                  <div className="m-leave-hero-ring-center">
+                    <strong data-testid="leave-hero-ratio">{hero.ringRatioText}</strong>
+                    <span>used</span>
                   </div>
                 </div>
 
-                <div className="m-leave-hero-tiles">
-                  <div className="m-leave-hero-tile">
-                    <span>Earned</span>
-                    <strong>{hero.earnedTile}</strong>
+                <div className="m-leave-hero-copy">
+                  <span className="m-leave-hero-kicker">Leave balance · {currentYear}</span>
+                  <strong className="m-leave-hero-headline" data-testid="leave-hero-headline">
+                    {hero.headline}
+                  </strong>
+                  <span className="m-leave-hero-sub">{hero.subline}</span>
+                  {hero.amberChip && earnedTotal <= 0 && (
+                    <span className="m-leave-hero-amber-chip" data-testid="leave-hero-amber-chip">
+                      {hero.amberChip}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {usedTypeChips.length > 0 && (
+                <div className="m-leave-glass-chips" data-testid="leave-hero-type-chips">
+                  {usedTypeChips.map((chip) => (
+                    <span key={chip.label} className="m-leave-glass-chip">
+                      {chip.label} · {fmt(chip.amount)}d
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {trainee && cycle && (
+                <div className="m-leave-hero-bottom-strip" data-testid="leave-hero-credit-strip">
+                  <div className="m-row-between" style={{ fontSize: 12.5 }}>
+                    <span>
+                      Next credit +{fmt(trainee.monthlyCredit)}{' '}
+                      {trainee.monthlyCredit === 1 ? 'day' : 'days'} · {formatDate(trainee.nextCreditDate, 'D MMM')}
+                    </span>
+                    <strong>
+                      {cycle.daysRemaining} {cycle.daysRemaining === 1 ? 'day' : 'days'}
+                    </strong>
                   </div>
-                  <div className="m-leave-hero-tile">
-                    <span>Used</span>
-                    <strong>{hero.usedTile}</strong>
-                  </div>
-                  <div className="m-leave-hero-tile">
-                    <span>Next credit</span>
-                    <strong>{nextCreditShort ?? '1st / mo'}</strong>
+                  <div className="m-leave-credit-track" aria-hidden="true">
+                    <div
+                      className="m-leave-credit-fill"
+                      style={{ width: `${Math.round(cycle.progressRatio * 100)}%` }}
+                    />
                   </div>
                 </div>
-              </section>
-
-              {trainee && (
-                <section
-                  className="m-card m-leave-credits-card"
-                  data-testid="leave-credits-timeline-card"
-                  aria-label="Leave credits timeline"
-                >
-                  <div className="m-leave-card-head">
-                    <strong>Leave credits</strong>
-                    <Link
-                      to="/employee/leave/credits"
-                      className="m-leave-card-link"
-                      data-testid="see-all-credits-link"
-                    >
-                      <span>See all</span>
-                      <ChevronRight size={14} aria-hidden="true" />
-                    </Link>
-                  </div>
-
-                  <div className="m-leave-htl">
-                    {trainee.latestTimeline.map((step, idx) => {
-                      const daysAway = Math.max(0, diffCalendarDays(today, step.date));
-                      const monthShort = formatDate(step.date, 'MMM');
-                      const amt = step.creditAmount || trainee.monthlyCredit;
-                      const amtLabel =
-                        step.status === 'joined'
-                          ? 'Joined'
-                          : `+${fmt(amt)} ${amt === 1 ? 'day' : 'days'}`;
-                      const connectorGreen = step.status === 'credited';
-
-                      return (
-                        <div key={step.id} className="m-leave-htl-step-wrap">
-                          <div className="m-leave-htl-node-col">
-                            <span
-                              className={`m-leave-htl-circle is-${step.status}`}
-                              aria-hidden="true"
-                            >
-                              {step.status === 'credited' ? (
-                                <Check size={16} strokeWidth={3} />
-                              ) : step.status === 'next' ? (
-                                `${daysAway}d`
-                              ) : step.status === 'joined' ? (
-                                '0d'
-                              ) : (
-                                `+${fmt(amt)}`
-                              )}
-                            </span>
-                            <strong className="m-leave-htl-month">{monthShort}</strong>
-                            <span className="m-leave-htl-amt">{amtLabel}</span>
-                          </div>
-                          {idx < trainee.latestTimeline.length - 1 && (
-                            <span
-                              className={`m-leave-htl-line ${connectorGreen ? 'is-green' : ''}`}
-                              aria-hidden="true"
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <p className="m-leave-credits-caption">
-                    {fmt(trainee.monthlyCredit)} {trainee.monthlyCredit === 1 ? 'day' : 'days'} is added on the 1st of
-                    every month. Balance starts fresh each 1 Jan.
-                  </p>
-                </section>
               )}
-
-              {leaveTypes.data.length > 0 && (
-                <section className="m-leave-used-section" aria-label={trainee ? 'Used this year' : 'Leave types'}>
-                  <h2 className="m-leave-subhead">{trainee ? 'Used this year' : 'Leave balances'}</h2>
-                  <div
-                    className={`m-leave-type-row ${leaveTypes.data.length > 3 ? 'is-scrollable' : 'is-fit'}`}
-                  >
-                    {leaveTypes.data.map((lt) => {
-                      const used = usedByType.get(lt.id) ?? usedByType.get(lt.name) ?? 0;
-                      const rem = lt.countsTowardBalance ? avail : Math.max(0, earnedTotal - used);
-                      const tone = leaveTypeToneClass(lt);
-                      return (
-                        <div key={lt.id} className={`m-leave-type-tile ${tone}`}>
-                          <span className="m-leave-type-name">{lt.name}</span>
-                          <strong className="m-leave-type-val">
-                            {trainee
-                              ? `${fmt(used)} ${used === 1 ? 'day' : 'days'}`
-                              : lt.countsTowardBalance
-                                ? `${fmt(rem)} / ${fmt(earnedTotal)} days`
-                                : `${fmt(used)}d used`}
-                          </strong>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-            </>
+            </section>
           )}
 
-          <section className="m-card m-leave-history-card" aria-label="Latest leave history">
-            <div className="m-leave-card-head">
-              <strong>History</strong>
-              <Link
-                to="/employee/leave-history"
-                className="m-leave-card-link"
-                data-testid="see-all-history-link"
+          {trainee && (
+            <div className="m-segmented" role="tablist" aria-label="Leave sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'applied'}
+                className={`m-seg-btn ${activeTab === 'applied' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('applied')}
+                data-testid="tab-applied-leave"
               >
-                <span>All</span>
-                <ChevronRight size={14} aria-hidden="true" />
-              </Link>
+                Applied leave
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'credits'}
+                className={`m-seg-btn ${activeTab === 'credits' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('credits')}
+                data-testid="tab-leave-credits"
+              >
+                Leave credits
+              </button>
             </div>
+          )}
 
-            {error && <InlineError message={error} onRetry={retry} />}
+          {(!trainee || activeTab === 'applied') && (
+            <section className="m-stack" aria-label="Applied leave">
+              {error && <InlineError message={error} onRetry={retry} />}
 
-            {loading ? (
-              <SkeletonRows rows={1} />
-            ) : !latestRequest ? (
-              <p className="m-leave-history-empty">No leave requests yet</p>
-            ) : (
-              <div className="m-leave-history-row" data-testid="leave-latest-history-row">
-                <div className="m-leave-date-badge" aria-hidden="true">
-                  <strong>{formatDate(latestRequest.startDate, 'D')}</strong>
-                  <span>{formatDate(latestRequest.startDate, 'MMM')}</span>
+              {loading ? (
+                <div className="m-card">
+                  <SkeletonRows rows={3} />
                 </div>
-                <div className="m-leave-history-copy">
-                  <strong>
-                    {latestRequest.leaveTypeName || latestRequest.leaveType} · {fmt(latestRequest.duration)}{' '}
-                    {latestRequest.duration === 1 ? 'day' : 'days'}
-                  </strong>
-                  <span>{latestRequest.reason || 'No reason provided'}</span>
+              ) : appliedAndCancelled.length === 0 ? (
+                <div className="m-card">
+                  <EmptyState text="No leave applied yet" />
                 </div>
-                <StatusChip label={latestStatusText} />
+              ) : (
+                <>
+                  {upcomingList.length > 0 && (
+                    <div className="m-leave-group" data-testid="leave-group-upcoming">
+                      <h2 className="m-leave-group-heading">UPCOMING</h2>
+                      <div className="m-list">{upcomingList.map(renderLeaveCard)}</div>
+                    </div>
+                  )}
+
+                  {earlierList.length > 0 && (
+                    <div className="m-leave-group" data-testid="leave-group-earlier">
+                      <h2 className="m-leave-group-heading">EARLIER</h2>
+                      <div className="m-list">{earlierList.map(renderLeaveCard)}</div>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {trainee && activeTab === 'credits' && (
+            <section
+              className="m-card m-leave-credits-card"
+              data-testid="leave-credits-timeline-card"
+              aria-label="Leave credits timeline"
+            >
+              <div className="m-leave-card-head">
+                <strong>Leave credits</strong>
+                <Link
+                  to="/employee/leave/credits"
+                  className="m-leave-card-link"
+                  data-testid="see-all-credits-link"
+                >
+                  <span>See all</span>
+                  <ChevronRight size={14} aria-hidden="true" />
+                </Link>
               </div>
-            )}
-          </section>
+
+              <div className="m-leave-htl">
+                {trainee.latestTimeline.map((step, idx) => {
+                  const daysAway = Math.max(0, diffCalendarDays(today, step.date));
+                  const monthShort = formatDate(step.date, 'MMM');
+                  const amt = step.creditAmount || trainee.monthlyCredit;
+                  const amtLabel =
+                    step.status === 'joined'
+                      ? 'Joined'
+                      : `+${fmt(amt)} ${amt === 1 ? 'day' : 'days'}`;
+                  const connectorGreen = step.status === 'credited';
+
+                  return (
+                    <div key={step.id} className="m-leave-htl-step-wrap">
+                      <div className="m-leave-htl-node-col">
+                        <span
+                          className={`m-leave-htl-circle is-${step.status}`}
+                          aria-hidden="true"
+                        >
+                          {step.status === 'credited' ? (
+                            <Check size={16} strokeWidth={3} />
+                          ) : step.status === 'next' ? (
+                            `${daysAway}d`
+                          ) : step.status === 'joined' ? (
+                            '0d'
+                          ) : (
+                            `+${fmt(amt)}`
+                          )}
+                        </span>
+                        <strong className="m-leave-htl-month">{monthShort}</strong>
+                        <span className="m-leave-htl-amt">{amtLabel}</span>
+                      </div>
+                      {idx < trainee.latestTimeline.length - 1 && (
+                        <span
+                          className={`m-leave-htl-line ${connectorGreen ? 'is-green' : ''}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="m-leave-credits-caption">
+                {fmt(trainee.monthlyCredit)} {trainee.monthlyCredit === 1 ? 'day' : 'days'} is added on the 1st of
+                every month. Balance starts fresh each 1 Jan.
+              </p>
+            </section>
+          )}
         </PullToRefresh>
 
-        {profile && <ApplyLeaveSheet open={applyOpen} onClose={() => setApplyOpen(false)} profile={profile} today={today} />}
+        {profile && (
+          <>
+            <ApplyLeaveSheet
+              open={applyOpen}
+              onClose={() => setApplyOpen(false)}
+              profile={profile}
+              today={today}
+              onApplied={handleRefreshLeave}
+            />
+            <CancelLeaveSheet
+              open={cancellingRecord !== null}
+              record={cancellingRecord}
+              availableBalance={balance.balance?.balance ?? null}
+              lastClosedMonth={config.lastClosedMonth}
+              actorUid={profile.uid}
+              onClose={() => setCancellingRecord(null)}
+              onCancelled={handleRefreshLeave}
+            />
+          </>
+        )}
       </>
     );
   }
@@ -363,10 +523,10 @@ export default function RecordLeavePage() {
     <>
       <PageHeader
         eyebrow="PERSONAL SPACE"
-        title="Request leave"
+        title="Leave"
         description={
           config.employeesCanRecordOwnLeave
-            ? 'Submit a leave request for admin review and approval.'
+            ? 'Apply leave instantly and view your upcoming or past entries.'
             : 'Your leave balance and recent leave. Your administrator records leave for you.'
         }
       />
@@ -377,7 +537,7 @@ export default function RecordLeavePage() {
             <EmptyState text="Contact your administrator to add or change leave. Your entries appear here and in leave history." />
           </Card>
         )}
-        <Card title="Recent leave" subtitle="Your latest recorded entries" className="activity-card">
+        <Card title="Applied leave" subtitle="Your latest entries" className="activity-card">
           {error ? (
             <InlineError message={error} onRetry={retry} />
           ) : recent.length ? (
@@ -395,47 +555,42 @@ export default function RecordLeavePage() {
                     <small>
                       {r.leaveTypeName ? `${r.leaveTypeName} · ` : ''}
                       {r.reason || r.leaveType}
+                      {(r.lopDays ?? 0) > 0 ? ' · LOP' : ''}
                     </small>
                   </span>
-                  <Badge
-                    tone={
-                      r.status === 'pending'
-                        ? 'orange'
-                        : r.status === 'rejected'
-                          ? 'danger'
-                          : r.status === 'cancelled'
-                            ? 'grey'
-                            : 'purple'
-                    }
-                  >
-                    {r.status === 'pending'
-                      ? `Pending (${r.duration}d)`
-                      : r.status === 'rejected'
-                        ? 'Rejected'
-                        : r.status === 'cancelled'
-                          ? 'Cancelled'
-                          : `${r.duration}d`}
-                  </Badge>
+                  <div className="action-row" style={{ gap: 6 }}>
+                    <Badge tone={r.status === 'cancelled' ? 'grey' : 'green'}>
+                      {r.status === 'cancelled' ? 'Cancelled' : `Applied (${fmt(r.duration)}d)`}
+                    </Badge>
+                    {r.status === 'approved' && r.startDate >= today && (
+                      <button
+                        type="button"
+                        className="btn subtle table-action"
+                        onClick={() => setCancellingRecord(r)}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState text="Leave entries you record will appear here." />
+            <EmptyState text="No leave applied yet." />
           )}
-          <Link className="inline-link" to="/employee/leave-history">
-            View leave history <ArrowRight size={14} />
-          </Link>
         </Card>
       </div>
-      <Card title="Leave balance" subtitle="From the leave ledger, plus this month's projected figures">
-        <BalanceFigures
-          balance={balance.balance}
-          loading={balance.loading}
-          error={balance.error}
-          noPolicyAssigned={balance.noPolicyAssigned}
-          onRetry={balance.retry}
+      {profile && (
+        <CancelLeaveSheet
+          open={cancellingRecord !== null}
+          record={cancellingRecord}
+          availableBalance={balance.balance?.balance ?? null}
+          lastClosedMonth={config.lastClosedMonth}
+          actorUid={profile.uid}
+          onClose={() => setCancellingRecord(null)}
+          onCancelled={handleRefreshLeave}
         />
-      </Card>
+      )}
     </>
   );
 }
