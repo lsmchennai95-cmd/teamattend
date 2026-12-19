@@ -5,6 +5,8 @@ import { BottomSheet, StatTile, StatusChip } from '@/components/mobile';
 import { useToast } from '@/contexts/toastContext';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { CancelLeaveSheet } from '@/features/leave/components/CancelLeaveSheet';
+import { PastLeaveCancelNotice } from '@/features/leave/components/PastLeaveCancelNotice';
+import { canCancelLeaveOnDate, isPastLeaveCancelLocked } from '@/lib/leaveRules';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { formatHHmm, istMinutesOfDay } from '@/lib/time';
@@ -185,7 +187,8 @@ export function DayDetailSheet({
 
           {entry.kind === 'leave' && entry.leave && (() => {
             const leaveRecord = entry.leave;
-            const canCancel = leaveRecord.status === 'approved' && leaveRecord.startDate >= today && Boolean(profile);
+            const canCancel = canCancelLeaveOnDate(leaveRecord, today) && Boolean(profile);
+            const pastCancelLocked = isPastLeaveCancelLocked(leaveRecord, today);
             const isApplied = leaveRecord.status === 'approved' || leaveRecord.status === 'recorded';
             const chipLabel = entry.halfDayVisual
               ? `Half day · ${isApplied ? 'Applied' : 'Cancelled'}`
@@ -265,6 +268,7 @@ export function DayDetailSheet({
                     Cancel this leave
                   </button>
                 )}
+                {pastCancelLocked && <PastLeaveCancelNotice />}
               </>
             );
           })()}
@@ -274,24 +278,44 @@ export function DayDetailSheet({
             const isEdited = Boolean(entry.attendance.checkInEdited || entry.attendance.checkOutEdited);
             const isFlaggedOpen = !entry.attendance.clockOutAt && entry.attendance.status === 'Incomplete';
             const isLateHalfDay = entry.halfDayVisual === 'late_and_half';
-            const isHalfWorked = Boolean(entry.halfDayVisual);
+            const isPresentHalfLeave = entry.halfDayVisual === 'approved_half';
+            const isHalfDayPresentOnly = entry.halfDayVisual === 'half_day_present';
+            const isHalfLeave = isLateHalfDay || isPresentHalfLeave;
             const leaveStatusText = entry.leave?.status === 'pending' ? 'Pending' : 'Approved';
+            const statusLabel = isLateHalfDay
+              ? `Late + half day leave${entry.lateMinutes > 0 ? ` (+${entry.lateMinutes}m)` : ''}`
+              : isPresentHalfLeave
+                ? 'Present + half day leave'
+                : isHalfDayPresentOnly
+                  ? 'Half day present only'
+                  : entry.isLate
+                    ? `Late (+${entry.lateMinutes}m)`
+                    : entry.summaryLabel;
+            const statusSwatchClass = isLateHalfDay
+              ? 'sq-late-half-day'
+              : isPresentHalfLeave
+                ? 'sq-half-day'
+                : isHalfDayPresentOnly
+                  ? 'sq-half-day-present'
+                  : null;
             return (
               <>
                 <div className="m-row-between">
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                    <StatusChip
-                      label={
-                        isLateHalfDay
-                          ? `Late + Half day${entry.lateMinutes > 0 ? ` (+${entry.lateMinutes}m)` : ''}`
-                          : isHalfWorked
-                            ? 'Half day leave'
-                            : entry.isLate
-                              ? `Late (+${entry.lateMinutes}m)`
-                              : entry.summaryLabel
-                      }
-                      tone={isLateHalfDay || entry.isLate || isFlaggedOpen ? 'amber' : 'green'}
-                    />
+                    {statusSwatchClass ? (
+                      <span
+                        className="m-chip m-day-detail-half-chip"
+                        data-testid="day-detail-halfday-badge"
+                      >
+                        <i className={`m-att-legend-sq ${statusSwatchClass}`} aria-hidden="true" />
+                        <span>{statusLabel}</span>
+                      </span>
+                    ) : (
+                      <StatusChip
+                        label={statusLabel}
+                        tone={entry.isLate || isFlaggedOpen ? 'amber' : 'green'}
+                      />
+                    )}
                     {entry.isLopDay && <StatusChip label="LOP" tone="red" />}
                     {isEdited && <StatusChip label="Edited" tone="indigo" />}
                     {isAuto && <StatusChip label="Auto check-out" tone="amber" />}
@@ -319,7 +343,7 @@ export function DayDetailSheet({
                     tone="blue"
                   />
                 </div>
-                {isHalfWorked && entry.leave && (
+                {isHalfLeave && entry.leave && (
                   <div className="m-list-card">
                     <div className="m-list-row">
                       <div className="m-list-row-body">
@@ -336,7 +360,7 @@ export function DayDetailSheet({
                     </div>
                   </div>
                 )}
-                {isHalfWorked && entry.leave && entry.leave.status === 'approved' && entry.leave.startDate >= today && profile && (
+                {isHalfLeave && entry.leave && canCancelLeaveOnDate(entry.leave, today) && profile && (
                   <button
                     type="button"
                     className="m-leave-item-cancel-btn"

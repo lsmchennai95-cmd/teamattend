@@ -121,6 +121,22 @@ export function validateCancelReason(reason: string): string | null {
   return null;
 }
 
+/** Leave may only be self-cancelled while its start date is today (IST) or later. */
+export function canCancelLeaveOnDate(
+  record: { status: string; startDate: string },
+  today: string,
+): boolean {
+  return record.status === 'approved' && record.startDate >= today;
+}
+
+/** True when an applied leave's start date is strictly before today (IST) and can no longer be cancelled. */
+export function isPastLeaveCancelLocked(
+  record: { status: string; startDate: string },
+  today: string,
+): boolean {
+  return record.status === 'approved' && record.startDate < today;
+}
+
 export interface LopSplitPreview {
   totalDays: number;
   paidDays: number;

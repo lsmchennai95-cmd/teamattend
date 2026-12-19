@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BellRing, CalendarCheck2, Clock3, Leaf } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { BottomSheet, PullToRefresh, StatusChip } from '@/components/mobile';
@@ -8,6 +8,7 @@ import { clearHolidayYearCache, clearTamilCalendarCache } from '@/services/supab
 import { CheckInSheet } from '@/features/attendance/components/CheckInSheet';
 import { CheckOutSheet } from '@/features/attendance/components/CheckOutSheet';
 import { DayDetailSheet } from '@/features/attendance/components/DayDetailSheet';
+import { CancelLeaveSheet } from '@/features/leave/components/CancelLeaveSheet';
 import { useAttendanceDay, useEmployeeAttendance } from '@/features/attendance/hooks/useAttendance';
 import { useClock } from '@/features/attendance/hooks/useClock';
 import {
@@ -42,6 +43,7 @@ import {
   WeekStrip,
 } from './components/home';
 import { resolveHomeTheme } from './utils/homeTheme';
+import { resolveHomeShiftLeaveState } from './utils/todayLeaveState';
 
 const NOTIF_SEEN_KEY = 'ta.homeNotifSeenCount';
 
@@ -78,6 +80,7 @@ function buildShiftMeta(
 }
 
 export default function EmployeeHomeMobile() {
+  const navigate = useNavigate();
   const { profile, user, claims } = useSession();
   const [searchParams] = useSearchParams();
   const today = useOfficeToday();
@@ -107,6 +110,8 @@ export default function EmployeeHomeMobile() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [checkOutOpen, setCheckOutOpen] = useState(false);
+  const [cancelLeaveOpen, setCancelLeaveOpen] = useState(false);
+  const [leaveCancelledNotice, setLeaveCancelledNotice] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<MobileCalendarDayEntry | null>(null);
   const [daySheetOpen, setDaySheetOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -123,6 +128,17 @@ export default function EmployeeHomeMobile() {
   const clockedIn = Boolean(activeTodayRow?.clockInAt);
   const clockedOut = Boolean(activeTodayRow?.clockOutAt);
   const isLiveClockedIn = clockedIn && !clockedOut;
+
+  const homeLeaveState = useMemo(
+    () =>
+      resolveHomeShiftLeaveState({
+        today,
+        clockedIn,
+        blockedReason: clock.blockedReason,
+        leaveRows: leave.data,
+      }),
+    [today, clockedIn, clock.blockedReason, leave.data],
+  );
 
   useEffect(() => {
     if (!isLiveClockedIn) return undefined;
@@ -293,6 +309,19 @@ export default function EmployeeHomeMobile() {
     balanceRetry();
   }, [rangeRetry, todayRetry, leaveRetry, policyRetry, balanceRetry]);
 
+  const handleClockIn = useCallback(
+    async (customTime?: Date | string | null) => {
+      const err = await clock.clockIn(customTime);
+      if (err) {
+        handleRefreshHome();
+      } else {
+        setLeaveCancelledNotice(null);
+      }
+      return err;
+    },
+    [clock, handleRefreshHome],
+  );
+
   return (
     <div className={`m-home-page theme-${themeMeta.theme}`}>
       {isChristmasTheme && <ChristmasBackground />}
@@ -389,17 +418,29 @@ export default function EmployeeHomeMobile() {
           checkOutText={checkOutText}
           totalMinutes={totalMinutes}
           blockedReason={clock.blockedReason}
+          leaveState={homeLeaveState}
           decorations={isChristmasTheme ? <ChristmasHeroDecor /> : undefined}
           busy={clock.busy}
-          loading={todayRow.loading || configLoading}
-          error={todayRow.error ?? configError}
+          loading={todayRow.loading || leave.loading || configLoading}
+          error={todayRow.error ?? leave.error ?? configError}
           onRetry={() => {
             todayRow.retry();
+            leave.retry();
             retryConfig();
           }}
-          onCheckIn={() => setCheckInOpen(true)}
+          onCheckIn={() => {
+            if (!homeLeaveState.showOnLeaveCard) setCheckInOpen(true);
+          }}
           onCheckOut={() => setCheckOutOpen(true)}
+          onTodayLeave={() => navigate('/employee/dashboard/today-leave')}
+          onCancelLeave={() => setCancelLeaveOpen(true)}
         />
+
+        {leaveCancelledNotice && !homeLeaveState.showOnLeaveCard && !clockedIn && (
+          <div className="m-leave-refund-note" role="status" data-testid="home-leave-cancelled-banner">
+            {leaveCancelledNotice}
+          </div>
+        )}
 
         <WeekStrip
           startKey={weekModel.startKey}
@@ -418,7 +459,7 @@ export default function EmployeeHomeMobile() {
         config={config}
         holidays={holidays}
         busy={clock.busy}
-        onConfirm={clock.clockIn}
+        onConfirm={handleClockIn}
       />
 
       <CheckOutSheet
@@ -439,6 +480,22 @@ export default function EmployeeHomeMobile() {
         onClose={() => setDaySheetOpen(false)}
         balanceAvailable={balance.balance?.balance ?? null}
       />
+
+      {profile && (
+        <CancelLeaveSheet
+          open={cancelLeaveOpen}
+          record={homeLeaveState.todayLeave}
+          availableBalance={balance.balance?.balance ?? null}
+          lastClosedMonth={config.lastClosedMonth}
+          actorUid={profile.uid}
+          unlockCheckInToday={homeLeaveState.showOnLeaveCard}
+          onClose={() => setCancelLeaveOpen(false)}
+          onCancelled={() => {
+            setLeaveCancelledNotice('Leave cancelled. Check-in is open now.');
+            handleRefreshHome();
+          }}
+        />
+      )}
 
       <BottomSheet open={notifOpen} title="Notifications" onClose={() => setNotifOpen(false)}>
         {notifications.length === 0 ? (

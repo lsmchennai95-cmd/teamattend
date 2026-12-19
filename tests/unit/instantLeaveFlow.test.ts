@@ -21,6 +21,8 @@ const migrationSql = readFileSync(
 );
 const adminPageSrc = readFileSync('src/features/leave/pages/AdminLeaveRecordsPage.tsx', 'utf8');
 const applySheetSrc = readFileSync('src/features/leave/components/ApplyLeaveSheet.tsx', 'utf8');
+const applyFormSrc = readFileSync('src/features/leave/components/ApplyLeaveForm.tsx', 'utf8');
+const applyPresSrc = readFileSync('src/features/leave/utils/leaveApplyPresentation.ts', 'utf8');
 const cancelSheetSrc = readFileSync('src/features/leave/components/CancelLeaveSheet.tsx', 'utf8');
 const recordLeaveSrc = readFileSync('src/features/leave/pages/RecordLeavePage.tsx', 'utf8');
 const dayDetailSrc = readFileSync('src/features/attendance/components/DayDetailSheet.tsx', 'utf8');
@@ -254,10 +256,12 @@ describe('Instant Leave UI Contracts (M05Y/M05U/M05V/M05W/M05X/M06O)', () => {
   });
 
   it('wires instant apply, LOP submit label, cancel validation, and DayDetailSheet cancel CTA', () => {
-    expect(applySheetSrc.replace(/\s+/g, ' ')).toContain(
+    expect(applySheetSrc).toContain('ApplyLeaveForm');
+    expect(applyFormSrc.replace(/\s+/g, ' ')).toContain(
       'No approval needed. Your leave is applied instantly and shows in your calendar. Your manager is notified.',
     );
-    expect(applySheetSrc).toContain('Submit as LOP');
+    expect(applyFormSrc).toContain('buildLeaveApplyPresentation');
+    expect(applyPresSrc).toContain('Submit as LOP');
     expect(cancelSheetSrc).toContain('Plan changed');
     expect(cancelSheetSrc).toContain('Work priority');
     expect(cancelSheetSrc).toContain('disabled={busy || !reasonValid}');

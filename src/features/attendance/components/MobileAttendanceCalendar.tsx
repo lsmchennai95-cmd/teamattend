@@ -71,6 +71,7 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
       day.cellTone === 'late' ||
       day.cellTone === 'half_day' ||
       day.cellTone === 'late_half_day' ||
+      day.cellTone === 'half_day_present' ||
       day.dotKind === 'present' ||
       day.dotKind === 'late'
     );
@@ -103,8 +104,9 @@ const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
   lop: 'LOP',
   leave: 'Leave',
   pending_leave: 'Pending leave',
-  late_half_day: 'Late + half day',
-  half_day: 'Half day leave',
+  late_half_day: 'Late + half day leave',
+  half_day: 'Present + half day leave',
+  half_day_present: 'Half day present only',
   late: 'Late',
   present: 'Present',
   absent: 'Absent',
@@ -731,11 +733,15 @@ export function MobileAttendanceCalendar({
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-half-day" aria-hidden="true" />
-                <span>Half day leave</span>
+                <span>Present + half day leave</span>
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-late-half-day" aria-hidden="true" />
-                <span>Late + half day</span>
+                <span>Late + half day leave</span>
+              </span>
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-half-day-present" aria-hidden="true" />
+                <span>Half day present only</span>
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-lop" aria-hidden="true" />

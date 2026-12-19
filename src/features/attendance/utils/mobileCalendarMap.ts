@@ -30,6 +30,7 @@ export type CalendarCellTone =
   | 'pending_leave'
   | 'late_half_day'
   | 'half_day'
+  | 'half_day_present'
   | 'late'
   | 'present'
   | 'absent'
@@ -49,7 +50,7 @@ export interface MobileCalendarHolidayInfo {
   isOptional: boolean;
 }
 
-export type HalfDayCellVisual = 'approved_half' | 'late_and_half' | 'pending_half';
+export type HalfDayCellVisual = 'approved_half' | 'late_and_half' | 'half_day_present' | 'pending_half';
 
 export interface MobileCalendarDayEntry {
   dateKey: string;
@@ -518,7 +519,10 @@ export function computeMonthlyAttendanceSummary(params: {
 
 type RawMobileCalendarDayEntry = Omit<MobileCalendarDayEntry, 'cellTone' | 'isLopDay' | 'lopPortion'>;
 
-/** Priority when several states apply: Holiday > LOP > Full leave > Late + half day > Half day > Late > Present. */
+/**
+ * Priority when several states apply:
+ * Holiday > LOP > Full leave > Late + half day leave > Present + half day leave > Half day present only > Late > Present.
+ */
 function resolveCellTone(raw: RawMobileCalendarDayEntry, rawLopPortion: number): {
   cellTone: CalendarCellTone;
   isLopDay: boolean;
@@ -542,6 +546,9 @@ function resolveCellTone(raw: RawMobileCalendarDayEntry, rawLopPortion: number):
   }
   if (raw.halfDayVisual === 'approved_half') {
     return { cellTone: 'half_day', isLopDay: false, lopPortion: 0 };
+  }
+  if (raw.halfDayVisual === 'half_day_present') {
+    return { cellTone: 'half_day_present', isLopDay: false, lopPortion: 0 };
   }
   if (raw.halfDayVisual === 'pending_half') {
     const worked = Boolean(raw.attendance && raw.attendance.clockInAt);
@@ -800,6 +807,31 @@ function buildRawCalendarDayEntry(params: {
 
   if (workedAtt) {
     const late = evaluated.isLate || workedAtt.isLate;
+    const isMarkedHalfDayPresentOnly =
+      !leave &&
+      (workedAtt.status === 'Half Day' || (Boolean(workedAtt.clockOutAt) && evaluated.status === 'Half Day'));
+    if (isMarkedHalfDayPresentOnly) {
+      return {
+        dateKey,
+        dayNumber,
+        isToday,
+        isFuture,
+        isSunday,
+        kind: 'worked',
+        dotKind: isFuture ? null : 'present',
+        indicators,
+        tint: holiday?.isOptional ? 'amber' : null,
+        halfDayVisual: 'half_day_present',
+        summaryLabel: 'Half day present only',
+        holiday,
+        leave,
+        attendance: workedAtt,
+        workingMinutes: evaluated.workingMinutes || workedAtt.workingMinutes,
+        isLate: late,
+        lateMinutes: evaluated.lateMinutes || workedAtt.lateMinutes,
+        shiftLabel,
+      };
+    }
     return {
       dateKey,
       dayNumber,

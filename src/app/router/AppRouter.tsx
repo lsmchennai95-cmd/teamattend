@@ -17,6 +17,7 @@ const AuthCallbackPage = lazy(() => import('@/features/auth/pages/AuthCallbackPa
 const AuthErrorPage = lazy(() => import('@/features/auth/pages/AuthErrorPage'));
 
 const EmployeeDashboardPage = lazy(() => import('@/features/dashboard/employee/EmployeeDashboardPage'));
+const TodayLeavePage = lazy(() => import('@/features/leave/pages/TodayLeavePage'));
 const MyAttendancePage = lazy(() => import('@/features/attendance/pages/MyAttendancePage'));
 const CalendarPage = lazy(() => import('@/features/calendar/pages/CalendarPage'));
 const RecordLeavePage = lazy(() => import('@/features/leave/pages/RecordLeavePage'));
@@ -71,6 +72,7 @@ export function AppRouter() {
         <Route element={<EmployeeLayout />}>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<EmployeeDashboardPage />} />
+          <Route path="dashboard/today-leave" element={<TodayLeavePage />} />
           <Route path="attendance" element={<MyAttendancePage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="leave" element={<RecordLeavePage />} />

@@ -12,6 +12,7 @@ import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
+import { canCancelLeaveOnDate } from '@/lib/leaveRules';
 import { sortByStartDesc } from '@/services/supabase/leave.service';
 import {
   LEAVE_EXPORT_COLUMNS,
@@ -75,7 +76,7 @@ export default function LeaveHistoryPage() {
       key: 'actions',
       header: '',
       render: (r) =>
-        r.status === 'approved' && r.startDate >= today ? (
+        canCancelLeaveOnDate(r, today) ? (
           <button className="btn subtle table-action" onClick={() => setCancelling(r)}>
             Cancel leave
           </button>
@@ -100,7 +101,7 @@ export default function LeaveHistoryPage() {
           <div className="m-list">
             {rows.map((r) => {
               const isCancelled = r.status === 'cancelled';
-              const canSelfCancel = r.status === 'approved' && r.startDate >= today;
+              const canSelfCancel = canCancelLeaveOnDate(r, today);
               const statusText = isCancelled ? 'Cancelled' : r.status === 'rejected' ? 'Rejected' : 'Applied';
               const cancelNote = r.cancelReason || r.reviewNote;
               return (

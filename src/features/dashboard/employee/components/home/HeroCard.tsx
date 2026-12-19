@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Check, CheckCircle2, Fingerprint, LogOut } from 'lucide-react';
+import { Check, CheckCircle2, Fingerprint, Leaf, Lock, LogOut } from 'lucide-react';
+import type { HomeShiftLeaveState } from '../../utils/todayLeaveState';
 import { ProgressRing } from './ProgressRing';
 
 function formatHms(totalSeconds: number): string {
@@ -26,6 +27,7 @@ export function HeroCard({
   checkOutText,
   totalMinutes,
   blockedReason,
+  leaveState,
   decorations,
   busy,
   loading,
@@ -33,6 +35,8 @@ export function HeroCard({
   onRetry,
   onCheckIn,
   onCheckOut,
+  onTodayLeave,
+  onCancelLeave,
 }: {
   shiftTitle: string;
   shiftRange: string;
@@ -44,6 +48,7 @@ export function HeroCard({
   checkOutText: string;
   totalMinutes: number;
   blockedReason: string | null;
+  leaveState?: HomeShiftLeaveState;
   decorations?: ReactNode;
   busy: boolean;
   loading: boolean;
@@ -51,6 +56,8 @@ export function HeroCard({
   onRetry: () => void;
   onCheckIn: () => void;
   onCheckOut: () => void;
+  onTodayLeave?: () => void;
+  onCancelLeave?: () => void;
 }) {
   const rawProgress = clockedOut
     ? 1
@@ -67,13 +74,25 @@ export function HeroCard({
   const remMins = remainingMinutes % 60;
   const remainingText = `${remHours}h ${String(remMins).padStart(2, '0')}m`;
 
+  const isOnFullLeave = !clockedIn && Boolean(leaveState?.showOnLeaveCard);
+  const isHalfDayLeave = !clockedIn && Boolean(leaveState?.showHalfDayChip);
+  const showTodayLeaveButton = !clockedIn && (leaveState ? leaveState.showTodayLeaveButton : blockedReason === null);
+
   const statusChipLabel = clockedOut
     ? `Checked out · ${checkOutText}`
     : clockedIn
       ? `Checked in · ${checkInText}`
-      : 'Not Checked In';
+      : isOnFullLeave
+        ? 'On Leave'
+        : 'Not Checked In';
 
-  const statusToneClass = clockedOut ? ' is-out' : clockedIn ? ' is-in' : '';
+  const statusToneClass = clockedOut
+    ? ' is-out'
+    : clockedIn
+      ? ' is-in'
+      : isOnFullLeave
+        ? ' is-leave'
+        : '';
 
   const srTimerText = clockedOut
     ? `Day complete. Total hours ${Math.floor(Math.max(0, totalMinutes) / 60)} hours ${Math.max(0, totalMinutes) % 60} minutes`
@@ -133,32 +152,96 @@ export function HeroCard({
       )}
 
       {!clockedIn ? (
-        <div className="m-hero-pre">
-          <button
-            type="button"
-            className="m-hero-checkin-circle"
-            disabled={busy || blockedReason !== null}
-            onClick={onCheckIn}
-          >
-            <Fingerprint size={28} strokeWidth={2} aria-hidden="true" />
-            <span className="m-hero-checkin-lbl">
-              {busy ? 'Checking in…' : blockedReason ? 'Day Off' : 'Check-in'}
-            </span>
-            <span className="m-hero-checkin-sub">
-              {blockedReason ? 'Clock-in paused' : 'Start Your Day'}
-            </span>
-          </button>
+        isOnFullLeave && leaveState?.kind === 'on_leave_full' ? (
+          <div className="m-hero-pre-wrap" data-testid="home-on-leave-state">
+            <div className="m-hero-pre">
+              <button
+                type="button"
+                className="m-hero-checkin-circle is-locked-leave"
+                disabled
+                aria-disabled="true"
+                aria-label="Check-in locked while on full-day leave"
+                data-testid="home-checkin-locked-btn"
+              >
+                <Lock size={28} strokeWidth={2} aria-hidden="true" />
+                <span className="m-hero-checkin-lbl">Check-in</span>
+                <span className="m-hero-checkin-sub">Locked · on leave</span>
+              </button>
 
-          <div className="m-hero-pre-progress">
-            <span className="m-hero-prog-kicker">Today&apos;s Progress</span>
-            <strong className="m-hero-prog-pct">0%</strong>
-            <div className="m-hero-prog-bar" aria-hidden="true">
-              <span className="m-hero-prog-fill" style={{ width: '0%' }} />
+              <div className="m-hero-onleave-col">
+                <strong className="m-hero-onleave-title">You&apos;re on leave today</strong>
+                <span className="m-hero-onleave-sub">{leaveState.leaveTypeLine}</span>
+                <span className="m-hero-onleave-meta">{leaveState.appliedLine}</span>
+                {leaveState.canCancelTodayLeave && onCancelLeave && (
+                  <button
+                    type="button"
+                    className="m-hero-leave-cancel-white-btn"
+                    onClick={onCancelLeave}
+                    aria-label="Cancel today's leave"
+                    data-testid="home-cancel-leave-btn"
+                  >
+                    Cancel leave
+                  </button>
+                )}
+              </div>
             </div>
-            <span className="m-hero-prog-hours">0h 0m / {targetLabel}</span>
-            {blockedReason && <span className="m-hero-blocked-note">{blockedReason}</span>}
           </div>
-        </div>
+        ) : (
+          <div className="m-hero-pre-wrap">
+            <div className="m-hero-pre">
+              <button
+                type="button"
+                className="m-hero-checkin-circle"
+                disabled={busy || blockedReason !== null}
+                onClick={onCheckIn}
+              >
+                <Fingerprint size={28} strokeWidth={2} aria-hidden="true" />
+                <span className="m-hero-checkin-lbl">
+                  {busy ? 'Checking in…' : blockedReason ? 'Day Off' : 'Check-in'}
+                </span>
+                <span className="m-hero-checkin-sub">
+                  {blockedReason ? 'Clock-in paused' : 'Start Your Day'}
+                </span>
+              </button>
+
+              <div className="m-hero-pre-progress">
+                <div className="m-hero-prog-head">
+                  <span className="m-hero-prog-kicker">Today&apos;s Progress</span>
+                  <strong className="m-hero-prog-pct">0%</strong>
+                </div>
+                <div className="m-hero-prog-bar" aria-hidden="true">
+                  <span className="m-hero-prog-fill" style={{ width: '0%' }} />
+                </div>
+                <span className="m-hero-prog-hours">0h 0m / {targetLabel}</span>
+                {isHalfDayLeave && (
+                  <span className="m-hero-halfday-chip" data-testid="home-halfday-chip">
+                    <Leaf size={12} aria-hidden="true" />
+                    <span>Half day leave</span>
+                  </span>
+                )}
+                {blockedReason && <span className="m-hero-blocked-note">{blockedReason}</span>}
+              </div>
+            </div>
+
+            {showTodayLeaveButton && onTodayLeave && (
+              <>
+                <div className="m-hero-or-divider" aria-hidden="true">
+                  <span>or</span>
+                </div>
+                <button
+                  type="button"
+                  className="m-hero-today-leave-btn"
+                  onClick={onTodayLeave}
+                  aria-label="Apply for today's leave"
+                  data-testid="home-today-leave-btn"
+                >
+                  <Leaf size={17} aria-hidden="true" />
+                  <span>Today&apos;s leave</span>
+                </button>
+              </>
+            )}
+          </div>
+        )
       ) : (
         <div className="m-hero-live">
           <div className="m-hero-live-grid">

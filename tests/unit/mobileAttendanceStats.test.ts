@@ -683,4 +683,57 @@ describe('Attendance summary cards, client LOP allocation, and full-colour calen
       showSundayMarker: false,
     });
   });
+
+  it('classifies worked half day without leave as half_day_present (display-only, no LOP) and follows half-day priority', () => {
+    const halfDayPresentOnly = makeWorkedDay('2026-12-07', '09:55', '13:00', false);
+    const model = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-10',
+      joiningDate: '2026-10-01',
+      attendanceRows: [
+        halfDayPresentOnly,
+        makeWorkedDay('2026-12-08', '10:30', '13:00', true), // Late + worked half day + half leave
+        makeWorkedDay('2026-12-09', '09:55', '13:00', false), // Present + worked half day + half leave
+      ],
+      leaveRows: [
+        {
+          id: 'l-half-late',
+          employeeUid: 'emp-1',
+          startDate: '2026-12-08',
+          endDate: '2026-12-08',
+          leaveType: 'Half Day',
+          duration: 0.5,
+          reason: 'Half day with late clock-in',
+          status: 'approved',
+          dates: ['2026-12-08'],
+        },
+        {
+          id: 'l-half-present',
+          employeeUid: 'emp-1',
+          startDate: '2026-12-09',
+          endDate: '2026-12-09',
+          leaveType: 'Half Day',
+          duration: 0.5,
+          reason: 'Half day with on-time clock-in',
+          status: 'approved',
+          dates: ['2026-12-09'],
+        },
+      ],
+      earnedBalance: 2,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    const halfOnlyEntry = model.byDate.get('2026-12-07');
+    expect(halfOnlyEntry?.cellTone).toBe('half_day_present');
+    expect(halfOnlyEntry?.halfDayVisual).toBe('half_day_present');
+    expect(halfOnlyEntry?.summaryLabel).toBe('Half day present only');
+    expect(halfOnlyEntry?.isLopDay).toBe(false);
+
+    expect(model.byDate.get('2026-12-08')?.cellTone).toBe('late_half_day');
+    expect(model.byDate.get('2026-12-09')?.cellTone).toBe('half_day');
+    expect(model.lopDays).toBe(0);
+    expect(model.summary.leave).toBe(1);
+  });
 });

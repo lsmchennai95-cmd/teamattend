@@ -36,6 +36,7 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import EmployeeHomeMobile from './EmployeeHomeMobile';
 import { LeaveBalanceCard } from './components/LeaveBalanceCard';
 import { RecentActivityCard } from './components/RecentActivityCard';
+import { findActiveLeaveForDate, isHalfDayLeaveOnDate } from './utils/todayLeaveState';
 
 const greeting = () => {
   const h = officeNow().hour();
@@ -77,18 +78,24 @@ function EmployeeDashboardDesktop() {
   const clockedIn = Boolean(attendance?.clockInAt);
   const clockedOut = Boolean(attendance?.clockOutAt);
   const firstName = profile?.name?.trim().split(' ')[0] ?? 'there';
+  const todayLeave = useMemo(() => findActiveLeaveForDate(leave.data, today), [leave.data, today]);
+  const isFullLeaveToday = Boolean(
+    !clockedIn && todayLeave && !isHalfDayLeaveOnDate(todayLeave, today),
+  );
 
   const statusLine = todayRow.error
     ? 'Could not check today’s clock-in status.'
     : clock.blockedReason
       ? clock.blockedReason
-      : clockedOut
-        ? `Day complete · clocked out at ${formatTime(attendance?.clockOutAt)}.`
-        : clockedIn
-          ? attendance?.isLate
-            ? `Clocked in late (${attendance.lateMinutes} min after threshold).`
-            : 'You clocked in on time today.'
-          : 'You haven’t clocked in yet today.';
+      : isFullLeaveToday
+        ? 'You are on leave today. Cancel your leave to check in.'
+        : clockedOut
+          ? `Day complete · clocked out at ${formatTime(attendance?.clockOutAt)}.`
+          : clockedIn
+            ? attendance?.isLate
+              ? `Clocked in late (${attendance.lateMinutes} min after threshold).`
+              : 'You clocked in on time today.'
+            : 'You haven’t clocked in yet today.';
 
   const elapsedMinutes = useMemo(() => {
     if (!attendance?.clockInAt) return 0;
@@ -115,10 +122,16 @@ function EmployeeDashboardDesktop() {
       ? 'Day complete'
       : clockedIn
         ? 'Clock out'
-        : clock.blockedReason
-          ? 'Holiday'
-          : 'Clock in';
-  const actionDisabled = clock.busy || clockedOut || todayRow.loading || (!clockedIn && clock.blockedReason !== null);
+        : isFullLeaveToday
+          ? 'Locked · on leave'
+          : clock.blockedReason
+            ? 'Holiday'
+            : 'Clock in';
+  const actionDisabled =
+    clock.busy ||
+    clockedOut ||
+    todayRow.loading ||
+    (!clockedIn && (clock.blockedReason !== null || isFullLeaveToday));
 
   const curMonth = balance.balance?.current;
   const freeLeft = curMonth ? Math.max(0, curMonth.freeLates - curMonth.lateCount) : null;
@@ -149,8 +162,20 @@ function EmployeeDashboardDesktop() {
         elapsedLine={elapsedLine}
         actionLabel={actionLabel}
         actionDisabled={actionDisabled}
-        actionTitle={!clockedIn && clock.blockedReason ? clock.blockedReason : undefined}
-        onAction={() => (clockedIn ? void clock.clockOut() : void clock.clockIn())}
+        actionTitle={!clockedIn ? (isFullLeaveToday ? 'You are on leave today. Cancel your leave to check in.' : clock.blockedReason ?? undefined) : undefined}
+        onAction={() => {
+          if (clockedIn) {
+            void clock.clockOut();
+          } else {
+            void clock.clockIn().then((err) => {
+              if (err) {
+                todayRow.retry();
+                leave.retry();
+                balance.retry();
+              }
+            });
+          }
+        }}
         extra={todayRow.error ? <InlineError message={todayRow.error} onRetry={todayRow.retry} /> : undefined}
       />
 

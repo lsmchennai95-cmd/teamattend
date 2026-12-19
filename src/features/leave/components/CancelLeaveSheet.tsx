@@ -28,6 +28,7 @@ export function CancelLeaveSheet({
   availableBalance,
   lastClosedMonth,
   actorUid,
+  unlockCheckInToday = false,
   onClose,
   onCancelled,
 }: {
@@ -36,6 +37,7 @@ export function CancelLeaveSheet({
   availableBalance: number | null;
   lastClosedMonth: string;
   actorUid: string;
+  unlockCheckInToday?: boolean;
   onClose: () => void;
   onCancelled?: () => void;
 }) {
@@ -88,7 +90,7 @@ export function CancelLeaveSheet({
     setError(null);
     try {
       await cancelLeaveRequest(record.id, reason, actorUid, lastClosedMonth);
-      notify('Leave cancelled');
+      notify(unlockCheckInToday ? 'Leave cancelled. Check-in is open now.' : 'Leave cancelled');
       onCancelled?.();
       onClose();
     } catch (err) {
@@ -99,7 +101,16 @@ export function CancelLeaveSheet({
   };
 
   const refundText = useMemo(() => {
-    if (!details || details.refundablePaid <= 0) return null;
+    if (!details) return null;
+    if (unlockCheckInToday) {
+      if (details.refundablePaid <= 0) {
+        return 'Check-in unlocks after you cancel.';
+      }
+      const returned = details.refundablePaid;
+      const returnWord = returned === 1 ? 'day is' : 'days are';
+      return `Check-in unlocks after you cancel. Your ${fmtDays(returned)} ${returnWord} returned to your balance.`;
+    }
+    if (details.refundablePaid <= 0) return null;
     const returned = details.refundablePaid;
     const returnWord = returned === 1 ? 'day returns' : 'days return';
     if (availableBalance === null) {
@@ -108,13 +119,17 @@ export function CancelLeaveSheet({
     const nextBalance = Math.round((availableBalance + returned) * 100) / 100;
     const leftWord = nextBalance === 1 ? 'day' : 'days';
     return `${fmtDays(returned)} ${returnWord} to your balance. You will have ${fmtDays(nextBalance)} ${leftWord} left.`;
-  }, [details, availableBalance]);
+  }, [details, availableBalance, unlockCheckInToday]);
 
   return (
     <BottomSheet
       open={open && record !== null}
-      title="Cancel leave"
-      subtitle="Release these leave dates back to your schedule"
+      title={unlockCheckInToday ? "Cancel today's leave?" : 'Cancel leave'}
+      subtitle={
+        unlockCheckInToday
+          ? 'Cancelling returns today to a normal working shift'
+          : 'Release these leave dates back to your schedule'
+      }
       onClose={() => {
         if (!busy) onClose();
       }}

@@ -127,8 +127,11 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(component).toContain('This Month Summary');
     expect(component).toContain('Total Working Days:');
     expect(component).toContain('Upcoming Holidays');
-    expect(component).toContain('Half day leave');
-    expect(component).toContain('Late + half day');
+    expect(component).toContain('Present + half day leave');
+    expect(component).toContain('Late + half day leave');
+    expect(component).toContain('Half day present only');
+    expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(css).not.toContain('38bdf8');
     expect(component).toContain('LOP');
     expect(component).toContain('Holiday');
     expect(component).toContain('Sunday (off)');

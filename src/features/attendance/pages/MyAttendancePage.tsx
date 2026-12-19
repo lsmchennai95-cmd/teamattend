@@ -28,7 +28,7 @@ import {
 import type { WithId } from '@/services/supabase/realtime';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type { Attendance } from '@/types';
-import { isMonthKey, monthFirst, monthOfKey } from '@/lib/time';
+import { isDateKey, isMonthKey, monthFirst, monthOfKey } from '@/lib/time';
 import { traineeCreditDatesForYear } from '@/lib/traineeLeave';
 import { formatDate, formatDuration, formatTime, monthBounds, officeNow } from '@/utils/date';
 import { dayjs } from '@/utils/date';
@@ -83,14 +83,18 @@ export default function MyAttendancePage() {
   const today = useOfficeToday();
   const [searchParams] = useSearchParams();
   const initialMonthParam = searchParams.get('month');
-  const [month, setMonth] = useState(() =>
-    initialMonthParam && isMonthKey(initialMonthParam) ? dayjs(`${initialMonthParam}-01`) : officeNow(),
-  );
+  const initialDateParam = searchParams.get('date');
+  const validInitialDate = initialDateParam && isDateKey(initialDateParam) ? initialDateParam : null;
+  const [month, setMonth] = useState(() => {
+    if (initialMonthParam && isMonthKey(initialMonthParam)) return dayjs(`${initialMonthParam}-01`);
+    if (validInitialDate) return dayjs(`${monthOfKey(validInitialDate)}-01`);
+    return officeNow();
+  });
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [exporting, setExporting] = useState(false);
   const [mobileView, setMobileView] = useState<AttendanceViewMode>('month');
-  const [selectedDate, setSelectedDate] = useState<string>(today);
+  const [selectedDate, setSelectedDate] = useState<string>(() => validInitialDate ?? today);
   const monthKey = month.format('YYYY-MM');
 
   const neededMonths = useMemo(() => {

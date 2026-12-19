@@ -17,17 +17,19 @@ import { submitLeaveRequest } from '@/services/supabase/leave.service';
 import type { LeaveType, UserProfile } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
 import { useActiveLeaveTypes } from '../hooks/useLeave';
+import { LeaveTypeDropdown } from './LeaveTypeDropdown';
+import {
+  buildLeaveApplyPresentation,
+  resolveLeaveDropdownState,
+} from '../utils/leaveApplyPresentation';
 
 const LEAVE_TYPES: LeaveType[] = ['Full Day', 'Half Day', 'Multiple Days'];
-
-const fmtDays = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** Employee leave application form (instant apply + server-synced LOP split). */
 export function LeaveForm({ profile, today }: { profile: UserProfile; today: string }) {
   const { notify } = useToast();
   const { config, holidays } = useOfficeConfig();
   const leaveTypes = useActiveLeaveTypes();
-  const [leaveTypeId, setLeaveTypeId] = useState('');
   const [type, setType] = useState<LeaveType>('Full Day');
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
@@ -41,17 +43,17 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
   const ctx = { config, holidays, excludeHolidays };
   const minAllowedDate = useMemo(() => addDays(today, -ALLOW_BACKDATE_DAYS), [today]);
 
-  useEffect(() => {
-    if (!leaveTypeId && leaveTypes.data.length > 0) {
-      const def =
-        leaveTypes.data.find((t) => t.code === 'casual') ??
-        leaveTypes.data.find((t) => t.code === 'annual') ??
-        leaveTypes.data[0];
-      if (def) setLeaveTypeId(def.id);
-    }
-  }, [leaveTypeId, leaveTypes.data]);
+  const available = balance.balance?.balance ?? null;
+  const dropdownState = useMemo(
+    () =>
+      resolveLeaveDropdownState({
+        available,
+        leaveTypes: leaveTypes.data,
+      }),
+    [available, leaveTypes.data],
+  );
 
-  const selectedCategory = leaveTypes.data.find((t) => t.id === leaveTypeId);
+  const selectedCategory = leaveTypes.data.find((t) => t.code === dropdownState.selectedCode);
   const availableModes = useMemo(
     () => (selectedCategory?.allowHalfDay === false ? LEAVE_TYPES.filter((m) => m !== 'Half Day') : LEAVE_TYPES),
     [selectedCategory],
@@ -65,14 +67,12 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
       assertEmployeeStartDateAllowed(start, today, false);
       const plan = planLeave({ type, startDate: start, endDate: end, excludeHolidays }, config, holidays);
       return {
-        text: `${fmtDays(plan.duration)} day${plan.duration === 1 ? '' : 's'} of leave`,
         days: plan.days,
         duration: plan.duration,
-        error: null,
+        error: null as string | null,
       };
     } catch (err) {
       return {
-        text: null,
         days: [] as Array<{ date: string; portion: number }>,
         duration: 0,
         error: toErrorMessage(err),
@@ -80,8 +80,10 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
     }
   }, [type, start, end, today, config, holidays, excludeHolidays]);
 
-  const available = balance.balance?.balance ?? null;
-  const countsTowardBalance = selectedCategory?.countsTowardBalance !== false;
+  const countsTowardBalance = selectedCategory
+    ? selectedCategory.countsTowardBalance !== false
+    : dropdownState.selectedCode !== 'unpaid';
+
   const lopSplit = useMemo(
     () =>
       previewLopSplit({
@@ -90,6 +92,17 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
         countsTowardBalance,
       }),
     [preview.days, available, countsTowardBalance],
+  );
+
+  const presentation = useMemo(
+    () =>
+      buildLeaveApplyPresentation({
+        previewError: preview.error,
+        lopSplit,
+        available,
+        selectedCode: dropdownState.selectedCode,
+      }),
+    [preview.error, lopSplit, available, dropdownState.selectedCode],
   );
 
   const submit = async (e: FormEvent) => {
@@ -105,7 +118,7 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
           byAdmin: false,
           input: {
             type,
-            leaveTypeId: leaveTypeId || undefined,
+            leaveTypeId: dropdownState.selectedTypeId || undefined,
             startDate: start,
             endDate: end,
             reason,
@@ -137,19 +150,14 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
     >
       <form className="leave-form" onSubmit={submit}>
         <div className="form-two">
-          {leaveTypes.data.length > 0 && (
-            <label>
-              Leave category
-              <select value={leaveTypeId} onChange={(e) => setLeaveTypeId(e.target.value)}>
-                {leaveTypes.data.map((lt) => (
-                  <option key={lt.id} value={lt.id}>
-                    {lt.name}
-                    {lt.countsTowardBalance ? '' : ' (Unpaid)'}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <LeaveTypeDropdown
+            selectedCode={dropdownState.selectedCode}
+            options={dropdownState.options}
+            disabled={busy}
+            onSelect={() => {
+              // Leave type is strictly governed by current balance (casual when > 0, LOP when 0).
+            }}
+          />
           <label>
             Duration
             <select value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
@@ -171,19 +179,19 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
               required
             />
           </label>
+          {type === 'Multiple Days' && (
+            <label>
+              End date
+              <input
+                type="date"
+                min={start || minAllowedDate}
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+                required
+              />
+            </label>
+          )}
         </div>
-        {type === 'Multiple Days' && (
-          <label>
-            End date
-            <input
-              type="date"
-              min={start || minAllowedDate}
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-              required
-            />
-          </label>
-        )}
         {type === 'Half Day' && (
           <label>
             Session
@@ -203,24 +211,32 @@ export function LeaveForm({ profile, today }: { profile: UserProfile; today: str
             placeholder="Add a brief note (optional)"
           />
         </label>
-        <p className="leave-footnote" aria-live="polite">
-          {preview.error ??
-            `${preview.text ?? ''}${
-              !preview.error && lopSplit.balanceAfter !== null
-                ? ` · Balance after applying: ${fmtDays(lopSplit.balanceAfter)}d`
-                : ''
-            }`}
-        </p>
-        {!preview.error && lopSplit.hasLop && (
-          <div className="m-leave-lop-warning" role="status">
-            {countsTowardBalance && lopSplit.paidDays > 0
-              ? `Includes ${fmtDays(lopSplit.paidDays)} paid day(s) and ${fmtDays(lopSplit.lopDays)} day(s) as Loss of Pay (LOP).`
-              : `${fmtDays(lopSplit.lopDays)} day(s) will be applied as Loss of Pay (LOP).`}
+
+        <div className="m-leave-summary-box" data-testid="apply-leave-summary">
+          {presentation.rows.map((row) => (
+            <div key={row.key} className="m-row-between">
+              <span className={`ta-leave-sum-k tone-${row.tone ?? 'default'}`}>{row.label}</span>
+              <strong className={`ta-leave-sum-v tone-${row.tone ?? 'default'}`}>{row.value}</strong>
+            </div>
+          ))}
+          {preview.error && (
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: '#b91c1c' }}>{preview.error}</p>
+          )}
+        </div>
+
+        {presentation.amberMessage && (
+          <div className="m-leave-lop-warning" role="status" data-testid="apply-leave-lop-warning">
+            {presentation.amberMessage}
           </div>
         )}
         {message && <Alert tone={message.tone}>{message.text}</Alert>}
-        <button type="submit" className="btn primary" disabled={busy || preview.error !== null}>
-          {busy ? 'Applying…' : lopSplit.hasLop ? 'Submit as LOP' : 'Apply leave'}
+        <button
+          type="submit"
+          className={`btn ${presentation.submitTone === 'danger-gradient' ? 'is-lop-danger' : 'primary'}`}
+          disabled={busy || leaveTypes.loading || balance.loading || preview.error !== null}
+          data-testid="submit-apply-leave-btn"
+        >
+          {presentation.getSubmitLabel(busy)}
           <ArrowRight size={15} />
         </button>
       </form>

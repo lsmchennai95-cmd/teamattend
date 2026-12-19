@@ -6,6 +6,7 @@ import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PageHeader as MobilePageHeader, PullToRefresh, StatusChip } from '@/components/mobile';
+import { BottomSheet } from '@/components/mobile';
 import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
 import { clearHolidayYearCache } from '@/services/supabase/office-settings.service';
 import { Badge } from '@/components/ui/Badge';
@@ -23,10 +24,11 @@ import {
 } from '@/lib/traineeLeave';
 import type { LeaveRecord, LeaveTypeOption } from '@/types';
 import type { WithId } from '@/services/supabase/realtime';
-import { computeRefundablePaidDays } from '@/lib/leaveRules';
+import { canCancelLeaveOnDate, computeRefundablePaidDays, isPastLeaveCancelLocked } from '@/lib/leaveRules';
 import { ApplyLeaveSheet } from '../components/ApplyLeaveSheet';
 import { CancelLeaveSheet } from '../components/CancelLeaveSheet';
 import { LeaveForm } from '../components/LeaveForm';
+import { PastLeaveCancelNotice } from '../components/PastLeaveCancelNotice';
 import { useActiveLeaveTypes, useMyLeave } from '../hooks/useLeave';
 import { sortByStartDesc } from '@/services/supabase/leave.service';
 
@@ -65,6 +67,7 @@ export default function RecordLeavePage() {
   const { data, loading, error, retry } = useMyLeave(profile?.uid);
   const leaveTypes = useActiveLeaveTypes();
   const [applyOpen, setApplyOpen] = useState(false);
+  const [detailRecord, setDetailRecord] = useState<WithId<LeaveRecord> | null>(null);
   const [cancellingRecord, setCancellingRecord] = useState<WithId<LeaveRecord> | null>(null);
   const [activeTab, setActiveTab] = useState<'applied' | 'credits'>('applied');
   const allSorted = useMemo(() => sortByStartDesc(data), [data]);
@@ -193,7 +196,7 @@ export default function RecordLeavePage() {
 
     const renderLeaveCard = (r: WithId<LeaveRecord>) => {
       const isCancelled = r.status === 'cancelled';
-      const canSelfCancel = !isCancelled && r.status === 'approved' && r.startDate >= today;
+      const canSelfCancel = canCancelLeaveOnDate(r, today);
       const isLop = (r.lopDays ?? 0) > 0 || computeRefundablePaidDays(r) < r.duration;
       const cancelNote = r.cancelReason || r.reviewNote;
 
@@ -203,7 +206,13 @@ export default function RecordLeavePage() {
           className={`m-leave-item-card ${isCancelled ? 'is-cancelled' : 'is-applied'}`}
           data-testid={`leave-item-card-${r.id}`}
         >
-          <div className="m-leave-item-main">
+          <button
+            type="button"
+            className="m-leave-item-main m-leave-item-trigger"
+            onClick={() => setDetailRecord(r)}
+            aria-label={`View leave details for ${r.leaveTypeName || r.leaveType} on ${formatDate(r.startDate, 'D MMM YYYY')}`}
+            data-testid={`leave-item-details-btn-${r.id}`}
+          >
             <div className={`m-leave-date-badge ${isCancelled ? 'is-muted' : ''}`} aria-hidden="true">
               <strong>{formatDate(r.startDate, 'D')}</strong>
               <span>{formatDate(r.startDate, 'MMM')}</span>
@@ -220,7 +229,7 @@ export default function RecordLeavePage() {
             </div>
 
             <StatusChip label={isCancelled ? 'Cancelled' : 'Applied'} tone={isCancelled ? 'grey' : 'green'} />
-          </div>
+          </button>
 
           {!isCancelled && r.reason && (
             <p className="m-leave-item-note">{r.reason}</p>
@@ -504,6 +513,78 @@ export default function RecordLeavePage() {
               today={today}
               onApplied={handleRefreshLeave}
             />
+            <BottomSheet
+              open={detailRecord !== null}
+              title="Leave details"
+              subtitle={detailRecord ? leaveDateSubline(detailRecord) : undefined}
+              onClose={() => setDetailRecord(null)}
+            >
+              {detailRecord && (() => {
+                const isCancelledDetail = detailRecord.status === 'cancelled';
+                const canCancelDetail = canCancelLeaveOnDate(detailRecord, today);
+                const pastCancelLockedDetail = isPastLeaveCancelLocked(detailRecord, today);
+                const cancelNoteDetail = detailRecord.cancelReason || detailRecord.reviewNote;
+                const isLopDetail =
+                  (detailRecord.lopDays ?? 0) > 0 || computeRefundablePaidDays(detailRecord) < detailRecord.duration;
+                return (
+                  <div className="m-stack" data-testid="leave-details-sheet">
+                    <div className="m-row-between">
+                      <strong style={{ fontSize: 16 }}>
+                        {detailRecord.leaveTypeName || detailRecord.leaveType}
+                      </strong>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        {isLopDetail && <StatusChip label="LOP" tone="red" />}
+                        <StatusChip
+                          label={isCancelledDetail ? 'Cancelled' : 'Applied'}
+                          tone={isCancelledDetail ? 'grey' : 'green'}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="m-list-card">
+                      <div className="m-list-row">
+                        <div className="m-list-row-body">
+                          <div className="m-list-row-title">Duration</div>
+                          <div className="m-list-row-sub">
+                            {fmt(detailRecord.duration)} {detailRecord.duration === 1 ? 'day' : 'days'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="m-list-row">
+                        <div className="m-list-row-body">
+                          <div className="m-list-row-title">Reason</div>
+                          <div className="m-list-row-sub">{detailRecord.reason || '—'}</div>
+                        </div>
+                      </div>
+                      {isCancelledDetail && cancelNoteDetail && (
+                        <div className="m-list-row">
+                          <div className="m-list-row-body">
+                            <div className="m-list-row-title">Cancellation reason</div>
+                            <div className="m-list-row-sub">{cancelNoteDetail}</div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {canCancelDetail && (
+                      <button
+                        type="button"
+                        className="m-leave-item-cancel-btn"
+                        onClick={() => {
+                          const target = detailRecord;
+                          setDetailRecord(null);
+                          setCancellingRecord(target);
+                        }}
+                      >
+                        Cancel leave
+                      </button>
+                    )}
+
+                    {pastCancelLockedDetail && <PastLeaveCancelNotice />}
+                  </div>
+                );
+              })()}
+            </BottomSheet>
             <CancelLeaveSheet
               open={cancellingRecord !== null}
               record={cancellingRecord}
@@ -562,7 +643,7 @@ export default function RecordLeavePage() {
                     <Badge tone={r.status === 'cancelled' ? 'grey' : 'green'}>
                       {r.status === 'cancelled' ? 'Cancelled' : `Applied (${fmt(r.duration)}d)`}
                     </Badge>
-                    {r.status === 'approved' && r.startDate >= today && (
+                    {canCancelLeaveOnDate(r, today) && (
                       <button
                         type="button"
                         className="btn subtle table-action"
