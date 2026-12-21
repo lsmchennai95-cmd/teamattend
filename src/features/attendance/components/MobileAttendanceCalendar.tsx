@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock3,
   Leaf,
   X,
@@ -157,6 +158,90 @@ function formatWeekPillLabel(startKey: string, endKey: string): string {
     return `${formatDate(startKey, 'D MMM')} – ${formatDate(endKey, 'D MMM YYYY')}`;
   }
   return `${formatDate(startKey, 'D MMM YYYY')} – ${formatDate(endKey, 'D MMM YYYY')}`;
+}
+
+export interface AttendanceLegendItem {
+  swatchClass: string;
+  label: string;
+}
+
+export const ATTENDANCE_LEGEND_ITEMS: readonly AttendanceLegendItem[] = [
+  { swatchClass: 'sq-present', label: 'Present' },
+  { swatchClass: 'sq-late', label: 'Late' },
+  { swatchClass: 'sq-leave', label: 'Leave' },
+  { swatchClass: 'sq-half-day', label: 'Present + half day leave' },
+  { swatchClass: 'sq-late-half-day', label: 'Late + half day leave' },
+  { swatchClass: 'sq-half-day-present', label: 'Half day present only' },
+  { swatchClass: 'sq-lop', label: 'LOP' },
+  { swatchClass: 'sq-holiday', label: 'Holiday' },
+  { swatchClass: 'sq-sunday', label: 'Sunday (off)' },
+  { swatchClass: 'sq-sandwich-leave', label: 'Sandwich Sunday (leave)' },
+  { swatchClass: 'sq-sandwich-lop', label: 'Sandwich Sunday (LOP)' },
+  { swatchClass: 'sq-holiday-sandwich-leave', label: 'Holiday sandwich (leave)' },
+  { swatchClass: 'sq-holiday-sandwich-lop', label: 'Holiday sandwich (LOP)' },
+  { swatchClass: 'sq-today', label: 'Today (ring)' },
+  { swatchClass: 'sq-absent', label: 'Absent (outlined)' },
+] as const;
+
+export const ATTENDANCE_LEGEND_PRIMARY_COUNT = 2;
+
+export function AttendanceCalendarLegend({
+  initialExpanded = false,
+}: {
+  initialExpanded?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(initialExpanded);
+  const legendListId = useId();
+  const primaryItems = ATTENDANCE_LEGEND_ITEMS.slice(0, ATTENDANCE_LEGEND_PRIMARY_COUNT);
+  const extraItems = ATTENDANCE_LEGEND_ITEMS.slice(ATTENDANCE_LEGEND_PRIMARY_COUNT);
+
+  return (
+    <section className="m-att-legend-card" aria-label="Calendar legend">
+      <div id={legendListId} className="m-att-legend-list">
+        <div className="m-att-legend-grid">
+          {primaryItems.map((item) => (
+            <span key={item.swatchClass} className="m-att-legend-item">
+              <i className={`m-att-legend-sq ${item.swatchClass}`} aria-hidden="true" />
+              <span>{item.label}</span>
+            </span>
+          ))}
+        </div>
+
+        <div
+          className={`m-att-legend-collapse ${expanded ? 'is-expanded' : ''}`}
+          aria-hidden={!expanded}
+        >
+          <div className="m-att-legend-collapse-inner">
+            <div className="m-att-legend-grid m-att-legend-extra-grid">
+              {extraItems.map((item) => (
+                <span key={item.swatchClass} className="m-att-legend-item">
+                  <i className={`m-att-legend-sq ${item.swatchClass}`} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="m-att-legend-divider" role="separator" />
+
+      <button
+        type="button"
+        className="m-att-legend-toggle"
+        aria-expanded={expanded}
+        aria-controls={legendListId}
+        onClick={() => setExpanded((prev) => !prev)}
+      >
+        <span>{expanded ? 'See less' : 'See more'}</span>
+        {expanded ? (
+          <ChevronUp size={16} aria-hidden="true" />
+        ) : (
+          <ChevronDown size={16} aria-hidden="true" />
+        )}
+      </button>
+    </section>
+  );
 }
 
 export function MobileAttendanceCalendar({
@@ -747,70 +832,7 @@ export function MobileAttendanceCalendar({
             </section>
           )}
 
-          <section className="m-att-legend-card" aria-label="Calendar legend">
-            <div className="m-att-legend-grid">
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-present" aria-hidden="true" />
-                <span>Present</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-late" aria-hidden="true" />
-                <span>Late</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-leave" aria-hidden="true" />
-                <span>Leave</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-half-day" aria-hidden="true" />
-                <span>Present + half day leave</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-late-half-day" aria-hidden="true" />
-                <span>Late + half day leave</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-half-day-present" aria-hidden="true" />
-                <span>Half day present only</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-lop" aria-hidden="true" />
-                <span>LOP</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-holiday" aria-hidden="true" />
-                <span>Holiday</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-sunday" aria-hidden="true" />
-                <span>Sunday (off)</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-sandwich-leave" aria-hidden="true" />
-                <span>Sandwich Sunday (leave)</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-sandwich-lop" aria-hidden="true" />
-                <span>Sandwich Sunday (LOP)</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-holiday-sandwich-leave" aria-hidden="true" />
-                <span>Holiday sandwich (leave)</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-holiday-sandwich-lop" aria-hidden="true" />
-                <span>Holiday sandwich (LOP)</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-today" aria-hidden="true" />
-                <span>Today (ring)</span>
-              </span>
-              <span className="m-att-legend-item">
-                <i className="m-att-legend-sq sq-absent" aria-hidden="true" />
-                <span>Absent (outlined)</span>
-              </span>
-            </div>
-          </section>
+          <AttendanceCalendarLegend />
 
           <section className="m-att-summary-card" aria-label="This month summary">
             <div className="m-att-summary-head">

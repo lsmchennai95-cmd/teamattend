@@ -22,7 +22,10 @@ import {
   getCalendarCellMarker,
   getCalendarCellPresentation,
 } from '@/features/attendance/utils/mobileCalendarMap';
-import { MobileAttendanceCalendar } from '@/features/attendance/components/MobileAttendanceCalendar';
+import {
+  AttendanceCalendarLegend,
+  MobileAttendanceCalendar,
+} from '@/features/attendance/components/MobileAttendanceCalendar';
 import { computeBalance } from '@/lib/balance';
 import {
   computeTraineeLeaveCredit,
@@ -355,8 +358,15 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
     );
 
     expect(html).toContain('is-cell-sandwich_lop');
-    expect(html).toContain('Sandwich Sunday (leave)');
-    expect(html).toContain('Sandwich Sunday (LOP)');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('See more');
+    const expandedLegendHtml = renderToStaticMarkup(
+      createElement(AttendanceCalendarLegend, { initialExpanded: true }),
+    );
+    expect(expandedLegendHtml).toContain('aria-expanded="true"');
+    expect(expandedLegendHtml).toContain('See less');
+    expect(expandedLegendHtml).toContain('Sandwich Sunday (leave)');
+    expect(expandedLegendHtml).toContain('Sandwich Sunday (LOP)');
     expect(SANDWICH_SUNDAY_STYLES.sandwich_leave).toMatchObject({
       background: '#F97316',
       color: '#431407',

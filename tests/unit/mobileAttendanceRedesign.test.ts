@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import {
+  ATTENDANCE_LEGEND_ITEMS,
+  ATTENDANCE_LEGEND_PRIMARY_COUNT,
+  AttendanceCalendarLegend,
+} from '@/features/attendance/components/MobileAttendanceCalendar';
 import { buildMobileAttendanceMonthMap } from '@/features/attendance/utils/mobileCalendarMap';
 import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
 import { istInstant } from '@/lib/time';
@@ -162,5 +169,68 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(detailSheet).not.toContain('You did not check out');
     expect(detailSheet).toContain('Auto check-out');
     expect(detailSheet).toContain('Request correction');
+  });
+
+  it('keeps Attendance legend collapsed to 2 items by default, toggles cleanly between 2 and all 15 items in exact order, and meets a11y & token rules', () => {
+    expect(ATTENDANCE_LEGEND_PRIMARY_COUNT).toBe(2);
+    expect(ATTENDANCE_LEGEND_ITEMS).toEqual([
+      { swatchClass: 'sq-present', label: 'Present' },
+      { swatchClass: 'sq-late', label: 'Late' },
+      { swatchClass: 'sq-leave', label: 'Leave' },
+      { swatchClass: 'sq-half-day', label: 'Present + half day leave' },
+      { swatchClass: 'sq-late-half-day', label: 'Late + half day leave' },
+      { swatchClass: 'sq-half-day-present', label: 'Half day present only' },
+      { swatchClass: 'sq-lop', label: 'LOP' },
+      { swatchClass: 'sq-holiday', label: 'Holiday' },
+      { swatchClass: 'sq-sunday', label: 'Sunday (off)' },
+      { swatchClass: 'sq-sandwich-leave', label: 'Sandwich Sunday (leave)' },
+      { swatchClass: 'sq-sandwich-lop', label: 'Sandwich Sunday (LOP)' },
+      { swatchClass: 'sq-holiday-sandwich-leave', label: 'Holiday sandwich (leave)' },
+      { swatchClass: 'sq-holiday-sandwich-lop', label: 'Holiday sandwich (LOP)' },
+      { swatchClass: 'sq-today', label: 'Today (ring)' },
+      { swatchClass: 'sq-absent', label: 'Absent (outlined)' },
+    ]);
+
+    const collapsedHtml = renderToStaticMarkup(createElement(AttendanceCalendarLegend));
+    const listIdMatch = collapsedHtml.match(/<div id="([^"]+)" class="m-att-legend-list">/);
+    expect(listIdMatch).not.toBeNull();
+    const listId = listIdMatch![1];
+
+    // Collapsed by default: primary grid holds only Present and Late, extra region hidden, real button has aria-expanded=false
+    const primarySection = collapsedHtml.split('<div class="m-att-legend-collapse')[0];
+    expect((primarySection.match(/class="m-att-legend-item"/g) ?? [])).toHaveLength(2);
+    expect(primarySection).toContain('Present');
+    expect(primarySection).toContain('Late');
+    expect(primarySection).not.toContain('Leave');
+    expect(collapsedHtml).toContain('class="m-att-legend-collapse " aria-hidden="true"');
+    expect(collapsedHtml).toContain(`<button type="button" class="m-att-legend-toggle" aria-expanded="false" aria-controls="${listId}"`);
+    expect(collapsedHtml).toContain('See more');
+    expect(collapsedHtml).not.toContain('See less');
+
+    // Expanded state: all 15 items visible, aria-expanded=true, button reads See less
+    const expandedHtml = renderToStaticMarkup(
+      createElement(AttendanceCalendarLegend, { initialExpanded: true }),
+    );
+    expect((expandedHtml.match(/class="m-att-legend-item"/g) ?? [])).toHaveLength(15);
+    expect(expandedHtml).toContain('class="m-att-legend-collapse is-expanded" aria-hidden="false"');
+    expect(expandedHtml).toContain('aria-expanded="true"');
+    expect(expandedHtml).toContain('See less');
+
+    const extractedLabels = [...expandedHtml.matchAll(/<i class="m-att-legend-sq [^"]+" aria-hidden="true"><\/i><span>([^<]+)<\/span>/g)].map(
+      (m) => m[1],
+    );
+    expect(extractedLabels).toEqual(ATTENDANCE_LEGEND_ITEMS.map((i) => i.label));
+
+    // CSS tokens, >= 44px button, #5b3fd6 text, focus ring, transition & reduced-motion
+    const css = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
+    expect(css).toMatch(/\.m-att-legend-toggle\s*\{[^}]*min-height:\s*44px;[^}]*color:\s*#5b3fd6;/s);
+    expect(css).toMatch(/\.m-att-legend-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid #5b3fd6;/s);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.m-att-legend-collapse,\s*\.m-att-legend-collapse\.is-expanded\s*\{\s*transition:\s*none;\s*\}/s);
+
+    // State must never be persisted (resets collapsed on every visit)
+    const calSrc = readFileSync(path.resolve('src/features/attendance/components/MobileAttendanceCalendar.tsx'), 'utf8');
+    expect(calSrc).toContain('<AttendanceCalendarLegend />');
+    expect(calSrc).not.toContain('localStorage');
+    expect(calSrc).not.toContain('sessionStorage');
   });
 });
