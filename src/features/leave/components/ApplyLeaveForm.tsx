@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2 } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { useToast } from '@/contexts/toastContext';
 import { useActiveLeaveTypes } from '@/features/leave/hooks/useLeave';
@@ -518,13 +517,6 @@ export function ApplyLeaveForm({
           {presentation.amberMessage}
         </div>
       )}
-
-      <div className="m-leave-instant-note">
-        <CheckCircle2 size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-        <span>
-          No approval needed. Your leave is applied instantly and shows in your calendar. Your manager is notified.
-        </span>
-      </div>
 
       {error && <Alert tone="error">{error}</Alert>}
 

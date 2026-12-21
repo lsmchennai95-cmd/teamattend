@@ -257,9 +257,8 @@ describe('Instant Leave UI Contracts (M05Y/M05U/M05V/M05W/M05X/M06O)', () => {
 
   it('wires instant apply, LOP submit label, cancel validation, and DayDetailSheet cancel CTA', () => {
     expect(applySheetSrc).toContain('ApplyLeaveForm');
-    expect(applyFormSrc.replace(/\s+/g, ' ')).toContain(
-      'No approval needed. Your leave is applied instantly and shows in your calendar. Your manager is notified.',
-    );
+    expect(applyFormSrc).not.toContain('m-leave-instant-note');
+    expect(applyFormSrc).not.toContain('No approval needed.');
     expect(applyFormSrc).toContain('buildLeaveApplyPresentation');
     expect(applyPresSrc).toContain('Submit as LOP');
     expect(cancelSheetSrc).toContain('Plan changed');

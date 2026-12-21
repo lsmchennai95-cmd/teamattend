@@ -8189,19 +8189,6 @@
   line-height: 1.45;
 }
 
-.m-leave-instant-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
-  border-radius: 14px;
-  padding: 10px 12px;
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
 .m-field-label {
   font-size: 12.5px;
   font-weight: 700;
