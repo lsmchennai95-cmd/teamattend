@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  buildMobileAttendanceDaysList,
   buildMobileAttendanceMonthMap,
   computeMonthlyAttendanceSummary,
+  computeWeeklyAttendanceOverview,
   COUNT_UNEXCUSED_ABSENCE_AS_LOP,
   getCalendarCellPresentation,
 } from '@/features/attendance/utils/mobileCalendarMap';
@@ -735,5 +737,222 @@ describe('Attendance summary cards, client LOP allocation, and full-colour calen
     expect(model.byDate.get('2026-12-09')?.cellTone).toBe('half_day');
     expect(model.lopDays).toBe(0);
     expect(model.summary.leave).toBe(1);
+  });
+
+  it('Week overview counts holiday_sandwich_leave/lop and sunday_sandwich_leave/lop identically to monthly summary', () => {
+    const holidayRows: WithId<Holiday>[] = [
+      {
+        id: 'h-xmas',
+        date: '2026-12-25',
+        name: 'Christmas Day',
+        type: 'government',
+        category: 'national',
+        isOptional: false,
+        approvalStatus: 'approved',
+        active: true,
+      },
+      {
+        id: 'h-eve',
+        date: '2027-01-01',
+        name: 'New Year',
+        type: 'government',
+        category: 'national',
+        isOptional: false,
+        approvalStatus: 'approved',
+        active: true,
+      },
+    ];
+    const hMap = holidayMap(holidayRows);
+    const weekDatesPaid = [
+      '2026-12-21',
+      '2026-12-22',
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+      '2026-12-26',
+      '2026-12-27',
+    ];
+
+    // Case 1 & 3: holiday_sandwich_leave (Fri Dec 25) + sunday_sandwich_leave (Sun Dec 27),
+    // tested with today = Dec 26 (Sun future) AND today = Dec 28 (Sun past).
+    const paidLeaveReq: WithId<LeaveRecord> = {
+      id: 'req-sat-paid',
+      employeeUid: 'emp-1',
+      startDate: '2026-12-26',
+      endDate: '2026-12-26',
+      leaveType: 'Full Day',
+      duration: 1,
+      reason: 'Casual leave',
+      status: 'approved',
+      dates: ['2026-12-26'],
+      dayDetails: [{ date: '2026-12-26', portion: 1, isLop: false }],
+    };
+    const paidDerived = [
+      {
+        id: 'd-hol-paid',
+        employeeId: 'emp-1',
+        policyVersionId: null,
+        chargeDate: '2026-12-25',
+        chargeKind: 'holiday_sandwich' as const,
+        portion: 1,
+        paidPortion: 1,
+        lopPortion: 0,
+        isLop: false,
+        sourceRequestIds: ['req-sat-paid'],
+        sourceAttendanceIds: [],
+        reasonCode: 'holiday_day_before',
+        reasonText: 'Leave after Christmas',
+        monthKey: '2026-12',
+        status: 'active' as const,
+      },
+      {
+        id: 'd-sun-paid',
+        employeeId: 'emp-1',
+        policyVersionId: null,
+        chargeDate: '2026-12-27',
+        chargeKind: 'sunday_sandwich' as const,
+        portion: 1,
+        paidPortion: 1,
+        lopPortion: 0,
+        isLop: false,
+        sourceRequestIds: ['req-sat-paid'],
+        sourceAttendanceIds: [],
+        reasonCode: 'sat_leave',
+        reasonText: 'Saturday leave sandwich',
+        monthKey: '2026-12',
+        status: 'active' as const,
+      },
+    ];
+
+    const paidDaysFutureSun = buildMobileAttendanceDaysList({
+      dates: weekDatesPaid,
+      today: '2026-12-26',
+      joiningDate: '2026-10-01',
+      attendanceRows: [
+        makeWorkedDay('2026-12-21'),
+        makeWorkedDay('2026-12-22'),
+        makeWorkedDay('2026-12-23'),
+        makeWorkedDay('2026-12-24'),
+      ],
+      leaveRows: [paidLeaveReq],
+      derivedDays: paidDerived,
+      earnedBalance: 4,
+      holidayRows,
+      holidaysMap: hMap,
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    expect(paidDaysFutureSun.find((d) => d.dateKey === '2026-12-25')?.cellTone).toBe('holiday_sandwich_leave');
+    expect(paidDaysFutureSun.find((d) => d.dateKey === '2026-12-27')?.cellTone).toBe('sandwich_leave');
+    expect(computeWeeklyAttendanceOverview(paidDaysFutureSun)).toEqual({
+      present: 4,
+      late: 0,
+      absent: 0,
+      leave: 3, // Sat 26 (1) + Fri 25 holiday sandwich (1) + Sun 27 sandwich even while upcoming (1)
+      holiday: 1,
+    });
+
+    // Case 2 & 4: holiday_sandwich_lop (Fri Dec 25, LOP) + sunday_sandwich_lop (Sun Dec 27, LOP)
+    // tested with today = Dec 28 (Sun past — previously LOP Sunday wrongly counted as Leave!).
+    const shortBalLeaveReq: WithId<LeaveRecord> = {
+      id: 'req-sat-short',
+      employeeUid: 'emp-1',
+      startDate: '2026-12-26',
+      endDate: '2026-12-26',
+      leaveType: 'Full Day',
+      duration: 1,
+      reason: 'Casual leave',
+      status: 'approved',
+      dates: ['2026-12-26'],
+      dayDetails: [{ date: '2026-12-26', portion: 1, isLop: false }],
+    };
+    const lopDerived = [
+      {
+        id: 'd-hol-lop',
+        employeeId: 'emp-1',
+        policyVersionId: null,
+        chargeDate: '2026-12-25',
+        chargeKind: 'holiday_sandwich' as const,
+        portion: 1,
+        paidPortion: 0,
+        lopPortion: 1,
+        isLop: true,
+        sourceRequestIds: ['req-sat-short'],
+        sourceAttendanceIds: [],
+        reasonCode: 'holiday_day_before',
+        reasonText: 'Leave after Christmas (LOP)',
+        monthKey: '2026-12',
+        status: 'active' as const,
+      },
+      {
+        id: 'd-sun-lop',
+        employeeId: 'emp-1',
+        policyVersionId: null,
+        chargeDate: '2026-12-27',
+        chargeKind: 'sunday_sandwich' as const,
+        portion: 1,
+        paidPortion: 0,
+        lopPortion: 1,
+        isLop: true,
+        sourceRequestIds: ['req-sat-short'],
+        sourceAttendanceIds: [],
+        reasonCode: 'sat_leave',
+        reasonText: 'Saturday leave sandwich (LOP)',
+        monthKey: '2026-12',
+        status: 'active' as const,
+      },
+    ];
+
+    const lopWeekDays = buildMobileAttendanceDaysList({
+      dates: weekDatesPaid,
+      today: '2026-12-28',
+      joiningDate: '2026-10-01',
+      attendanceRows: [
+        makeWorkedDay('2026-12-21'),
+        makeWorkedDay('2026-12-22'),
+        makeWorkedDay('2026-12-23'),
+        makeWorkedDay('2026-12-24'),
+      ],
+      leaveRows: [shortBalLeaveReq],
+      derivedDays: lopDerived,
+      earnedBalance: 1,
+      holidayRows,
+      holidaysMap: hMap,
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    expect(lopWeekDays.find((d) => d.dateKey === '2026-12-25')?.cellTone).toBe('holiday_sandwich_lop');
+    expect(lopWeekDays.find((d) => d.dateKey === '2026-12-27')?.cellTone).toBe('sandwich_lop');
+    expect(computeWeeklyAttendanceOverview(lopWeekDays)).toEqual({
+      present: 4,
+      late: 0,
+      absent: 0,
+      leave: 1, // Only Sat 26 paid leave counts; LOP holiday (0) and LOP Sunday (0) never count as Leave
+      holiday: 1,
+    });
+
+    // Monthly summary exact parity check across all working/derived/sandwich scenarios
+    const mixedMonth = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-28',
+      joiningDate: '2026-10-01',
+      attendanceRows: [
+        makeWorkedDay('2026-12-21'),
+        makeWorkedDay('2026-12-22', '10:35', '19:00', true),
+        makeWorkedDay('2026-12-23'),
+        makeWorkedDay('2026-12-24'),
+      ],
+      leaveRows: [shortBalLeaveReq],
+      derivedDays: lopDerived,
+      earnedBalance: 1,
+      holidayRows,
+      holidaysMap: hMap,
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    const fullMonthAsOverview = computeWeeklyAttendanceOverview(mixedMonth.days);
+    expect({
+      present: fullMonthAsOverview.present,
+      late: fullMonthAsOverview.late,
+      leave: fullMonthAsOverview.leave,
+      absent: fullMonthAsOverview.absent,
+    }).toEqual(mixedMonth.summary);
   });
 });

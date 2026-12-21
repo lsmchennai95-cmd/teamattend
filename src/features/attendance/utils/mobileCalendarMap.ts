@@ -129,6 +129,7 @@ export interface MobileCalendarDayEntry {
   isLate: boolean;
   lateMinutes: number;
   shiftLabel: string;
+  paidLeavePortion?: number;
 }
 
 export interface MobileCalendarOutsideCell {
@@ -432,6 +433,120 @@ function computeMonthlySummaryFromMaps(params: {
     lopDays,
     attendancePct,
   };
+}
+
+export interface WeeklyAttendanceOverview {
+  present: number;
+  late: number;
+  absent: number;
+  leave: number;
+  holiday: number;
+}
+
+function fallbackDayPaidLeavePortion(d: MobileCalendarDayEntry): number {
+  const isMandatoryOff = d.isSunday || (d.kind === 'holiday' && !d.holiday?.isOptional);
+  if (isMandatoryOff) {
+    if (d.derivedCharge) {
+      return d.derivedCharge.status === 'active' && d.derivedCharge.paidPortion > 0
+        ? d.derivedCharge.paidPortion
+        : 0;
+    }
+    if (d.cellTone === 'holiday_sandwich_leave' || d.cellTone === 'sandwich_leave') {
+      return 1;
+    }
+    return 0;
+  }
+
+  if (d.cellTone === 'lop' || d.cellTone === 'sandwich_lop' || d.cellTone === 'holiday_sandwich_lop') {
+    return 0;
+  }
+
+  let total = 0;
+  if (d.leave && (d.leave.status === 'approved' || d.leave.status === 'recorded')) {
+    const reqPortion = d.leave.leaveType === 'Half Day' || d.leave.duration === 0.5 ? 0.5 : 1;
+    total += Math.max(0, reqPortion - d.lopPortion);
+  } else if (d.dotKind === 'approved_leave' && !d.isLopDay) {
+    total += d.halfDayVisual ? 0.5 : 1;
+  }
+
+  if (d.derivedCharge && d.derivedCharge.status === 'active' && d.derivedCharge.paidPortion > 0) {
+    total += d.derivedCharge.paidPortion;
+  }
+
+  return Math.round(total * 100) / 100;
+}
+
+/**
+ * Aggregates Weekly overview counts using the exact same counting rules as
+ * `computeMonthlyAttendanceSummary` / "This Month Summary":
+ * - Any paid portion from requested leave or active derived charge (holiday sandwich,
+ *   sunday sandwich, late penalty) adds to `leave` even on upcoming days in the period.
+ * - A LOP-charged day (paid portion = 0, e.g. holiday_sandwich_lop / sunday_sandwich_lop / lop)
+ *   never counts as Leave.
+ * - Off days (Sundays and mandatory holidays) never count as present, late, or absent.
+ */
+export function computeWeeklyAttendanceOverview(
+  days: readonly MobileCalendarDayEntry[],
+): WeeklyAttendanceOverview {
+  const acc: WeeklyAttendanceOverview = {
+    present: 0,
+    late: 0,
+    absent: 0,
+    leave: 0,
+    holiday: 0,
+  };
+
+  for (const d of days) {
+    if (d.kind === 'holiday') {
+      acc.holiday += 1;
+    }
+
+    const paidLeave =
+      typeof d.paidLeavePortion === 'number' ? d.paidLeavePortion : fallbackDayPaidLeavePortion(d);
+    if (paidLeave > 0) {
+      acc.leave += paidLeave;
+    }
+
+    const isOffDay = d.isSunday || (d.kind === 'holiday' && !d.holiday?.isOptional);
+    if (isOffDay || d.isFuture) {
+      continue;
+    }
+
+    const approvedLeavePortion =
+      d.leave && (d.leave.status === 'approved' || d.leave.status === 'recorded')
+        ? d.leave.leaveType === 'Half Day' || d.leave.duration === 0.5
+          ? 0.5
+          : 1
+        : 0;
+
+    if (approvedLeavePortion >= 1) {
+      continue;
+    }
+
+    const hasWorked =
+      d.kind === 'worked'
+        ? d.attendance
+          ? Boolean(d.attendance.clockInAt)
+          : true
+        : d.dotKind === 'present' || d.dotKind === 'late';
+
+    if (hasWorked) {
+      acc.present += 1;
+      const isLateDay =
+        approvedLeavePortion > 0 ? false : d.dotKind === 'late' || d.isLate || Boolean(d.attendance?.isLate);
+      if (isLateDay) {
+        acc.late += 1;
+      }
+      continue;
+    }
+
+    if (approvedLeavePortion === 0 && !d.isToday && d.dotKind === 'absent') {
+      acc.absent += 1;
+    }
+  }
+
+  acc.leave = Math.round(acc.leave * 100) / 100;
+  return acc;
 }
 
 function collectOffDatesForLop(params: {
@@ -1118,10 +1233,14 @@ function buildSingleCalendarDayEntry(params: {
   relatedLeaves?: WithId<LeaveRecord>[];
   att?: WithId<Attendance>;
   lopPortion?: number;
+  paidLeavePortion?: number;
   holidaysMap: HolidayMap;
   config: OfficeConfig;
 }): MobileCalendarDayEntry {
-  return withResolvedCellVisual(buildRawCalendarDayEntry(params), params.lopPortion ?? 0);
+  return {
+    ...withResolvedCellVisual(buildRawCalendarDayEntry(params), params.lopPortion ?? 0),
+    paidLeavePortion: params.paidLeavePortion ?? 0,
+  };
 }
 
 function indexLinkedDerivedByRequestId(
@@ -1180,8 +1299,9 @@ export function buildMobileAttendanceDaysList(params: {
 
   const years = [...new Set(dates.map((d) => Number(d.slice(0, 4))))];
   const lopByDate = new Map<string, number>();
+  const paidByDate = new Map<string, number>();
   for (const yr of years) {
-    const { lopByDate: yearMap } = computeYearLeaveAllocation({
+    const { lopByDate: yearLop, paidByDate: yearPaid } = computeYearLeaveAllocation({
       year: yr,
       today,
       joiningDate,
@@ -1195,10 +1315,12 @@ export function buildMobileAttendanceDaysList(params: {
       leaveByDate,
       config,
     });
-    for (const [k, v] of yearMap.entries()) lopByDate.set(k, v);
+    for (const [k, v] of yearLop.entries()) lopByDate.set(k, v);
+    for (const [k, v] of yearPaid.entries()) paidByDate.set(k, v);
   }
 
   return dates.map((dateKey) => {
+    const hInfo = holidayByDate.get(dateKey);
     const dc = derivedByDate.get(dateKey);
     const lv = leaveByDate.get(dateKey);
     const linkedDerivedCharges = lv ? linkedByReqId.get(lv.id) : undefined;
@@ -1207,17 +1329,28 @@ export function buildMobileAttendanceDaysList(params: {
           .map((id) => allLeaveById.get(id))
           .filter((x): x is WithId<LeaveRecord> => Boolean(x))
       : undefined;
+    const weekday = weekdayOfKey(dateKey);
+    const sched = config.schedule[weekday];
+    const isWeeklyOff = weekday === 0 || !sched?.working;
+    const hasMandatoryHoliday = Boolean((hInfo && !hInfo.isOptional) || holidaysMap.has(dateKey));
+    const isOffDay = isWeeklyOff || hasMandatoryHoliday;
+    const paidLeavePortion = isOffDay
+      ? dc && dc.status === 'active' && dc.paidPortion > 0
+        ? dc.paidPortion
+        : 0
+      : paidByDate.get(dateKey) ?? 0;
     return buildSingleCalendarDayEntry({
       dateKey,
       today,
       joiningDate,
-      holiday: holidayByDate.get(dateKey),
+      holiday: hInfo,
       leave: lv,
       derivedCharge: dc,
       linkedDerivedCharges,
       relatedLeaves,
       att: attendanceByDate.get(dateKey),
       lopPortion: lopByDate.get(dateKey) ?? 0,
+      paidLeavePortion,
       holidaysMap,
       config,
     });
@@ -1312,6 +1445,17 @@ export function buildMobileAttendanceMonthMap(params: {
           .filter((x): x is WithId<LeaveRecord> => Boolean(x))
       : undefined;
 
+    const weekday = weekdayOfKey(dateKey);
+    const sched = config.schedule[weekday];
+    const isWeeklyOff = weekday === 0 || !sched?.working;
+    const hasMandatoryHoliday = Boolean((hInfo && !hInfo.isOptional) || holidaysMap.has(dateKey));
+    const isOffDay = isWeeklyOff || hasMandatoryHoliday;
+    const paidLeavePortion = isOffDay
+      ? dc && dc.status === 'active' && dc.paidPortion > 0
+        ? dc.paidPortion
+        : 0
+      : paidByDate.get(dateKey) ?? 0;
+
     const entry = buildSingleCalendarDayEntry({
       dateKey,
       today,
@@ -1323,6 +1467,7 @@ export function buildMobileAttendanceMonthMap(params: {
       relatedLeaves,
       att: attendanceByDate.get(dateKey),
       lopPortion: lopByDate.get(dateKey) ?? 0,
+      paidLeavePortion,
       holidaysMap,
       config,
     });

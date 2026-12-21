@@ -1646,6 +1646,10 @@
   background: #fff6e8;
 }
 
+.m-hstat-card.tone-late {
+  background: var(--ta-m-late-bg);
+}
+
 .m-hstat-head {
   display: flex;
   align-items: center;
@@ -1671,6 +1675,10 @@
 
 .m-hstat-card.tone-peach .m-hstat-ico {
   color: #b45309;
+}
+
+.m-hstat-card.tone-late .m-hstat-ico {
+  color: var(--ta-m-late-fg);
 }
 
 .m-stat-mini-ring {
@@ -6007,6 +6015,10 @@
   background: linear-gradient(180deg, #fff8ec 0%, #ffefd9 100%);
 }
 
+.m-home-page.theme-christmas .m-hstat-card.tone-late {
+  background: linear-gradient(180deg, #fefce8 0%, var(--ta-m-late-bg) 100%);
+}
+
 .m-home-page.theme-christmas .m-hstat-head {
   position: relative;
   z-index: 1;
@@ -6043,6 +6055,10 @@
 
 .m-home-page.theme-christmas .m-hstat-card.tone-peach .m-hstat-ico {
   color: #b45309;
+}
+
+.m-home-page.theme-christmas .m-hstat-card.tone-late .m-hstat-ico {
+  color: var(--ta-m-late-fg);
 }
 
 .m-home-page.theme-christmas .m-stat-mini-ring {

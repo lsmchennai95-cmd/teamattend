@@ -427,7 +427,7 @@ export default function EmployeeHomeMobile() {
           <StatCard
             to={`/employee/attendance?month=${currentMonth}`}
             label="Late Count"
-            tone="peach"
+            tone="late"
             icon={<Clock3 size={15} />}
             value={String(lateCount)}
             total={String(freeAllowance)}

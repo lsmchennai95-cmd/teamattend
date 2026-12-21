@@ -12,7 +12,10 @@ import {
 } from 'lucide-react';
 import { StatusChip } from '@/components/mobile';
 import { formatDate, formatDuration, formatTime } from '@/utils/date';
-import type { MobileCalendarDayEntry } from '../utils/mobileCalendarMap';
+import {
+  computeWeeklyAttendanceOverview,
+  type MobileCalendarDayEntry,
+} from '../utils/mobileCalendarMap';
 import { HolidayCategoryIcon } from './HolidayIcons';
 
 const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -96,21 +99,7 @@ export function MobileAttendanceWeekView({
 
   const selected = days.find((d) => d.dateKey === selectedDate) ?? days[0] ?? null;
 
-  const overview = days.reduce(
-    (acc, d) => {
-      if (d.kind === 'holiday') acc.holiday += 1;
-      if (!d.isFuture) {
-        if (d.dotKind === 'present') acc.present += 1;
-        else if (d.dotKind === 'late') {
-          acc.present += 1;
-          acc.late += 1;
-        } else if (d.dotKind === 'approved_leave') acc.leave += 1;
-        else if (d.dotKind === 'absent') acc.absent += 1;
-      }
-      return acc;
-    },
-    { present: 0, late: 0, absent: 0, leave: 0, holiday: 0 },
-  );
+  const overview = computeWeeklyAttendanceOverview(days);
 
   const onTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;

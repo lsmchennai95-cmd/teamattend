@@ -56,7 +56,7 @@ export function StatCard({
 }: {
   to: string;
   label: string;
-  tone?: 'default' | 'lavender' | 'peach';
+  tone?: 'default' | 'lavender' | 'peach' | 'late';
   icon: ReactNode;
   ringPercent?: number;
   value: string;
