@@ -405,6 +405,44 @@ describe('Leave page redesign — model, grouping & component', () => {
     expect(topHtml).toContain('Reason · Festival travel');
     expect(topHtml).toContain('No leave planned. Next credit +1 day on 1 Jan.');
     expect(topHtml).not.toContain('req-canc');
+    // Only one active filter tablist is exposed at a time (no duplicate filter bar)
+    expect(topHtml.match(/role="tablist" aria-label="Filter leave requests"/g)).toHaveLength(1);
+    expect(topHtml).toContain('leave-sticky-filter-upcoming');
+    expect(topHtml).toContain('m-leave-filter-anchor is-docked');
+
+    const unscrolledHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MobileLeaveProductView, {
+          today: '2026-12-21',
+          currentYear: 2026,
+          avail: 1,
+          usedTotal: 2,
+          earnedTotal: 3,
+          trainee: null,
+          leaveRequests: [reqSat, reqCanc],
+          derivedDays,
+          derivedReadable: true,
+          leaveTypeById: DEFAULT_TYPES,
+          canApply: true,
+          loading: false,
+          balanceLoading: false,
+          noPolicyAssigned: false,
+          error: null,
+          balanceError: null,
+          onRetry: noop,
+          onRetryBalance: noop,
+          onRefresh: noop,
+          onOpenApply: noop,
+          onSelectDetail: noop,
+          onSelectCancel: noop,
+        }),
+      ),
+    );
+    expect(unscrolledHtml.match(/role="tablist" aria-label="Filter leave requests"/g)).toHaveLength(1);
+    expect(unscrolledHtml).not.toContain('leave-sticky-filter-upcoming');
+    expect(unscrolledHtml).toContain('leave-filter-upcoming');
 
     const cancelledHtml = renderToStaticMarkup(
       createElement(

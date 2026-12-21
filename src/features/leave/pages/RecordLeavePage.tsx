@@ -124,11 +124,15 @@ export function MobileLeaveProductView({
   const [activeTab, setActiveTab] = useState<'applied' | 'credits'>('applied');
   const [activeFilter, setActiveFilter] = useState<LeaveFilterTab>(initialFilter);
   const [isScrolled, setIsScrolled] = useState(forceScrolled);
+  const [isFiltersDocked, setIsFiltersDocked] = useState(forceScrolled);
   const heroWrapRef = useRef<HTMLDivElement | null>(null);
+  const filterWrapRef = useRef<HTMLDivElement | null>(null);
+  const stickyTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (forceScrolled) {
       setIsScrolled(true);
+      setIsFiltersDocked(true);
       return;
     }
     const checkScroll = () => {
@@ -139,11 +143,24 @@ export function MobileLeaveProductView({
       } else {
         setIsScrolled(window.scrollY > 190);
       }
+
+      const filterEl = filterWrapRef.current;
+      if (filterEl) {
+        const stickyBottom = stickyTopRef.current?.getBoundingClientRect().bottom ?? 58;
+        const dockThreshold = Math.max(52, stickyBottom + 6);
+        setIsFiltersDocked(filterEl.getBoundingClientRect().top <= dockThreshold);
+      } else {
+        setIsFiltersDocked(false);
+      }
     };
     checkScroll();
-    window.addEventListener('scroll', checkScroll, { passive: true });
-    return () => window.removeEventListener('scroll', checkScroll);
-  }, [forceScrolled]);
+    window.addEventListener('scroll', checkScroll, { passive: true, capture: true });
+    window.addEventListener('resize', checkScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', checkScroll, { capture: true });
+      window.removeEventListener('resize', checkScroll);
+    };
+  }, [forceScrolled, activeTab]);
 
   const nextCreditShort = trainee ? formatDate(trainee.nextCreditDate, 'D MMM') : null;
   const hero = formatLeavePageHeroDisplay({
@@ -247,8 +264,12 @@ export function MobileLeaveProductView({
 
   const availChipLabel = `${fmt(avail)} ${Math.abs(avail) === 1 ? 'day' : 'days'} left`;
 
-  const renderFilterChips = (idPrefix: string) => (
-    <div className="m-leave-filter-row" role="tablist" aria-label="Filter leave requests">
+  const renderFilterChips = (idPrefix: string, inactive = false) => (
+    <div
+      className="m-leave-filter-row"
+      role={inactive ? undefined : 'tablist'}
+      aria-label={inactive ? undefined : 'Filter leave requests'}
+    >
       {(
         [
           { key: 'upcoming', label: 'Upcoming', count: buckets.upcoming.length },
@@ -261,8 +282,9 @@ export function MobileLeaveProductView({
           <button
             key={tab.key}
             type="button"
-            role="tab"
-            aria-selected={selected}
+            role={inactive ? undefined : 'tab'}
+            aria-selected={inactive ? undefined : selected}
+            tabIndex={inactive ? -1 : undefined}
             className={`m-leave-filter-chip ${selected ? 'is-active' : ''}`}
             onClick={() => setActiveFilter(tab.key)}
             data-testid={`${idPrefix}-${tab.key}`}
@@ -399,13 +421,13 @@ export function MobileLeaveProductView({
           data-testid="leave-sticky-bar"
         >
           <div className="m-leave-sticky-inner">
-            <div className="m-leave-sticky-top">
+            <div ref={stickyTopRef} className="m-leave-sticky-top">
               <strong className="m-leave-sticky-title">Leave</strong>
               <span className="m-leave-sticky-pill" data-testid="leave-sticky-avail">
                 {availChipLabel}
               </span>
             </div>
-            {renderFilterChips('leave-sticky-filter')}
+            {isScrolled && isFiltersDocked && renderFilterChips('leave-sticky-filter', false)}
           </div>
         </div>
       )}
@@ -608,7 +630,13 @@ export function MobileLeaveProductView({
             </div>
           </article>
 
-          {renderFilterChips('leave-filter')}
+          <div
+            ref={filterWrapRef}
+            className={`m-leave-filter-anchor ${isScrolled && isFiltersDocked ? 'is-docked' : ''}`}
+            aria-hidden={isScrolled && isFiltersDocked}
+          >
+            {renderFilterChips('leave-filter', isScrolled && isFiltersDocked)}
+          </div>
 
           {error && <InlineError message={error} onRetry={onRetry} />}
 
