@@ -8,7 +8,14 @@ import {
   sumLopDaysForMonth,
 } from '@/lib/traineeLeave';
 import type { WithId } from '@/services/supabase/realtime';
-import type { Attendance, Holiday, HolidayCategory, LeaveRecord, TamilCalendarDay } from '@/types';
+import type {
+  Attendance,
+  DerivedLeaveDay,
+  Holiday,
+  HolidayCategory,
+  LeaveRecord,
+  TamilCalendarDay,
+} from '@/types';
 import { toJsDate } from '@/utils/date';
 
 export { COUNT_UNEXCUSED_ABSENCE_AS_LOP };
@@ -26,6 +33,8 @@ export type CalendarDotKind =
 export type CalendarCellTone =
   | 'holiday'
   | 'lop'
+  | 'sandwich_leave'
+  | 'sandwich_lop'
   | 'leave'
   | 'pending_leave'
   | 'late_half_day'
@@ -70,6 +79,8 @@ export interface MobileCalendarDayEntry {
   summaryLabel: string;
   holiday?: MobileCalendarHolidayInfo;
   leave?: WithId<LeaveRecord>;
+  derivedCharge?: WithId<DerivedLeaveDay>;
+  relatedLeaves?: WithId<LeaveRecord>[];
   attendance?: WithId<Attendance>;
   workingMinutes: number;
   isLate: boolean;
@@ -528,6 +539,17 @@ function resolveCellTone(raw: RawMobileCalendarDayEntry, rawLopPortion: number):
   isLopDay: boolean;
   lopPortion: number;
 } {
+  if (
+    raw.derivedCharge &&
+    raw.derivedCharge.status === 'active' &&
+    (raw.derivedCharge.chargeKind === 'sunday_sandwich' || raw.derivedCharge.chargeKind === 'holiday_sandwich')
+  ) {
+    const dc = raw.derivedCharge;
+    if (dc.lopPortion > 0) {
+      return { cellTone: 'sandwich_lop', isLopDay: true, lopPortion: dc.lopPortion };
+    }
+    return { cellTone: 'sandwich_leave', isLopDay: false, lopPortion: 0 };
+  }
   if (raw.holiday) {
     return { cellTone: 'holiday', isLopDay: false, lopPortion: 0 };
   }
@@ -588,11 +610,13 @@ function buildRawCalendarDayEntry(params: {
   joiningDate?: string;
   holiday?: MobileCalendarHolidayInfo;
   leave?: WithId<LeaveRecord>;
+  derivedCharge?: WithId<DerivedLeaveDay>;
+  relatedLeaves?: WithId<LeaveRecord>[];
   att?: WithId<Attendance>;
   holidaysMap: HolidayMap;
   config: OfficeConfig;
 }): RawMobileCalendarDayEntry {
-  const { dateKey, today, joiningDate, holiday, leave, att, holidaysMap, config } = params;
+  const { dateKey, today, joiningDate, holiday, leave, derivedCharge, relatedLeaves, att, holidaysMap, config } = params;
   const workedAtt = att && att.clockInAt ? att : undefined;
   const dayNumber = Number(dateKey.slice(8, 10));
   const isToday = dateKey === today;
@@ -656,6 +680,8 @@ function buildRawCalendarDayEntry(params: {
       summaryLabel: `${holiday.holidayType === 'company' ? 'Company' : 'Government'} holiday: ${holiday.name}`,
       holiday,
       leave,
+      derivedCharge,
+      relatedLeaves,
       attendance: att,
       workingMinutes: evaluated.workingMinutes,
       isLate: false,
@@ -679,6 +705,8 @@ function buildRawCalendarDayEntry(params: {
       summaryLabel: `Optional holiday: ${holiday.name}`,
       holiday,
       leave,
+      derivedCharge,
+      relatedLeaves,
       attendance: att,
       workingMinutes: evaluated.workingMinutes,
       isLate: false,
@@ -845,6 +873,8 @@ function buildRawCalendarDayEntry(params: {
       summaryLabel: late ? 'Late' : evaluated.status ?? workedAtt.status,
       holiday,
       leave,
+      derivedCharge,
+      relatedLeaves,
       attendance: workedAtt,
       workingMinutes: evaluated.workingMinutes || workedAtt.workingMinutes,
       isLate: late,
@@ -860,12 +890,14 @@ function buildRawCalendarDayEntry(params: {
       isToday,
       isFuture,
       isSunday: true,
-      kind: 'weekly_off',
-      dotKind: null,
-      indicators: [],
-      tint: null,
-      summaryLabel: 'Weekly off',
+      kind: derivedCharge ? 'leave' : 'weekly_off',
+      dotKind: derivedCharge ? 'approved_leave' : null,
+      indicators: derivedCharge ? ['approved_leave'] : [],
+      tint: derivedCharge ? 'indigo' : null,
+      summaryLabel: derivedCharge ? 'Sunday sandwich' : 'Weekly off',
       holiday,
+      derivedCharge,
+      relatedLeaves,
       workingMinutes: 0,
       isLate: false,
       lateMinutes: 0,
@@ -913,12 +945,26 @@ function buildRawCalendarDayEntry(params: {
   };
 }
 
+function indexDerivedMap(rows: readonly WithId<DerivedLeaveDay>[]): Map<string, WithId<DerivedLeaveDay>> {
+  const map = new Map<string, WithId<DerivedLeaveDay>>();
+  for (const d of rows) {
+    if (d.status !== 'active') continue;
+    const prev = map.get(d.chargeDate);
+    if (!prev || d.chargeKind !== 'late_penalty') {
+      map.set(d.chargeDate, d);
+    }
+  }
+  return map;
+}
+
 function buildSingleCalendarDayEntry(params: {
   dateKey: string;
   today: string;
   joiningDate?: string;
   holiday?: MobileCalendarHolidayInfo;
   leave?: WithId<LeaveRecord>;
+  derivedCharge?: WithId<DerivedLeaveDay>;
+  relatedLeaves?: WithId<LeaveRecord>[];
   att?: WithId<Attendance>;
   lopPortion?: number;
   holidaysMap: HolidayMap;
@@ -937,6 +983,7 @@ export function buildMobileAttendanceDaysList(params: {
   attendanceRows: WithId<Attendance>[];
   leaveRows: WithId<LeaveRecord>[];
   allLeaveRows?: WithId<LeaveRecord>[];
+  derivedDays?: WithId<DerivedLeaveDay>[];
   earnedBalance?: number | null;
   nonCountingLeaveTypeIds?: ReadonlySet<string>;
   holidayRows: WithId<Holiday>[];
@@ -950,6 +997,7 @@ export function buildMobileAttendanceDaysList(params: {
     attendanceRows,
     leaveRows,
     allLeaveRows,
+    derivedDays = [],
     earnedBalance,
     nonCountingLeaveTypeIds,
     holidayRows,
@@ -959,6 +1007,9 @@ export function buildMobileAttendanceDaysList(params: {
   const holidayByDate = indexHolidayMap(holidayRows);
   const leaveByDate = indexLeaveMap(leaveRows);
   const attendanceByDate = indexAttendanceMap(attendanceRows);
+  const derivedByDate = indexDerivedMap(derivedDays);
+  const allLeaveById = new Map<string, WithId<LeaveRecord>>();
+  for (const r of allLeaveRows ?? leaveRows) allLeaveById.set(r.id, r);
 
   const years = [...new Set(dates.map((d) => Number(d.slice(0, 4))))];
   const lopByDate = new Map<string, number>();
@@ -978,26 +1029,39 @@ export function buildMobileAttendanceDaysList(params: {
     });
     for (const [k, v] of yearMap.entries()) lopByDate.set(k, v);
   }
+  for (const d of derivedByDate.values()) {
+    if (d.lopPortion > 0) {
+      lopByDate.set(d.chargeDate, Math.round(((lopByDate.get(d.chargeDate) ?? 0) + d.lopPortion) * 100) / 100);
+    }
+  }
 
-  return dates.map((dateKey) =>
-    buildSingleCalendarDayEntry({
+  return dates.map((dateKey) => {
+    const dc = derivedByDate.get(dateKey);
+    const relatedLeaves = dc
+      ? dc.sourceRequestIds
+          .map((id) => allLeaveById.get(id))
+          .filter((x): x is WithId<LeaveRecord> => Boolean(x))
+      : undefined;
+    return buildSingleCalendarDayEntry({
       dateKey,
       today,
       joiningDate,
       holiday: holidayByDate.get(dateKey),
       leave: leaveByDate.get(dateKey),
+      derivedCharge: dc,
+      relatedLeaves,
       att: attendanceByDate.get(dateKey),
       lopPortion: lopByDate.get(dateKey) ?? 0,
       holidaysMap,
       config,
-    }),
-  );
+    });
+  });
 }
 
 /**
  * Builds one YYYY-MM-DD map combining attendance, employee leave requests (approved + pending),
- * and holidays (government / company / optional) with priority:
- * Holiday > LOP > Full leave > Late + half day > Half day > Late > Present.
+ * derived sandwich charges, and holidays with priority:
+ * Holiday > Derived Sandwich > LOP > Full leave > Late + half day > Half day > Late > Present.
  */
 export function buildMobileAttendanceMonthMap(params: {
   month: string;
@@ -1006,6 +1070,7 @@ export function buildMobileAttendanceMonthMap(params: {
   attendanceRows: WithId<Attendance>[];
   leaveRows: WithId<LeaveRecord>[];
   allLeaveRows?: WithId<LeaveRecord>[];
+  derivedDays?: WithId<DerivedLeaveDay>[];
   earnedBalance?: number | null;
   nonCountingLeaveTypeIds?: ReadonlySet<string>;
   holidayRows: WithId<Holiday>[];
@@ -1019,6 +1084,7 @@ export function buildMobileAttendanceMonthMap(params: {
     attendanceRows,
     leaveRows,
     allLeaveRows,
+    derivedDays = [],
     earnedBalance,
     nonCountingLeaveTypeIds,
     holidayRows,
@@ -1034,6 +1100,9 @@ export function buildMobileAttendanceMonthMap(params: {
   const holidayByDate = indexHolidayMap(holidayRows);
   const leaveByDate = indexLeaveMap(leaveRows);
   const attendanceByDate = indexAttendanceMap(attendanceRows);
+  const derivedByDate = indexDerivedMap(derivedDays);
+  const allLeaveById = new Map<string, WithId<LeaveRecord>>();
+  for (const r of allLeaveRows ?? leaveRows) allLeaveById.set(r.id, r);
   const approvedLeaveByDate = indexApprovedLeavePortionMap(leaveRows);
   const lopByDate = computeYearLopMap({
     year: y,
@@ -1049,6 +1118,17 @@ export function buildMobileAttendanceMonthMap(params: {
     leaveByDate,
     config,
   });
+  for (const d of derivedByDate.values()) {
+    if (d.lopPortion > 0) {
+      lopByDate.set(d.chargeDate, Math.round(((lopByDate.get(d.chargeDate) ?? 0) + d.lopPortion) * 100) / 100);
+    }
+    if (d.paidPortion > 0 && d.chargeDate.startsWith(`${month}-`)) {
+      approvedLeaveByDate.set(
+        d.chargeDate,
+        Math.round(((approvedLeaveByDate.get(d.chargeDate) ?? 0) + d.paidPortion) * 100) / 100,
+      );
+    }
+  }
 
   const days: MobileCalendarDayEntry[] = [];
   const gridCells: MobileCalendarGridCell[] = [];
@@ -1066,6 +1146,12 @@ export function buildMobileAttendanceMonthMap(params: {
   for (let i = 1; i <= daysInMonth; i += 1) {
     const dateKey = `${month}-${String(i).padStart(2, '0')}`;
     const hInfo = holidayByDate.get(dateKey);
+    const dc = derivedByDate.get(dateKey);
+    const relatedLeaves = dc
+      ? dc.sourceRequestIds
+          .map((id) => allLeaveById.get(id))
+          .filter((x): x is WithId<LeaveRecord> => Boolean(x))
+      : undefined;
 
     const entry = buildSingleCalendarDayEntry({
       dateKey,
@@ -1073,6 +1159,8 @@ export function buildMobileAttendanceMonthMap(params: {
       joiningDate,
       holiday: hInfo,
       leave: leaveByDate.get(dateKey),
+      derivedCharge: dc,
+      relatedLeaves,
       att: attendanceByDate.get(dateKey),
       lopPortion: lopByDate.get(dateKey) ?? 0,
       holidaysMap,

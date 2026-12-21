@@ -41,6 +41,12 @@ const MonthClosePage = lazy(() => import('@/features/ledger/pages/MonthClosePage
 const AdminAttendancePage = lazy(() => import('@/features/attendance/pages/AdminAttendancePage'));
 const AdminLeaveRecordsPage = lazy(() => import('@/features/leave/pages/AdminLeaveRecordsPage'));
 const LeavePoliciesPage = lazy(() => import('@/features/policies/pages/LeavePoliciesPage'));
+const CompanyLeavePolicySettingsPage = lazy(
+  () => import('@/features/policies/pages/CompanyLeavePolicySettingsPage'),
+);
+const CompanyLeavePolicyHistoryPage = lazy(
+  () => import('@/features/policies/pages/CompanyLeavePolicyHistoryPage'),
+);
 const OfficeSettingsPage = lazy(() => import('@/features/settings/pages/OfficeSettingsPage'));
 const ReportsPage = lazy(() => import('@/features/reports/pages/ReportsPage'));
 const AuditLogsPage = lazy(() => import('@/features/audit/pages/AuditLogsPage'));
@@ -95,6 +101,8 @@ export function AppRouter() {
           <Route path="leave-records" element={<AdminLeaveRecordsPage />} />
           <Route path="leave-policies" element={<LeavePoliciesPage />} />
           <Route path="office-settings" element={<OfficeSettingsPage />} />
+          <Route path="settings/leave-policy" element={<CompanyLeavePolicySettingsPage />} />
+          <Route path="settings/leave-policy/history" element={<CompanyLeavePolicyHistoryPage />} />
           <Route path="holidays" element={<HolidaysPage />} />
           <Route element={<RequireCapability cap="closeMonth" />}>
             <Route path="month-close" element={<MonthClosePage />} />

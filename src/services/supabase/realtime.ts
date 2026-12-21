@@ -3,10 +3,21 @@ import { requireSupabase, supabase } from './client';
 export type Unsubscribe = () => void;
 export type WithId<T> = T & { id: string };
 
-export function toServiceError(error: unknown, fallback = 'Operation failed.'): Error {
-  if (error instanceof Error) return error;
+export interface ServiceError extends Error {
+  code?: string;
+  details?: string;
+  hint?: string;
+}
+
+export function toServiceError(error: unknown, fallback = 'Operation failed.'): ServiceError {
+  if (error instanceof Error) return error as ServiceError;
   if (error && typeof error === 'object' && 'message' in error) {
-    return new Error(String((error as { message: unknown }).message));
+    const raw = error as { message: unknown; code?: unknown; details?: unknown; hint?: unknown };
+    const err = new Error(String(raw.message)) as ServiceError;
+    if (typeof raw.code === 'string' && raw.code) err.code = raw.code;
+    if (typeof raw.details === 'string' && raw.details) err.details = raw.details;
+    if (typeof raw.hint === 'string' && raw.hint) err.hint = raw.hint;
+    return err;
   }
   return new Error(fallback);
 }

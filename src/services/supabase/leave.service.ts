@@ -17,6 +17,9 @@ import { officeToday } from '@/utils/date';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
 import type {
   Attendance,
+  DerivedChargeKind,
+  DerivedLeaveDay,
+  LeavePolicyPreview,
   LeaveRecord,
   LeaveRequestDayDetail,
   LeaveRequestStatus,
@@ -334,7 +337,14 @@ export async function submitLeaveRequest(
   });
   if (error) throw toServiceError(error, 'Could not submit leave request.');
   invalidateCalendarCache('leave');
-  notifyTablesChanged(['leave_requests', 'leave_request_days', 'leave_transactions', 'employee_leave_balances', 'notifications']);
+  notifyTablesChanged([
+    'leave_requests',
+    'leave_request_days',
+    'derived_leave_days',
+    'leave_transactions',
+    'employee_leave_balances',
+    'notifications',
+  ]);
   return String((data as { id?: string } | null)?.id ?? '');
 }
 
@@ -374,7 +384,14 @@ export async function cancelLeaveRequest(
   });
   if (error) throw toServiceError(error, 'Could not cancel leave request.');
   invalidateCalendarCache('leave');
-  notifyTablesChanged(['leave_requests', 'leave_request_days', 'leave_transactions', 'employee_leave_balances', 'notifications']);
+  notifyTablesChanged([
+    'leave_requests',
+    'leave_request_days',
+    'derived_leave_days',
+    'leave_transactions',
+    'employee_leave_balances',
+    'notifications',
+  ]);
 }
 
 export async function correctLeave(
@@ -742,4 +759,184 @@ export function subscribeTeamLeaveBalances(
   onError: OnError,
 ): Unsubscribe {
   return subscribeTable('employee_leave_balances', ['employee_leave_balances'], fetchTeamLeaveBalances, onData, onError);
+}
+
+// ---------------------------------------------------------------------------
+// Leave policy preview RPC + Derived leave days queries
+// ---------------------------------------------------------------------------
+
+export async function previewLeavePolicy(params: {
+  leaveTypeId: string;
+  startDate: string;
+  endDate: string;
+  durationMode: 'full_day' | 'half_day' | 'multiple_days';
+  session?: 'am' | 'pm' | null;
+  targetEmployeeId?: string | null;
+  excludeHolidays?: boolean;
+}): Promise<LeavePolicyPreview> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('preview_leave_policy', {
+    p_leave_type_id: params.leaveTypeId,
+    p_start_date: params.startDate,
+    p_end_date: params.durationMode === 'multiple_days' ? params.endDate : params.startDate,
+    p_duration_mode: params.durationMode,
+    p_session: params.durationMode === 'half_day' ? (params.session ?? 'am') : null,
+    p_target_employee_id: params.targetEmployeeId ?? null,
+    p_exclude_holidays: params.excludeHolidays ?? true,
+  });
+  if (error) throw toServiceError(error, 'Could not preview leave calculation.');
+  const raw = data as Record<string, unknown>;
+  const rawDays = Array.isArray(raw.days) ? (raw.days as Array<Record<string, unknown>>) : [];
+  const rawSundays = Array.isArray(raw.sundays) ? (raw.sundays as Array<Record<string, unknown>>) : [];
+  const rawHolidays = Array.isArray(raw.holidays) ? (raw.holidays as Array<Record<string, unknown>>) : [];
+  return {
+    employeeId: String(raw.employeeId ?? ''),
+    leaveTypeId: String(raw.leaveTypeId ?? params.leaveTypeId),
+    leaveTypeCode: String(raw.leaveTypeCode ?? ''),
+    countsTowardBalance: Boolean(raw.countsTowardBalance ?? true),
+    requestedDays: Number(raw.requestedDays ?? 0),
+    additionalSundayDays: Number(raw.additionalSundayDays ?? 0),
+    additionalHolidayDays: Number(raw.additionalHolidayDays ?? 0),
+    totalDays: Number(raw.totalDays ?? 0),
+    availableBefore: Number(raw.availableBefore ?? 0),
+    paidDays: Number(raw.paidDays ?? 0),
+    requestedPaidDays: Number(raw.requestedPaidDays ?? 0),
+    derivedPaidDays: Number(raw.derivedPaidDays ?? 0),
+    lopDays: Number(raw.lopDays ?? 0),
+    requestedLopDays: Number(raw.requestedLopDays ?? 0),
+    derivedLopDays: Number(raw.derivedLopDays ?? 0),
+    balanceAfter: Number(raw.balanceAfter ?? 0),
+    hasSandwich: Boolean(raw.hasSandwich ?? false),
+    hasConflict: Boolean(raw.hasConflict ?? false),
+    conflictMessage: (raw.conflictMessage as string | null) ?? null,
+    conflictKind: (raw.conflictKind as 'CHECKIN_ALREADY_RECORDED' | 'DATE_CONFLICT' | null) ?? null,
+    policyVersionLabel: String(raw.policyVersionLabel ?? '1.0'),
+    policyEffectiveFrom: String(raw.policyEffectiveFrom ?? ''),
+    days: rawDays.map((d) => ({
+      date: String(d.date ?? ''),
+      kind: 'requested' as const,
+      portion: Number(d.portion ?? 1),
+      paidPortion: Number(d.paidPortion ?? 0),
+      lopPortion: Number(d.lopPortion ?? 0),
+      isLop: Boolean(d.isLop ?? false),
+    })),
+    sundays: rawSundays.map((s) => ({
+      date: String(s.date ?? ''),
+      portion: Number(s.portion ?? 1),
+      paidPortion: Number(s.paidPortion ?? 0),
+      lopPortion: Number(s.lopPortion ?? 0),
+      isLop: Boolean(s.isLop ?? false),
+      alreadyCharged: Boolean(s.alreadyCharged ?? false),
+      policyVersionId: (s.policyVersionId as string | null) ?? null,
+      reasonCode: String(s.reasonCode ?? 'sunday_sandwich'),
+      reasonText: String(s.reasonText ?? ''),
+      existingDerivedId: (s.existingDerivedId as string | null) ?? null,
+      existingSourceIds: Array.isArray(s.existingSourceIds) ? (s.existingSourceIds as string[]) : [],
+    })),
+    holidays: rawHolidays.map((h) => ({
+      date: String(h.date ?? ''),
+      portion: Number(h.portion ?? 1),
+      paidPortion: Number(h.paidPortion ?? 0),
+      lopPortion: Number(h.lopPortion ?? 0),
+      isLop: Boolean(h.isLop ?? false),
+      alreadyCharged: Boolean(h.alreadyCharged ?? false),
+      policyVersionId: (h.policyVersionId as string | null) ?? null,
+      reasonCode: String(h.reasonCode ?? 'holiday_sandwich'),
+      reasonText: String(h.reasonText ?? ''),
+      existingDerivedId: (h.existingDerivedId as string | null) ?? null,
+      existingSourceIds: Array.isArray(h.existingSourceIds) ? (h.existingSourceIds as string[]) : [],
+    })),
+  };
+}
+
+interface DerivedLeaveDbRow {
+  id: string;
+  employee_id: string;
+  policy_version_id: string | null;
+  charge_date: string;
+  charge_kind: DerivedChargeKind;
+  portion: number;
+  paid_portion: number;
+  lop_portion: number;
+  is_lop: boolean;
+  source_request_ids: string[] | null;
+  source_attendance_ids: string[] | null;
+  reason_code: string;
+  reason_text: string;
+  month_key: string;
+  status: 'active' | 'reversed';
+  reversed_at: string | null;
+  reversed_reason: string | null;
+  created_at: string;
+  employee: { profile_id: string } | null;
+}
+
+export async function fetchDerivedLeaveDays(
+  employeeUid: string,
+  options?: { startDate?: string; endDate?: string; activeOnly?: boolean },
+): Promise<WithId<DerivedLeaveDay>[]> {
+  const client = requireSupabase();
+  const empId = await resolveEmployeeDbId(employeeUid);
+  let q = client
+    .from('derived_leave_days')
+    .select(
+      `
+      id, employee_id, policy_version_id, charge_date, charge_kind,
+      portion, paid_portion, lop_portion, is_lop,
+      source_request_ids, source_attendance_ids, reason_code, reason_text,
+      month_key, status, reversed_at, reversed_reason, created_at,
+      employee:employees!derived_leave_days_employee_id_fkey(profile_id)
+    `,
+    )
+    .eq('employee_id', empId)
+    .order('charge_date', { ascending: true });
+
+  if (options?.activeOnly !== false) {
+    q = q.eq('status', 'active');
+  }
+  if (options?.startDate) q = q.gte('charge_date', options.startDate);
+  if (options?.endDate) q = q.lte('charge_date', options.endDate);
+
+  const { data, error } = await q;
+  if (error) {
+    // Graceful empty list if migration not yet applied during staged rollouts
+    if (String((error as { code?: string }).code ?? '') === '42P01') return [];
+    throw toServiceError(error, 'Could not load derived leave days.');
+  }
+
+  return ((data ?? []) as unknown as DerivedLeaveDbRow[]).map((r) => ({
+    id: r.id,
+    employeeId: r.employee_id,
+    employeeUid: r.employee?.profile_id ?? employeeUid,
+    policyVersionId: r.policy_version_id,
+    chargeDate: r.charge_date,
+    chargeKind: r.charge_kind,
+    portion: Number(r.portion),
+    paidPortion: Number(r.paid_portion),
+    lopPortion: Number(r.lop_portion),
+    isLop: Boolean(r.is_lop),
+    sourceRequestIds: Array.isArray(r.source_request_ids) ? r.source_request_ids : [],
+    sourceAttendanceIds: Array.isArray(r.source_attendance_ids) ? r.source_attendance_ids : [],
+    reasonCode: r.reason_code,
+    reasonText: r.reason_text,
+    monthKey: r.month_key,
+    status: r.status,
+    reversedAt: r.reversed_at,
+    reversedReason: r.reversed_reason,
+    createdAt: r.created_at,
+  }));
+}
+
+export function subscribeDerivedLeaveDays(
+  employeeUid: string,
+  onData: (rows: WithId<DerivedLeaveDay>[]) => void,
+  onError: OnError,
+): Unsubscribe {
+  return subscribeTable(
+    `derived_leave_days?uid=${employeeUid}`,
+    ['derived_leave_days'],
+    () => fetchDerivedLeaveDays(employeeUid, { activeOnly: true }),
+    onData,
+    onError,
+  );
 }

@@ -185,7 +185,71 @@ export function DayDetailSheet({
             </>
           )}
 
-          {entry.kind === 'leave' && entry.leave && (() => {
+          {entry.derivedCharge && (() => {
+            const dc = entry.derivedCharge;
+            const related = entry.relatedLeaves ?? [];
+            const titleLabel =
+              dc.chargeKind === 'holiday_sandwich'
+                ? 'Holiday sandwich'
+                : dc.chargeKind === 'late_penalty'
+                  ? 'Late penalty deduction'
+                  : 'Sunday sandwich';
+            return (
+              <div className="m-stack" data-testid="day-detail-sunday-sandwich">
+                <div className="m-row-between">
+                  <strong style={{ fontSize: 16 }}>{titleLabel}</strong>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {dc.paidPortion > 0 && (
+                      <StatusChip label={`${fmtDays(dc.paidPortion)}d leave`} tone="indigo" />
+                    )}
+                    {dc.lopPortion > 0 && (
+                      <StatusChip label={`${fmtDays(dc.lopPortion)}d LOP`} tone="red" />
+                    )}
+                  </div>
+                </div>
+                {dc.lopPortion > 0 ? (
+                  <Alert tone="error">{dc.reasonText}</Alert>
+                ) : (
+                  <div className="m-info-banner">{dc.reasonText}</div>
+                )}
+                <div className="m-list-card">
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">Day counted</div>
+                      <div className="m-list-row-sub">
+                        {fmtDays(dc.portion)} day ({dc.paidPortion > 0 ? `${fmtDays(dc.paidPortion)}d paid` : '0d paid'}
+                        {dc.lopPortion > 0 ? ` · ${fmtDays(dc.lopPortion)}d LOP` : ''})
+                      </div>
+                    </div>
+                  </div>
+                  <div className="m-list-row">
+                    <div className="m-list-row-body">
+                      <div className="m-list-row-title">
+                        {dc.chargeKind === 'late_penalty' ? 'Source records' : 'Related leave request(s)'}
+                      </div>
+                      <div className="m-list-row-sub">
+                        {related.length > 0
+                          ? related
+                              .map((r) =>
+                                r.endDate !== r.startDate
+                                  ? `${r.leaveTypeName || r.leaveType} (${formatDate(r.startDate, 'D MMM')} – ${formatDate(r.endDate, 'D MMM')})`
+                                  : `${r.leaveTypeName || r.leaveType} (${formatDate(r.startDate, 'D MMM YYYY')})`,
+                              )
+                              .join(', ')
+                          : dc.sourceAttendanceIds.length > 0
+                            ? `${dc.sourceAttendanceIds.length} attendance record(s)`
+                            : dc.sourceRequestIds.length > 0
+                              ? `${dc.sourceRequestIds.length} linked leave request(s)`
+                              : 'Active company leave policy'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {entry.kind === 'leave' && entry.leave && !entry.derivedCharge && (() => {
             const leaveRecord = entry.leave;
             const canCancel = canCancelLeaveOnDate(leaveRecord, today) && Boolean(profile);
             const pastCancelLocked = isPastLeaveCancelLocked(leaveRecord, today);
@@ -384,7 +448,7 @@ export function DayDetailSheet({
             );
           })()}
 
-          {(entry.kind === 'absent' || entry.kind === 'weekly_off' || entry.kind === 'future') && (
+          {(entry.kind === 'absent' || entry.kind === 'weekly_off' || entry.kind === 'future') && !entry.derivedCharge && (
             <>
               <div className="m-row-between">
                 <StatusChip

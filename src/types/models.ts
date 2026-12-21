@@ -139,6 +139,81 @@ export interface LeaveRecord {
   lastAuditId?: string;
 }
 
+export type DerivedChargeKind = 'sunday_sandwich' | 'holiday_sandwich' | 'late_penalty';
+
+export interface DerivedLeaveDay {
+  id: string;
+  employeeId: string;
+  employeeUid?: string;
+  policyVersionId: string | null;
+  chargeDate: string;
+  chargeKind: DerivedChargeKind;
+  portion: number;
+  paidPortion: number;
+  lopPortion: number;
+  isLop: boolean;
+  sourceRequestIds: string[];
+  sourceAttendanceIds: string[];
+  reasonCode: string;
+  reasonText: string;
+  monthKey: string;
+  status: 'active' | 'reversed';
+  reversedAt?: TimestampValue | null;
+  reversedReason?: string | null;
+  createdAt?: TimestampValue;
+}
+
+export interface LeavePolicyPreviewDay {
+  date: string;
+  kind: 'requested';
+  portion: number;
+  paidPortion: number;
+  lopPortion: number;
+  isLop: boolean;
+}
+
+export interface LeavePolicyPreviewSunday {
+  date: string;
+  portion: number;
+  paidPortion: number;
+  lopPortion: number;
+  isLop: boolean;
+  alreadyCharged: boolean;
+  policyVersionId: string | null;
+  reasonCode: string;
+  reasonText: string;
+  existingDerivedId: string | null;
+  existingSourceIds: string[];
+}
+
+export interface LeavePolicyPreview {
+  employeeId: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  countsTowardBalance: boolean;
+  requestedDays: number;
+  additionalSundayDays: number;
+  additionalHolidayDays?: number;
+  totalDays: number;
+  availableBefore: number;
+  paidDays: number;
+  requestedPaidDays: number;
+  derivedPaidDays: number;
+  lopDays: number;
+  requestedLopDays: number;
+  derivedLopDays: number;
+  balanceAfter: number;
+  hasSandwich: boolean;
+  hasConflict: boolean;
+  conflictMessage: string | null;
+  conflictKind: 'CHECKIN_ALREADY_RECORDED' | 'DATE_CONFLICT' | null;
+  policyVersionLabel: string;
+  policyEffectiveFrom: string;
+  days: LeavePolicyPreviewDay[];
+  sundays: LeavePolicyPreviewSunday[];
+  holidays?: LeavePolicyPreviewSunday[];
+}
+
 export interface LeaveCalendar {
   employeeUid: string;
   days: Record<string, string>;

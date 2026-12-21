@@ -21,7 +21,7 @@ import type { OfficeConfig } from '@/lib/officeSettings';
 import { addDays, isDateKey, monthOfKey } from '@/lib/time';
 import { formatAttendanceSummaryCards } from '@/lib/traineeLeave';
 import type { WithId } from '@/services/supabase/realtime';
-import type { Attendance, Holiday, LeaveRecord, TamilCalendarDay, UserProfile } from '@/types';
+import type { Attendance, DerivedLeaveDay, Holiday, LeaveRecord, TamilCalendarDay, UserProfile } from '@/types';
 import { dayjs, formatDate, type Dayjs } from '@/utils/date';
 import {
   buildMobileAttendanceDaysList,
@@ -82,6 +82,8 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
   if (filter === 'leave') {
     return (
       day.cellTone === 'leave' ||
+      day.cellTone === 'sandwich_leave' ||
+      Boolean(day.derivedCharge && day.derivedCharge.paidPortion > 0) ||
       day.cellTone === 'pending_leave' ||
       day.cellTone === 'half_day' ||
       day.cellTone === 'late_half_day' ||
@@ -90,7 +92,12 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
     );
   }
   if (filter === 'lop') {
-    return day.isLopDay || day.cellTone === 'lop';
+    return (
+      day.isLopDay ||
+      day.cellTone === 'lop' ||
+      day.cellTone === 'sandwich_lop' ||
+      Boolean(day.derivedCharge && day.derivedCharge.lopPortion > 0)
+    );
   }
   if (filter === 'absent') {
     return day.cellTone === 'absent' || day.dotKind === 'absent' || day.indicators.includes('absent');
@@ -102,6 +109,8 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
 const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
   holiday: 'Holiday',
   lop: 'LOP',
+  sandwich_leave: 'Sunday sandwich (leave)',
+  sandwich_lop: 'Sunday sandwich (LOP)',
   leave: 'Leave',
   pending_leave: 'Pending leave',
   late_half_day: 'Late + half day leave',
@@ -146,6 +155,7 @@ export function MobileAttendanceCalendar({
   attendanceRows,
   leaveRows,
   allLeaveRows,
+  derivedDays = [],
   nonCountingLeaveTypeIds,
   holidayRows,
   holidaysMap,
@@ -174,6 +184,7 @@ export function MobileAttendanceCalendar({
   attendanceRows: WithId<Attendance>[];
   leaveRows: WithId<LeaveRecord>[];
   allLeaveRows?: WithId<LeaveRecord>[];
+  derivedDays?: WithId<DerivedLeaveDay>[];
   nonCountingLeaveTypeIds?: ReadonlySet<string>;
   holidayRows: WithId<Holiday>[];
   holidaysMap: HolidayMap;
@@ -241,6 +252,7 @@ export function MobileAttendanceCalendar({
       attendanceRows,
       leaveRows,
       allLeaveRows,
+      derivedDays,
       earnedBalance: earnedBalanceForLop ?? leaveEarned ?? balanceAvailable,
       nonCountingLeaveTypeIds,
       holidayRows,
@@ -255,6 +267,7 @@ export function MobileAttendanceCalendar({
     attendanceRows,
     leaveRows,
     allLeaveRows,
+    derivedDays,
     earnedBalanceForLop,
     leaveEarned,
     balanceAvailable,
@@ -275,6 +288,7 @@ export function MobileAttendanceCalendar({
         attendanceRows,
         leaveRows,
         allLeaveRows,
+        derivedDays,
         earnedBalance: earnedBalanceForLop ?? leaveEarned ?? balanceAvailable,
         nonCountingLeaveTypeIds,
         holidayRows,
@@ -288,6 +302,7 @@ export function MobileAttendanceCalendar({
       attendanceRows,
       leaveRows,
       allLeaveRows,
+      derivedDays,
       earnedBalanceForLop,
       leaveEarned,
       balanceAvailable,
@@ -308,6 +323,7 @@ export function MobileAttendanceCalendar({
       attendanceRows,
       leaveRows,
       allLeaveRows,
+      derivedDays,
       earnedBalance: earnedBalanceForLop ?? leaveEarned ?? balanceAvailable,
       nonCountingLeaveTypeIds,
       holidayRows,
@@ -322,6 +338,7 @@ export function MobileAttendanceCalendar({
     attendanceRows,
     leaveRows,
     allLeaveRows,
+    derivedDays,
     earnedBalanceForLop,
     leaveEarned,
     balanceAvailable,
@@ -368,8 +385,8 @@ export function MobileAttendanceCalendar({
 
   const openMonthDate = (entry: MobileCalendarDayEntry) => {
     setSelectedDate(entry.dateKey);
-    // Future dates open when they are a holiday OR carry an applied leave (M06O).
-    if (entry.isFuture && entry.kind !== 'holiday' && entry.kind !== 'leave') {
+    // Future dates open when they are a holiday, carry an applied leave, or carry a Sunday sandwich charge.
+    if (entry.isFuture && entry.kind !== 'holiday' && entry.kind !== 'leave' && !entry.derivedCharge) {
       return;
     }
     setSheetCorrectionMode(false);
@@ -754,6 +771,14 @@ export function MobileAttendanceCalendar({
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-sunday" aria-hidden="true" />
                 <span>Sunday (off)</span>
+              </span>
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-sandwich-leave" aria-hidden="true" />
+                <span>Sunday sandwich (leave)</span>
+              </span>
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-sandwich-lop" aria-hidden="true" />
+                <span>Sunday sandwich (LOP)</span>
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-today" aria-hidden="true" />

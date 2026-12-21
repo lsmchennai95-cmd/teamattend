@@ -98,6 +98,7 @@ export const AUDIT_ACTIONS = [
   'policy.activate',
   'policy.deactivate',
   'policy.assign',
+  'policy.company_settings_save',
   'settings.update',
   'holiday.save',
   'balance.adjust',

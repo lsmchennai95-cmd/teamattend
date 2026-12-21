@@ -182,9 +182,12 @@ export function previewLopSplit(params: {
   let lopDays = 0;
 
   for (const d of days) {
-    if (remaining + 1e-9 >= d.portion) {
-      paidDays = Math.round((paidDays + d.portion) * 100) / 100;
-      remaining = Math.round(Math.max(0, remaining - d.portion) * 100) / 100;
+    if (remaining >= 0.5) {
+      const paid = Math.min(d.portion, Math.floor(remaining * 2) / 2);
+      const lop = Math.round((d.portion - paid) * 100) / 100;
+      paidDays = Math.round((paidDays + paid) * 100) / 100;
+      lopDays = Math.round((lopDays + lop) * 100) / 100;
+      remaining = Math.round(Math.max(0, remaining - paid) * 100) / 100;
     } else {
       lopDays = Math.round((lopDays + d.portion) * 100) / 100;
     }

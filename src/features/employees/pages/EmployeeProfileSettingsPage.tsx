@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { useToast } from '@/contexts/toastContext';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { roleLabel } from '@/features/auth/roleHome';
+import { useCompanyLeavePolicy } from '@/features/policies/hooks/useCompanyLeavePolicy';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useAppRefresh } from '@/hooks/useAppRefresh';
@@ -30,6 +31,7 @@ export default function EmployeeProfileSettingsPage() {
   const today = useOfficeToday();
   const { notify } = useToast();
   const policy = useEmployeePolicy(profile, today.slice(0, 7));
+  const companyPolicy = useCompanyLeavePolicy(today);
   const policyRetry = policy.retry;
   const handleRefreshProfile = useCallback(() => {
     clearHolidayYearCache();
@@ -57,15 +59,29 @@ export default function EmployeeProfileSettingsPage() {
     return { clockReminder: true, leaveUpdates: true };
   });
 
+  const cp = companyPolicy.policy;
   const shiftSummary = useMemo(() => {
     const mon = config.schedule[1];
     const sat = config.schedule[6];
     const monTxt = mon?.working ? `Mon–Fri ${mon.start}–${mon.end}` : 'Mon–Fri off';
-    const satTxt = sat?.working ? `Sat ${sat.start}–${sat.end}` : 'Sat off';
+    const satTxt = sat?.working ? `Sat ${cp.settings.saturday.start}–${cp.settings.saturday.end}` : 'Sat off';
     return `${monTxt} · ${satTxt} (${config.timezone})`;
-  }, [config]);
+  }, [config, cp.settings.saturday.start, cp.settings.saturday.end]);
 
   const ten = useMemo(() => tenure(profile?.joiningDate, today), [profile?.joiningDate, today]);
+
+  const companyRuleText = useMemo(() => {
+    const sun = cp.settings.sunday_sandwich;
+    const triggers = [
+      sun.saturday_leave ? 'Sat' : null,
+      sun.monday_full ? 'Mon full' : null,
+      sun.monday_first_half ? 'Mon AM' : null,
+      sun.monday_second_half ? 'Mon PM' : null,
+    ].filter(Boolean);
+    const satTxt = `Sat ${cp.settings.saturday.full_day_leave_counts_as}d (${cp.settings.saturday.allow_half_day ? 'half-day on' : 'full day only'})`;
+    const sunTxt = sun.enabled ? `Sunday sandwich (${triggers.join(' / ') || 'active'})` : 'Sunday sandwich off';
+    return `v${cp.versionLabel} · ${satTxt} · ${sunTxt}`;
+  }, [cp]);
 
   if (!profile) return <Navigate to="/employee/dashboard" replace />;
 
@@ -114,6 +130,7 @@ export default function EmployeeProfileSettingsPage() {
     { label: 'Type', value: profile.employmentType },
     { label: 'Shift', value: shiftSummary },
     { label: 'Leave policy', value: policySummary },
+    { label: 'Company rules', value: companyRuleText },
   ];
 
   const sheets = (

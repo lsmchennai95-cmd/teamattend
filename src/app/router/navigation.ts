@@ -62,5 +62,7 @@ export const EXTRA_TITLES: Record<string, string> = {
   '/employee/leave-history': 'Leave History',
   '/employee/profile': 'Profile',
   '/employee/experience': 'Experience Calculation',
+  '/admin/settings/leave-policy': 'Leave policy settings',
+  '/admin/settings/leave-policy/history': 'Leave policy history',
   '/admin/more': 'More',
 };

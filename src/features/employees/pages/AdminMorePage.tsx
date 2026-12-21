@@ -219,6 +219,13 @@ export default function AdminMorePage() {
             to="/admin/office-settings"
             showChevron
           />
+          <ListRow
+            leading={<ShieldCheck size={18} aria-hidden="true" />}
+            title="Leave policy rules"
+            subtitle="Sandwich & late penalty"
+            to="/admin/settings/leave-policy"
+            showChevron
+          />
         </div>
 
         {(isSuperAdmin || canViewAuditLogs) && (

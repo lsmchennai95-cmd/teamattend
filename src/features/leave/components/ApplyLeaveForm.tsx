@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { useToast } from '@/contexts/toastContext';
 import { useActiveLeaveTypes } from '@/features/leave/hooks/useLeave';
 import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
+import { useCompanyLeavePolicy } from '@/features/policies/hooks/useCompanyLeavePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
+import {
+  isSaturdayDateKey,
+  planSundaySandwichClient,
+  rangeIncludesSaturday,
+} from '@/lib/companyLeavePolicy';
 import {
   ALLOW_BACKDATE_DAYS,
   assertEmployeeStartDateAllowed,
@@ -14,8 +20,9 @@ import {
 } from '@/lib/leaveRules';
 import { addDays, monthOfKey } from '@/lib/time';
 import { setAppInteractionBusy } from '@/services/pwa/appUpdateStore';
-import { submitLeaveRequest } from '@/services/supabase/leave.service';
-import type { LeaveType, UserProfile } from '@/types';
+import { supabaseReady } from '@/services/supabase/client';
+import { previewLeavePolicy, submitLeaveRequest } from '@/services/supabase/leave.service';
+import type { LeavePolicyPreview, LeaveType, UserProfile } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
 import { LeaveTypeDropdown } from './LeaveTypeDropdown';
 import {
@@ -60,7 +67,7 @@ export function ApplyLeaveForm({
   onFooterStateChange?: (state: ApplyLeaveFormFooterState) => void;
 }) {
   const { notify } = useToast();
-  const { config, holidays } = useOfficeConfig();
+  const { config, holidays, holidayRows } = useOfficeConfig();
   const leaveTypes = useActiveLeaveTypes();
   const balance = useLeaveBalance(profile);
   const [startDate, setStartDate] = useState(initialStartDate ?? today);
@@ -69,6 +76,7 @@ export function ApplyLeaveForm({
   const [session, setSession] = useState<'am' | 'pm'>('am');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -85,6 +93,7 @@ export function ApplyLeaveForm({
   }, [resetToken, today]);
 
   const policy = useEmployeePolicy(profile, monthOfKey(startDate || today));
+  const companyPolicy = useCompanyLeavePolicy(startDate || today);
   const excludeHolidays = policy.resolved?.version.excludeHolidaysFromLeave ?? true;
   const minAllowedDate = useMemo(() => addDays(today, -ALLOW_BACKDATE_DAYS), [today]);
 
@@ -99,7 +108,14 @@ export function ApplyLeaveForm({
   );
 
   const selectedCategory = leaveTypes.data.find((t) => t.code === dropdownState.selectedCode);
-  const allowHalf = selectedCategory?.allowHalfDay !== false;
+  const saturdayHalfAllowed = companyPolicy.policy.settings.saturday.allow_half_day;
+  const startIsSaturday = useMemo(() => isSaturdayDateKey(startDate), [startDate]);
+  const hasSaturday = useMemo(
+    () => (halfDay ? startIsSaturday : rangeIncludesSaturday(startDate, endDate)),
+    [halfDay, startIsSaturday, startDate, endDate],
+  );
+  const allowHalf =
+    selectedCategory?.allowHalfDay !== false && (!startIsSaturday || saturdayHalfAllowed);
   useEffect(() => {
     if (!allowHalf && halfDay) setHalfDay(false);
   }, [allowHalf, halfDay]);
@@ -128,6 +144,168 @@ export function ApplyLeaveForm({
     ? selectedCategory.countsTowardBalance !== false
     : dropdownState.selectedCode !== 'unpaid';
 
+  const clientFallbackPreview = useMemo<LeavePolicyPreview | null>(() => {
+    if (preview.error || preview.days.length === 0) return null;
+    try {
+      const mode =
+        effectiveType === 'Half Day'
+          ? 'half_day'
+          : effectiveType === 'Multiple Days'
+            ? 'multiple_days'
+            : 'full_day';
+      const localPlan = planSundaySandwichClient({
+        workingDays: preview.days,
+        durationMode: mode,
+        session: mode === 'half_day' ? session : null,
+        availableBalance: available,
+        countsTowardBalance,
+        policyVersions: [companyPolicy.policy],
+        holidayDates: holidayRows.map((h) => ({
+          date: h.date,
+          name: h.name,
+          isOptional: h.isOptional,
+          isActive: h.active,
+          approvalStatus: h.approvalStatus,
+        })),
+        lastClosedMonth: config.lastClosedMonth,
+      });
+      return {
+        employeeId: profile.employeeRecordId ?? profile.uid,
+        leaveTypeId: dropdownState.selectedTypeId,
+        leaveTypeCode: dropdownState.selectedCode,
+        countsTowardBalance,
+        requestedDays: localPlan.requestedDays,
+        additionalSundayDays: localPlan.additionalSundayDays,
+        additionalHolidayDays: localPlan.additionalHolidayDays,
+        totalDays: localPlan.totalDays,
+        availableBefore: available ?? 0,
+        paidDays: localPlan.paidDays,
+        requestedPaidDays: localPlan.requestedPaidDays,
+        derivedPaidDays: localPlan.derivedPaidDays,
+        lopDays: localPlan.lopDays,
+        requestedLopDays: localPlan.requestedLopDays,
+        derivedLopDays: localPlan.derivedLopDays,
+        balanceAfter: localPlan.balanceAfter ?? 0,
+        hasSandwich: localPlan.hasSandwich,
+        hasConflict: false,
+        conflictMessage: null,
+        conflictKind: null,
+        policyVersionLabel: localPlan.policyVersionLabel,
+        policyEffectiveFrom: localPlan.policyEffectiveFrom,
+        days: localPlan.days,
+        sundays: localPlan.sundays.map((s) => ({
+          ...s,
+          existingDerivedId: null,
+          existingSourceIds: [],
+        })),
+        holidays: localPlan.holidays.map((h) => ({
+          ...h,
+          existingDerivedId: null,
+          existingSourceIds: [],
+        })),
+      };
+    } catch {
+      return null;
+    }
+  }, [
+    preview.error,
+    preview.days,
+    effectiveType,
+    session,
+    available,
+    countsTowardBalance,
+    companyPolicy.policy,
+    holidayRows,
+    config.lastClosedMonth,
+    profile.employeeRecordId,
+    profile.uid,
+    dropdownState.selectedTypeId,
+    dropdownState.selectedCode,
+  ]);
+
+  const [serverPreview, setServerPreview] = useState<LeavePolicyPreview | null>(null);
+  const [serverPreviewError, setServerPreviewError] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+
+  useEffect(() => {
+    const endTarget = halfDay ? startDate : endDate;
+    if (
+      preview.error ||
+      !dropdownState.selectedTypeId ||
+      !startDate ||
+      !supabaseReady ||
+      leaveTypes.loading ||
+      balance.loading
+    ) {
+      setServerPreview(null);
+      setServerPreviewError(null);
+      setPreviewBusy(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewBusy(true);
+    setServerPreviewError(null);
+    const mode =
+      effectiveType === 'Half Day'
+        ? 'half_day'
+        : effectiveType === 'Multiple Days'
+          ? 'multiple_days'
+          : 'full_day';
+
+    const timer = window.setTimeout(() => {
+      previewLeavePolicy({
+        leaveTypeId: dropdownState.selectedTypeId,
+        startDate,
+        endDate: endTarget,
+        durationMode: mode,
+        session: mode === 'half_day' ? session : null,
+        excludeHolidays,
+      })
+        .then((res) => {
+          if (!cancelled) {
+            setServerPreview(res);
+            setServerPreviewError(null);
+            setPreviewBusy(false);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setServerPreview(null);
+            setServerPreviewError(
+              toErrorMessage(err, 'Could not calculate leave preview from the server. Please try again.'),
+            );
+            setPreviewBusy(false);
+          }
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    preview.error,
+    dropdownState.selectedTypeId,
+    startDate,
+    endDate,
+    halfDay,
+    effectiveType,
+    session,
+    excludeHolidays,
+    leaveTypes.loading,
+    balance.loading,
+    available,
+  ]);
+
+  // Never silently fall back to local calculation when Supabase is configured —
+  // screen and database must never disagree.
+  const activePolicyPreview = supabaseReady ? serverPreview : clientFallbackPreview;
+  const effectivePreviewError =
+    preview.error ??
+    serverPreviewError ??
+    (activePolicyPreview?.hasConflict ? activePolicyPreview.conflictMessage : null);
+
   const lopSplit = useMemo(
     () =>
       previewLopSplit({
@@ -141,22 +319,25 @@ export function ApplyLeaveForm({
   const presentation = useMemo(
     () =>
       buildLeaveApplyPresentation({
-        previewError: preview.error,
+        previewError: effectivePreviewError,
         lopSplit,
         available,
         selectedCode: dropdownState.selectedCode,
+        policyPreview: activePolicyPreview,
       }),
-    [preview.error, lopSplit, available, dropdownState.selectedCode],
+    [effectivePreviewError, lopSplit, available, dropdownState.selectedCode, activePolicyPreview],
   );
 
   const submitLabel = presentation.getSubmitLabel(busy);
   const submitTone = presentation.submitTone;
   const canSubmit =
     !busy &&
+    !previewBusy &&
     !leaveTypes.loading &&
     !balance.loading &&
     config.employeesCanRecordOwnLeave &&
-    !preview.error;
+    !effectivePreviewError &&
+    (!supabaseReady || serverPreview !== null);
 
   useEffect(() => {
     onFooterStateChange?.({ busy, canSubmit, submitLabel, submitTone });
@@ -164,6 +345,7 @@ export function ApplyLeaveForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy || submittingRef.current) return;
     setError(null);
     if (!config.employeesCanRecordOwnLeave) {
       setError('Leave requests are recorded by your administrator.');
@@ -173,6 +355,11 @@ export function ApplyLeaveForm({
       setError('Please enter a reason for your leave.');
       return;
     }
+    if (effectivePreviewError || (supabaseReady && serverPreview === null)) {
+      setError(effectivePreviewError ?? 'Waiting for server leave calculation. Please try again.');
+      return;
+    }
+    submittingRef.current = true;
     setBusy(true);
     try {
       await submitLeaveRequest(
@@ -198,6 +385,7 @@ export function ApplyLeaveForm({
     } catch (err) {
       setError(toErrorMessage(err, 'Could not apply leave.'));
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -270,6 +458,12 @@ export function ApplyLeaveForm({
         </button>
       </div>
 
+      {!saturdayHalfAllowed && hasSaturday && (
+        <p style={{ margin: '-4px 0 0', fontSize: 12, color: '#64748b' }}>
+          Saturday is a short workday (full-day leave only under company policy).
+        </p>
+      )}
+
       {halfDay && allowHalf && (
         <div className="m-segmented" role="group" aria-label="Half-day session">
           <button
@@ -277,14 +471,14 @@ export function ApplyLeaveForm({
             className={`m-seg-btn ${session === 'am' ? 'is-active' : ''}`}
             onClick={() => setSession('am')}
           >
-            Morning
+            Morning ({companyPolicy.policy.settings.half_day_sessions.first.start}–{companyPolicy.policy.settings.half_day_sessions.first.end})
           </button>
           <button
             type="button"
             className={`m-seg-btn ${session === 'pm' ? 'is-active' : ''}`}
             onClick={() => setSession('pm')}
           >
-            Afternoon
+            Afternoon ({companyPolicy.policy.settings.half_day_sessions.second.start}–{companyPolicy.policy.settings.half_day_sessions.second.end})
           </button>
         </div>
       )}
@@ -304,13 +498,18 @@ export function ApplyLeaveForm({
 
       <div className="m-leave-summary-box" data-testid="apply-leave-summary">
         {presentation.rows.map((row) => (
-          <div key={row.key} className="m-row-between">
-            <span className={`ta-leave-sum-k tone-${row.tone ?? 'default'}`}>{row.label}</span>
-            <strong className={`ta-leave-sum-v tone-${row.tone ?? 'default'}`}>{row.value}</strong>
+          <div key={row.key} className="m-stack" style={{ gap: 2 }}>
+            <div className="m-row-between">
+              <span className={`ta-leave-sum-k tone-${row.tone ?? 'default'}`}>{row.label}</span>
+              <strong className={`ta-leave-sum-v tone-${row.tone ?? 'default'}`}>{row.value}</strong>
+            </div>
+            {row.note && (
+              <span style={{ fontSize: 11.5, lineHeight: 1.35, color: '#64748b' }}>{row.note}</span>
+            )}
           </div>
         ))}
-        {preview.error && (
-          <p style={{ margin: '4px 0 0', fontSize: 12, color: '#b91c1c' }}>{preview.error}</p>
+        {effectivePreviewError && (
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: '#b91c1c' }}>{effectivePreviewError}</p>
         )}
       </div>
 

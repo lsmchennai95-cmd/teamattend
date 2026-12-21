@@ -4,7 +4,7 @@ import type { OfficeConfig } from '@/lib/officeSettings';
 import { monthFirst, monthLast } from '@/lib/time';
 import { fetchEmployeeAttendanceRange } from '@/services/supabase/attendance.service';
 import { requireSupabase, supabase } from '@/services/supabase/client';
-import { fetchMyLeaveRange } from '@/services/supabase/leave.service';
+import { fetchDerivedLeaveDays, fetchMyLeaveRange } from '@/services/supabase/leave.service';
 import {
   clearHolidayYearCache,
   fetchHolidaysForYear,
@@ -12,7 +12,7 @@ import {
   type HolidayWithDbId,
 } from '@/services/supabase/office-settings.service';
 import type { WithId } from '@/services/supabase/realtime';
-import type { Attendance, Holiday, LeaveRecord, TamilCalendarDay } from '@/types';
+import type { Attendance, DerivedLeaveDay, Holiday, LeaveRecord, TamilCalendarDay } from '@/types';
 import { toErrorMessage } from '@/utils/errors';
 import {
   invalidateAttendanceCalendarMonths,
@@ -47,6 +47,7 @@ export function useAttendanceCalendarData({
 }) {
   const attendanceCacheRef = useRef(new Map<string, WithId<Attendance>[]>());
   const leaveCacheRef = useRef(new Map<string, WithId<LeaveRecord>[]>());
+  const derivedCacheRef = useRef(new Map<string, WithId<DerivedLeaveDay>[]>());
   const tamilCacheRef = useRef(new Map<string, TamilCalendarDay[]>());
   const holidayCacheRef = useRef(new Map<string, HolidayWithDbId[]>());
   const monthModelCacheRef = useRef(new Map<string, { sig: string; model: MobileMonthCalendarModel }>());
@@ -67,6 +68,7 @@ export function useAttendanceCalendarData({
   useEffect(() => {
     attendanceCacheRef.current.clear();
     leaveCacheRef.current.clear();
+    derivedCacheRef.current.clear();
     monthModelCacheRef.current.clear();
     inFlightMonthsRef.current.clear();
     dataEpochRef.current += 1;
@@ -89,10 +91,14 @@ export function useAttendanceCalendarData({
       if (scope === 'leave' || scope === 'all') {
         if (!keys || keys.length === 0) {
           leaveCacheRef.current.clear();
+          derivedCacheRef.current.clear();
           monthModelCacheRef.current.clear();
         } else {
           for (const m of keys) {
-            if (uid) leaveCacheRef.current.delete(`${uid}:${m}`);
+            if (uid) {
+              leaveCacheRef.current.delete(`${uid}:${m}`);
+              derivedCacheRef.current.delete(`${uid}:${m}`);
+            }
             monthModelCacheRef.current.delete(m);
           }
         }
@@ -123,6 +129,7 @@ export function useAttendanceCalendarData({
       (m) =>
         (!attendanceCacheRef.current.has(`${uid}:${m}`) ||
           !leaveCacheRef.current.has(`${uid}:${m}`) ||
+          !derivedCacheRef.current.has(`${uid}:${m}`) ||
           !tamilCacheRef.current.has(m)) &&
         !inFlightMonthsRef.current.has(`${uid}:${m}`),
     );
@@ -141,14 +148,16 @@ export function useAttendanceCalendarData({
         try {
           const first = monthFirst(monthKey);
           const last = monthLast(monthKey);
-          const [attRows, leaveRows, tamilRows] = await Promise.all([
+          const [attRows, leaveRows, derivedRows, tamilRows] = await Promise.all([
             fetchEmployeeAttendanceRange(uid, first, last),
             fetchMyLeaveRange(uid, first, last),
+            fetchDerivedLeaveDays(uid, { startDate: first, endDate: last, activeOnly: true }),
             fetchTamilCalendarRange(monthKey, first, last),
           ]);
           if (active) {
             attendanceCacheRef.current.set(cacheKey, attRows);
             leaveCacheRef.current.set(cacheKey, leaveRows);
+            derivedCacheRef.current.set(cacheKey, derivedRows);
             tamilCacheRef.current.set(monthKey, tamilRows);
             monthModelCacheRef.current.delete(monthKey);
           }
@@ -245,6 +254,13 @@ export function useAttendanceCalendarData({
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, () => {
         leaveCacheRef.current.clear();
+        derivedCacheRef.current.clear();
+        monthModelCacheRef.current.clear();
+        dataEpochRef.current += 1;
+        setRefreshNonce((n) => n + 1);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'derived_leave_days' }, () => {
+        derivedCacheRef.current.clear();
         monthModelCacheRef.current.clear();
         dataEpochRef.current += 1;
         setRefreshNonce((n) => n + 1);
@@ -273,6 +289,7 @@ export function useAttendanceCalendarData({
       for (const m of neededMonths) {
         attendanceCacheRef.current.delete(`${uid}:${m}`);
         leaveCacheRef.current.delete(`${uid}:${m}`);
+        derivedCacheRef.current.delete(`${uid}:${m}`);
         tamilCacheRef.current.delete(m);
         monthModelCacheRef.current.delete(m);
       }
@@ -330,6 +347,18 @@ export function useAttendanceCalendarData({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, monthsKey, version]);
 
+  const derivedDays = useMemo(() => {
+    if (!uid) return [];
+    const byId = new Map<string, WithId<DerivedLeaveDay>>();
+    for (const m of neededMonths) {
+      for (const row of derivedCacheRef.current.get(`${uid}:${m}`) ?? []) {
+        byId.set(row.id, row);
+      }
+    }
+    return [...byId.values()];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, monthsKey, version]);
+
   const tamilDaysByDate = useMemo(() => {
     const map = new Map<string, TamilCalendarDay>();
     for (const m of neededMonths) {
@@ -349,6 +378,7 @@ export function useAttendanceCalendarData({
       (m) =>
         attendanceCacheRef.current.has(`${uid}:${m}`) &&
         leaveCacheRef.current.has(`${uid}:${m}`) &&
+        derivedCacheRef.current.has(`${uid}:${m}`) &&
         tamilCacheRef.current.has(m),
     );
 
@@ -376,6 +406,7 @@ export function useAttendanceCalendarData({
           )
         : [];
       const monthLeaveRows = uid ? (leaveCacheRef.current.get(`${uid}:${monthKey}`) ?? []) : [];
+      const monthDerivedDays = uid ? (derivedCacheRef.current.get(`${uid}:${monthKey}`) ?? []) : [];
       const sig = [
         uid ?? 'anon',
         today,
@@ -385,6 +416,7 @@ export function useAttendanceCalendarData({
         holidayRows.length,
         monthAttRows.length,
         monthLeaveRows.length,
+        monthDerivedDays.length,
         lopOpts?.earnedBalance ?? 'none',
         lopOpts?.allLeaveRows?.length ?? 0,
         lopOpts?.nonCountingLeaveTypeIds?.size ?? 0,
@@ -402,6 +434,7 @@ export function useAttendanceCalendarData({
         attendanceRows: monthAttRows.length > 0 ? monthAttRows : attendanceRows,
         leaveRows: monthLeaveRows.length > 0 ? monthLeaveRows : leaveRows,
         allLeaveRows: lopOpts?.allLeaveRows,
+        derivedDays: monthDerivedDays.length > 0 ? monthDerivedDays : derivedDays,
         earnedBalance: lopOpts?.earnedBalance,
         nonCountingLeaveTypeIds: lopOpts?.nonCountingLeaveTypeIds,
         holidayRows,
@@ -412,12 +445,13 @@ export function useAttendanceCalendarData({
       return computed;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [uid, today, config, configSig, holidaysMap, holidayRows, attendanceRows, leaveRows, version],
+    [uid, today, config, configSig, holidaysMap, holidayRows, attendanceRows, leaveRows, derivedDays, version],
   );
 
   return {
     attendanceRows,
     leaveRows,
+    derivedDays,
     holidayRows,
     holidaysMap,
     tamilDaysByDate,

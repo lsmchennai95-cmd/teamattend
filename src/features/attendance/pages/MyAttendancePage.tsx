@@ -220,6 +220,7 @@ export default function MyAttendancePage() {
           attendanceRows={mobileCalData.attendanceRows}
           leaveRows={mobileCalData.leaveRows}
           allLeaveRows={balance.leaveRequests}
+          derivedDays={mobileCalData.derivedDays}
           nonCountingLeaveTypeIds={balance.nonCountingLeaveTypeIds}
           holidayRows={mobileCalData.holidayRows}
           holidaysMap={mobileCalData.holidaysMap}

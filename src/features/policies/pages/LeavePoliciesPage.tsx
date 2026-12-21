@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Pencil, Plus } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -12,6 +13,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { useToast } from '@/contexts/toastContext';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { useCompanyLeavePolicy } from '@/features/policies/hooks/useCompanyLeavePolicy';
 import { usePolicies } from '@/features/ledger/hooks/useLeaveBalance';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -42,6 +44,8 @@ export default function LeavePoliciesPage() {
   const today = useOfficeToday();
   const { notify } = useToast();
   const { policies, loading, error, reload } = usePolicies();
+  const companyPolicy = useCompanyLeavePolicy(today);
+  const cp = companyPolicy.policy;
   const [editor, setEditor] = useState<{ kind: 'create' } | { kind: 'version'; policy: Policy } | null>(null);
   const [history, setHistory] = useState<Policy | null>(null);
   const [busy, setBusy] = useState(false);
@@ -158,6 +162,47 @@ export default function LeavePoliciesPage() {
 
         {error && <InlineError message={error} onRetry={reload} />}
 
+        <div className="m-card m-stack" style={{ gap: 8 }} data-testid="company-policy-summary-mobile">
+          <div className="m-row-between">
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>Company sandwich &amp; late rules</div>
+              <div style={{ fontSize: 12, color: 'var(--ta-m-muted)' }}>
+                Effective {formatDate(cp.effectiveFrom, 'D MMM YYYY')} · {cp.appliesTo}
+              </div>
+            </div>
+            <StatusChip label={`v${cp.versionLabel}`} tone="indigo" />
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: 'var(--ta-m-muted)', display: 'grid', gap: 4 }}>
+            <li>
+              Sunday sandwich:{' '}
+              {cp.settings.sunday_sandwich.enabled
+                ? `Active (${[
+                    cp.settings.sunday_sandwich.saturday_leave ? 'Sat leave' : null,
+                    cp.settings.sunday_sandwich.monday_full ? 'Mon full' : null,
+                    cp.settings.sunday_sandwich.monday_first_half ? 'Mon AM' : null,
+                    cp.settings.sunday_sandwich.monday_second_half ? 'Mon PM' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')})`
+                : 'Disabled'}
+            </li>
+            <li>
+              Saturday ({cp.settings.saturday.start}–{cp.settings.saturday.end}):{' '}
+              {cp.settings.saturday.full_day_leave_counts_as}d full leave ·{' '}
+              {cp.settings.saturday.allow_half_day ? 'Half-day allowed' : 'Half-day disabled'}
+            </li>
+            <li>
+              Late penalty:{' '}
+              {cp.settings.late_penalty.enabled
+                ? `Starts on late #${cp.settings.late_penalty.starts_at} (${cp.settings.late_penalty.deduction_per_late}d each)`
+                : 'Disabled'}
+            </li>
+          </ul>
+          <Link to="/admin/settings/leave-policy" className="m-pill-btn">
+            <span>View / manage rules</span>
+          </Link>
+        </div>
+
         {loading ? (
           <div className="m-card">
             <SkeletonRows rows={3} />
@@ -215,11 +260,16 @@ export default function LeavePoliciesPage() {
         title="Leave policies"
         description="Monthly entitlement, free lates, late deduction and carry-forward. Every edit is a new version from a future month; closed months never change."
         actions={
-          canEdit ? (
-            <button className="btn primary" onClick={() => setEditor({ kind: 'create' })}>
-              <Plus size={16} /> New policy
-            </button>
-          ) : undefined
+          <div className="action-row">
+            <Link to="/admin/settings/leave-policy" className="btn ghost">
+              Sandwich &amp; late rules
+            </Link>
+            {canEdit && (
+              <button className="btn primary" onClick={() => setEditor({ kind: 'create' })}>
+                <Plus size={16} /> New policy
+              </button>
+            )}
+          </div>
         }
       />
       {!canEdit && (
@@ -232,10 +282,29 @@ export default function LeavePoliciesPage() {
         <Alert tone="success">
           No leave policies exist yet.{' '}
           <button className="link-button" disabled={busy} onClick={() => void seedDefaults()}>
-            Create the Trainee (1 day, 2 free lates) and Permanent (2 days, 4 free lates) policies
+            Create the Trainee and Permanent policies
           </button>
         </Alert>
       )}
+      <div className="data-note" style={{ marginBottom: 14 }} data-testid="company-policy-summary-desktop">
+        <strong>Company Rules (v{cp.versionLabel} · from {formatDate(cp.effectiveFrom, 'MMM D, YYYY')}):</strong>{' '}
+        Sunday sandwich{' '}
+        {cp.settings.sunday_sandwich.enabled ? 'enabled' : 'disabled'} (
+        {[
+          cp.settings.sunday_sandwich.saturday_leave ? 'Sat leave' : null,
+          cp.settings.sunday_sandwich.monday_full ? 'Mon full' : null,
+          cp.settings.sunday_sandwich.monday_first_half ? 'Mon AM' : null,
+          cp.settings.sunday_sandwich.monday_second_half ? 'Mon PM' : null,
+        ]
+          .filter(Boolean)
+          .join(', ') || 'none'}
+        ) · Saturday {cp.settings.saturday.full_day_leave_counts_as}d (half-day{' '}
+        {cp.settings.saturday.allow_half_day ? 'on' : 'off'}) · Late penalty from #{cp.settings.late_penalty.starts_at}{' '}
+        ({cp.settings.late_penalty.deduction_per_late}d).{' '}
+        <Link to="/admin/settings/leave-policy" className="link-button">
+          Configure rules
+        </Link>
+      </div>
       <DataTable
         rows={policies ?? []}
         columns={columns}

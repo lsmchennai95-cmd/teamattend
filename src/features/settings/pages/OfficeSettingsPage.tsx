@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Alert } from '@/components/feedback/Alert';
 import { InlineError } from '@/components/feedback/InlineError';
 import { InlineLoading } from '@/components/feedback/LoadingScreen';
@@ -25,11 +26,16 @@ export default function OfficeSettingsPage() {
         title="Office settings"
         description="Working hours and attendance rules in force. All times are Asia/Kolkata (IST)."
         actions={
-          canEdit && !editing && !loading ? (
-            <button className="btn primary" onClick={() => setEditing(true)}>
-              Edit settings
-            </button>
-          ) : undefined
+          <div className="action-row">
+            <Link to="/admin/settings/leave-policy" className="btn ghost">
+              Leave policy rules
+            </Link>
+            {canEdit && !editing && !loading && (
+              <button className="btn primary" onClick={() => setEditing(true)}>
+                Edit settings
+              </button>
+            )}
+          </div>
         }
       />
       {error && <InlineError message={error} onRetry={retry} />}

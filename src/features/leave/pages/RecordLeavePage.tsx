@@ -12,6 +12,7 @@ import { clearHolidayYearCache } from '@/services/supabase/office-settings.servi
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { useCompanyLeavePolicy } from '@/features/policies/hooks/useCompanyLeavePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
@@ -73,6 +74,7 @@ export default function RecordLeavePage() {
   const allSorted = useMemo(() => sortByStartDesc(data), [data]);
   const recent = allSorted.slice(0, 5);
   const balance = useLeaveBalance(profile);
+  const companyPolicy = useCompanyLeavePolicy(today);
   const currentYear = Number(today.slice(0, 4));
   const currentYearPrefix = `${currentYear}-`;
 
@@ -502,6 +504,48 @@ export default function RecordLeavePage() {
               </p>
             </section>
           )}
+
+          <section
+            className="m-card m-stack"
+            style={{ gap: 8 }}
+            data-testid="employee-leave-policy-rules-card"
+            aria-label="Company leave policy rules"
+          >
+            <div className="m-row-between">
+              <strong style={{ fontSize: 14 }}>Company leave rules</strong>
+              <StatusChip
+                label={`v${companyPolicy.policy.versionLabel} · from ${formatDate(companyPolicy.policy.effectiveFrom, 'D MMM YYYY')}`}
+                tone="indigo"
+              />
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--ta-m-muted)', display: 'grid', gap: 4 }}>
+              <li>
+                Sunday sandwich:{' '}
+                {companyPolicy.policy.settings.sunday_sandwich.enabled
+                  ? [
+                      companyPolicy.policy.settings.sunday_sandwich.saturday_leave ? 'Saturday leave' : null,
+                      companyPolicy.policy.settings.sunday_sandwich.monday_full ? 'Monday full day' : null,
+                      companyPolicy.policy.settings.sunday_sandwich.monday_first_half ? 'Monday morning (AM)' : null,
+                      companyPolicy.policy.settings.sunday_sandwich.monday_second_half ? 'Monday afternoon (PM)' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')
+                  : 'Off'}
+                {companyPolicy.policy.settings.sunday_sandwich.enabled ? ' (Sunday counted once)' : ''}
+              </li>
+              <li>
+                Saturday ({companyPolicy.policy.settings.saturday.start}–{companyPolicy.policy.settings.saturday.end}):{' '}
+                {companyPolicy.policy.settings.saturday.full_day_leave_counts_as} day ·{' '}
+                {companyPolicy.policy.settings.saturday.allow_half_day ? 'Half-day allowed' : 'Full day only'}
+              </li>
+              <li>
+                Deduction order:{' '}
+                {companyPolicy.policy.settings.deduction_order
+                  .map((s) => (s === 'balance' ? 'Available balance' : 'Loss of Pay (LOP)'))
+                  .join(' → ')}
+              </li>
+            </ul>
+          </section>
         </PullToRefresh>
 
         {profile && (
