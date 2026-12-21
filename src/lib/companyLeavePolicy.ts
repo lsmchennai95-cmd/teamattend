@@ -577,12 +577,48 @@ export function planSundaySandwichClient(params: {
   }));
 
   const dateSet = new Set(requestedItems.map((i) => i.date));
-  const candidateSundays: string[] = [];
+  const activeHolidayByDate = new Map<string, string>();
+  for (const h of holidayDates) {
+    if (h.isOptional) continue;
+    if (h.isActive === false) continue;
+    if (h.approvalStatus && h.approvalStatus !== 'approved') continue;
+    if (!activeHolidayByDate.has(h.date)) {
+      activeHolidayByDate.set(h.date, h.name || 'Holiday');
+    }
+  }
+
+  const isNonWorking = (dateKey: string): boolean =>
+    dowUtcKey(dateKey) === 0 || activeHolidayByDate.has(dateKey);
+
+  const walkBwd = durationMode !== 'half_day' || (session ?? 'am') === 'am';
+  const walkFwd = durationMode !== 'half_day' || session === 'pm';
+  const chainDates = new Set<string>();
+  const bwdTouched = new Set<string>();
+  const fwdTouched = new Set<string>();
+
   for (const item of requestedItems) {
-    const dow = dowUtcKey(item.date);
-    const sun = dow === 6 ? addDaysUtcKey(item.date, 1) : dow === 1 ? addDaysUtcKey(item.date, -1) : null;
-    if (sun && !candidateSundays.includes(sun)) {
-      candidateSundays.push(sun);
+    if (walkBwd) {
+      for (let step = 1; step <= 31; step++) {
+        const probe = addDaysUtcKey(item.date, -step);
+        if (!isNonWorking(probe)) break;
+        chainDates.add(probe);
+        bwdTouched.add(probe);
+      }
+    } else if (durationMode === 'half_day' && session === 'pm' && dowUtcKey(item.date) === 1) {
+      const sunProbe = addDaysUtcKey(item.date, -1);
+      const sunPol = resolveCompanyPolicyForDate(sunProbe, policyVersions);
+      if (sunPol?.settings.sunday_sandwich.enabled && sunPol.settings.sunday_sandwich.monday_second_half) {
+        chainDates.add(sunProbe);
+        bwdTouched.add(sunProbe);
+      }
+    }
+    if (walkFwd) {
+      for (let step = 1; step <= 31; step++) {
+        const probe = addDaysUtcKey(item.date, step);
+        if (!isNonWorking(probe)) break;
+        chainDates.add(probe);
+        fwdTouched.add(probe);
+      }
     }
   }
 
@@ -596,80 +632,6 @@ export function planSundaySandwichClient(params: {
     policyVersionLabel: string;
     policyEffectiveFrom: string;
   }> = [];
-  const claimedDates = new Set<string>();
-
-  for (const sun of candidateSundays) {
-    if (lastClosedMonth && monthOfKey(sun) <= lastClosedMonth) continue;
-    const pol = resolveCompanyPolicyForDate(sun, policyVersions);
-    if (!pol || !pol.settings.sunday_sandwich.enabled) continue;
-
-    const rules = pol.settings.sunday_sandwich;
-    const hasSat = dateSet.has(addDaysUtcKey(sun, -1));
-    const hasMon = dateSet.has(addDaysUtcKey(sun, 1));
-
-    let triggers = false;
-    let reasonCode = '';
-    let reasonText = '';
-
-    if (hasSat && hasMon) {
-      if (rules.saturday_leave || rules.monday_full) {
-        triggers = true;
-        reasonCode = 'sat_and_mon_leave';
-        reasonText = 'Saturday and Monday leave applied — Sunday counted under company leave policy.';
-      }
-    } else if (hasSat) {
-      if (rules.saturday_leave) {
-        triggers = true;
-        reasonCode = 'sat_leave';
-        reasonText = 'Saturday leave applied — Sunday counted under company leave policy.';
-      }
-    } else if (hasMon) {
-      if (durationMode !== 'half_day') {
-        if (rules.monday_full) {
-          triggers = true;
-          reasonCode = 'mon_full_leave';
-          reasonText = 'Monday leave applied — Sunday counted under company leave policy.';
-        }
-      } else if ((session ?? 'am') === 'am') {
-        if (rules.monday_first_half) {
-          triggers = true;
-          reasonCode = 'mon_am_leave';
-          reasonText = 'Monday first-half (AM) leave applied — Sunday counted under company leave policy.';
-        }
-      } else if (session === 'pm') {
-        if (rules.monday_second_half) {
-          triggers = true;
-          reasonCode = 'mon_pm_leave';
-          reasonText = 'Monday second-half (PM) leave applied — Sunday counted under company leave policy.';
-        }
-      }
-    }
-
-    if (!triggers) continue;
-
-    claimedDates.add(sun);
-    rawSundays.push({
-      date: sun,
-      portion: 1.0,
-      alreadyCharged: rules.count_once && (alreadyChargedSundays.has(sun) || alreadyChargedHolidays.has(sun)),
-      policyVersionId: pol.id,
-      reasonCode,
-      reasonText,
-      policyVersionLabel: pol.versionLabel,
-      policyEffectiveFrom: pol.effectiveFrom,
-    });
-  }
-
-  // Evaluate Government/Admin Holiday sandwiches deduplicated against Sunday & consecutive holidays
-  const activeHolidayByDate = new Map<string, string>();
-  for (const h of holidayDates) {
-    if (h.isOptional) continue;
-    if (h.isActive === false) continue;
-    if (h.approvalStatus && h.approvalStatus !== 'approved') continue;
-    if (!activeHolidayByDate.has(h.date)) {
-      activeHolidayByDate.set(h.date, h.name || 'Holiday');
-    }
-  }
 
   const rawHolidays: Array<{
     date: string;
@@ -682,59 +644,104 @@ export function planSundaySandwichClient(params: {
     policyEffectiveFrom: string;
   }> = [];
 
-  const sortedHolidayDates = [...activeHolidayByDate.keys()].sort();
-  for (const hDate of sortedHolidayDates) {
-    if (lastClosedMonth && monthOfKey(hDate) <= lastClosedMonth) continue;
-    if (claimedDates.has(hDate)) continue;
-    const pol = resolveCompanyPolicyForDate(hDate, policyVersions);
-    if (!pol || !pol.settings.holiday_sandwich.enabled) continue;
+  const sortedChain = [...chainDates].sort();
+  for (const dt of sortedChain) {
+    if (lastClosedMonth && monthOfKey(dt) <= lastClosedMonth) continue;
+    const pol = resolveCompanyPolicyForDate(dt, policyVersions);
+    if (!pol) continue;
 
-    let prevWorking: string | null = null;
-    for (let step = 1; step <= 31; step++) {
-      const c = addDaysUtcKey(hDate, -step);
-      if (dowUtcKey(c) !== 0 && !activeHolidayByDate.has(c)) {
-        prevWorking = c;
-        break;
+    if (dowUtcKey(dt) === 0) {
+      const rules = pol.settings.sunday_sandwich;
+      if (!rules.enabled) continue;
+
+      const hasSat = dateSet.has(addDaysUtcKey(dt, -1));
+      const hasMon = dateSet.has(addDaysUtcKey(dt, 1));
+      let triggers = false;
+      let reasonCode = '';
+      let reasonText = '';
+
+      if (hasSat && hasMon) {
+        if (rules.saturday_leave || rules.monday_full) {
+          triggers = true;
+          reasonCode = 'sat_and_mon_leave';
+          reasonText = 'Saturday and Monday leave applied — Sunday counted under company leave policy.';
+        }
+      } else if (hasSat) {
+        if (rules.saturday_leave) {
+          triggers = true;
+          reasonCode = 'sat_leave';
+          reasonText = 'Saturday leave applied — Sunday counted under company leave policy.';
+        }
+      } else if (hasMon) {
+        if (durationMode !== 'half_day') {
+          if (rules.monday_full) {
+            triggers = true;
+            reasonCode = 'mon_full_leave';
+            reasonText = 'Monday leave applied — Sunday counted under company leave policy.';
+          }
+        } else if ((session ?? 'am') === 'am') {
+          if (rules.monday_first_half) {
+            triggers = true;
+            reasonCode = 'mon_am_leave';
+            reasonText = 'Monday first-half (AM) leave applied — Sunday counted under company leave policy.';
+          }
+        } else if (session === 'pm') {
+          if (rules.monday_second_half) {
+            triggers = true;
+            reasonCode = 'mon_pm_leave';
+            reasonText = 'Monday second-half (PM) leave applied — Sunday counted under company leave policy.';
+          }
+        }
+      } else {
+        triggers = true;
+        reasonCode = 'holiday_chain_sunday';
+        reasonText = 'Leave adjacent to non-working holiday chain — Sunday counted under company leave policy.';
       }
+
+      if (!triggers) continue;
+      rawSundays.push({
+        date: dt,
+        portion: 1.0,
+        alreadyCharged: rules.count_once && (alreadyChargedSundays.has(dt) || alreadyChargedHolidays.has(dt)),
+        policyVersionId: pol.id,
+        reasonCode,
+        reasonText,
+        policyVersionLabel: pol.versionLabel,
+        policyEffectiveFrom: pol.effectiveFrom,
+      });
+    } else if (activeHolidayByDate.has(dt)) {
+      const hRules = pol.settings.holiday_sandwich;
+      if (!hRules.enabled) continue;
+
+      const hitBefore = hRules.day_before && fwdTouched.has(dt);
+      const hitAfter = hRules.day_after && bwdTouched.has(dt);
+      if (!hitBefore && !hitAfter) continue;
+
+      const hName = activeHolidayByDate.get(dt) ?? 'Holiday';
+      const reasonCode =
+        hitBefore && hitAfter
+          ? 'holiday_before_and_after'
+          : hitBefore
+            ? 'holiday_day_before'
+            : 'holiday_day_after';
+      const reasonText =
+        hitBefore && hitAfter
+          ? `Leave adjacent before and after ${hName} — holiday counted under company leave policy.`
+          : hitBefore
+            ? `Leave before ${hName} — holiday counted under company leave policy.`
+            : `Leave after ${hName} — holiday counted under company leave policy.`;
+
+      rawHolidays.push({
+        date: dt,
+        portion: 1.0,
+        alreadyCharged: alreadyChargedHolidays.has(dt) || alreadyChargedSundays.has(dt),
+        policyVersionId: pol.id,
+        reasonCode,
+        reasonText,
+        policyVersionLabel: pol.versionLabel,
+        policyEffectiveFrom: pol.effectiveFrom,
+      });
     }
-    let nextWorking: string | null = null;
-    for (let step = 1; step <= 31; step++) {
-      const c = addDaysUtcKey(hDate, step);
-      if (dowUtcKey(c) !== 0 && !activeHolidayByDate.has(c)) {
-        nextWorking = c;
-        break;
-      }
-    }
-
-    const hitBefore = Boolean(pol.settings.holiday_sandwich.day_before && prevWorking && dateSet.has(prevWorking));
-    const hitAfter = Boolean(pol.settings.holiday_sandwich.day_after && nextWorking && dateSet.has(nextWorking));
-    if (!hitBefore && !hitAfter) continue;
-
-    const hName = activeHolidayByDate.get(hDate) ?? 'Holiday';
-    const reasonCode =
-      hitBefore && hitAfter
-        ? 'holiday_before_and_after'
-        : hitBefore
-          ? 'holiday_day_before'
-          : 'holiday_day_after';
-    const reasonText =
-      hitBefore && hitAfter
-        ? `Leave adjacent before and after ${hName} — holiday counted under company leave policy.`
-        : hitBefore
-          ? `Leave before ${hName} — holiday counted under company leave policy.`
-          : `Leave after ${hName} — holiday counted under company leave policy.`;
-
-    claimedDates.add(hDate);
-    rawHolidays.push({
-      date: hDate,
-      portion: 1.0,
-      alreadyCharged: alreadyChargedHolidays.has(hDate) || alreadyChargedSundays.has(hDate),
-      policyVersionId: pol.id,
-      reasonCode,
-      reasonText,
-      policyVersionLabel: pol.versionLabel,
-      policyEffectiveFrom: pol.effectiveFrom,
-    });
   }
 
   type TimelineItem =

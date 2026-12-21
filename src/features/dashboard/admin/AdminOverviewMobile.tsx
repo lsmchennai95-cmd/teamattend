@@ -115,7 +115,7 @@ export default function AdminOverviewMobile() {
           icon={<CheckCircle2 size={15} />}
           tone="green"
         />
-        <StatTile label="Late" value={String(lateCount)} icon={<AlarmClock size={15} />} tone="amber" />
+        <StatTile label="Late" value={String(lateCount)} icon={<AlarmClock size={15} />} tone="late" />
         <StatTile label="On leave" value={String(leaveCount)} icon={<Leaf size={15} />} tone="blue" />
         <StatTile label="Absent" value={String(absentCount)} icon={<UserX size={15} />} tone="red" />
       </div>
@@ -175,7 +175,7 @@ export default function AdminOverviewMobile() {
       <div className="m-card">
         <div className="m-card-head">
           <h2 className="m-card-title">Late today</h2>
-          <StatusChip label={String(lateToday.length)} tone={lateToday.length ? 'amber' : 'green'} />
+          <StatusChip label={String(lateToday.length)} tone={lateToday.length ? 'late' : 'green'} />
         </div>
         {loading ? (
           <SkeletonRows rows={2} />
@@ -190,7 +190,7 @@ export default function AdminOverviewMobile() {
                 leading={<Avatar name={item.name} size={36} />}
                 title={item.name}
                 subtitle={`Arrived ${item.lateMinutes} min late`}
-                trailing={<StatusChip label={`+${item.lateMinutes}m`} tone="amber" />}
+                trailing={<StatusChip label={`+${item.lateMinutes}m`} tone="late" />}
               />
             ))}
           </div>

@@ -11,7 +11,7 @@ export function StatTile({
   value: string;
   sub?: string;
   icon?: ReactNode;
-  tone?: 'green' | 'amber' | 'red' | 'blue' | 'indigo' | 'neutral';
+  tone?: 'green' | 'amber' | 'late' | 'red' | 'blue' | 'indigo' | 'neutral';
 }) {
   return (
     <div className={`m-stat-tile ${tone ? `tone-${tone}` : ''}`.trim()}>

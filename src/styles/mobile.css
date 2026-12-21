@@ -259,6 +259,10 @@
   color: var(--ta-m-amber);
 }
 
+.m-stat-tile.tone-late .m-stat-tile-icon {
+  color: var(--ta-m-late);
+}
+
 .m-stat-tile.tone-red .m-stat-tile-icon {
   color: var(--ta-m-red);
 }
@@ -325,6 +329,11 @@
   color: var(--ta-m-amber-fg);
 }
 
+.m-chip.tone-late {
+  background: var(--ta-m-late-bg);
+  color: var(--ta-m-late-fg);
+}
+
 .m-chip.tone-red {
   background: var(--ta-m-red-bg);
   color: var(--ta-m-red-fg);
@@ -350,7 +359,7 @@
   color: var(--ta-m-grey-fg);
 }
 
-.m-chip.tone-teal {
+.m-chip.tone-orange {
   background: var(--ta-sandwich-leave-bg);
   color: var(--ta-sandwich-leave-fg);
 }
@@ -440,7 +449,7 @@
 }
 
 .m-cal-dot.dot-late {
-  background: #f5a524;
+  background: #facc15;
 }
 
 .m-cal-dot.dot-absent {
@@ -944,7 +953,7 @@
 }
 
 .m-seg-late {
-  background: var(--ta-m-amber);
+  background: var(--ta-m-late);
 }
 
 .m-seg-leave {
@@ -1219,7 +1228,7 @@
 }
 
 .m-dot.late {
-  background: var(--ta-m-amber);
+  background: var(--ta-m-late);
 }
 
 .m-dot.leave {
@@ -2434,7 +2443,7 @@
 }
 
 .m-week-day.is-late .m-week-dot {
-  background: #f5a524;
+  background: #facc15;
 }
 
 .m-week-day.is-absent .m-week-dot {
@@ -2456,12 +2465,12 @@
 
 .m-week-day.is-sandwich-leave {
   background: var(--ta-sandwich-leave-bg);
-  border: 2px solid var(--ta-sandwich-leave-border);
+  border: none;
   color: var(--ta-sandwich-leave-fg);
 }
 
 .m-week-day.is-sandwich-leave .m-week-dot {
-  background: var(--ta-sandwich-leave-border);
+  background: #431407;
 }
 
 .m-week-day.is-sandwich-leave .m-week-tag {
@@ -2479,6 +2488,34 @@
 }
 
 .m-week-day.is-sandwich-lop .m-week-tag {
+  color: var(--ta-sandwich-lop-fg);
+}
+
+.m-week-day.is-holiday-sandwich-leave {
+  background: var(--ta-holiday-sandwich-leave-bg);
+  border: 2px solid var(--ta-holiday-sandwich-leave-border);
+  color: var(--ta-holiday-sandwich-leave-fg);
+}
+
+.m-week-day.is-holiday-sandwich-leave .m-week-dot {
+  background: var(--ta-holiday-sandwich-leave-border);
+}
+
+.m-week-day.is-holiday-sandwich-leave .m-week-tag {
+  color: var(--ta-holiday-sandwich-leave-fg);
+}
+
+.m-week-day.is-holiday-sandwich-lop {
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+  color: var(--ta-sandwich-lop-fg);
+}
+
+.m-week-day.is-holiday-sandwich-lop .m-week-dot {
+  background: var(--ta-sandwich-lop-border);
+}
+
+.m-week-day.is-holiday-sandwich-lop .m-week-tag {
   color: var(--ta-sandwich-lop-fg);
 }
 
@@ -3852,9 +3889,9 @@
 }
 
 .m-att-filter-chip.tone-late {
-  background: #fff3dc;
-  border-color: #fcd38a;
-  color: #78350f;
+  background: #fef9c3;
+  border-color: #fde047;
+  color: #854d0e;
 }
 
 .m-att-filter-chip.tone-leave {
@@ -3907,12 +3944,12 @@
 }
 
 .m-att-stat-card.tone-late {
-  background: linear-gradient(180deg, #fff3dc, #ffe2b0);
-  color: #78350f;
+  background: #fef9c3;
+  color: #854d0e;
 }
 
 .m-att-stat-card.tone-late .m-att-stat-bar {
-  background: #d97706;
+  background: #854d0e;
 }
 
 .m-att-stat-card.tone-leave {
@@ -3949,8 +3986,8 @@
 
 .m-att-stat-card.tone-late.is-active-filter {
   box-shadow:
-    0 0 0 2px #d97706,
-    0 4px 12px rgba(217, 119, 6, 0.18);
+    0 0 0 2px #854d0e,
+    0 4px 12px rgba(133, 77, 14, 0.18);
 }
 
 .m-att-stat-card.tone-leave.is-active-filter {
@@ -4073,9 +4110,9 @@
 
 .m-att-day-cell.is-cell-sunday,
 .m-att-day-cell.is-sunday {
-  background: #475569;
-  border: 1px solid #475569;
-  color: #ffffff;
+  background: #f1f2f7;
+  border: 1px solid #f1f2f7;
+  color: #c3c8d6;
   box-shadow: none;
 }
 
@@ -4092,9 +4129,9 @@
 }
 
 .m-att-day-cell.is-cell-late {
-  background: #f5a524;
-  border-color: #f5a524;
-  color: #0f172a;
+  background: #facc15;
+  border-color: #facc15;
+  color: #422006;
 }
 
 .m-att-day-cell.is-cell-leave {
@@ -4110,9 +4147,9 @@
 }
 
 .m-att-day-cell.is-cell-late_half_day {
-  background: linear-gradient(135deg, #f5a524 50%, #7c5cf0 50%);
-  border-color: #f5a524;
-  color: #ffffff;
+  background: linear-gradient(135deg, #facc15 50%, #7c5cf0 50%);
+  border-color: #facc15;
+  color: #0f172a;
 }
 
 .m-att-day-cell.is-cell-half_day_present {
@@ -4130,11 +4167,25 @@
 .m-att-day-cell.is-cell-sandwich_leave {
   box-sizing: border-box;
   background: var(--ta-sandwich-leave-bg);
-  border: 2px solid var(--ta-sandwich-leave-border);
+  border: none;
   color: var(--ta-sandwich-leave-fg);
 }
 
 .m-att-day-cell.is-cell-sandwich_lop {
+  box-sizing: border-box;
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+  color: var(--ta-sandwich-lop-fg);
+}
+
+.m-att-day-cell.is-cell-holiday_sandwich_leave {
+  box-sizing: border-box;
+  background: var(--ta-holiday-sandwich-leave-bg);
+  border: 2px solid var(--ta-holiday-sandwich-leave-border);
+  color: var(--ta-holiday-sandwich-leave-fg);
+}
+
+.m-att-day-cell.is-cell-holiday_sandwich_lop {
   box-sizing: border-box;
   background: var(--ta-sandwich-lop-bg);
   border: 2px dashed var(--ta-sandwich-lop-border);
@@ -4204,7 +4255,9 @@
 }
 
 .m-att-day-cell.is-cell-sandwich_leave .m-att-sun-marker,
-.m-att-day-cell.is-cell-sandwich_lop .m-att-sun-marker {
+.m-att-day-cell.is-cell-sandwich_lop .m-att-sun-marker,
+.m-att-day-cell.is-cell-holiday_sandwich_leave .m-att-sun-marker,
+.m-att-day-cell.is-cell-holiday_sandwich_lop .m-att-sun-marker {
   color: inherit;
   background: transparent;
   padding: 0;
@@ -4256,7 +4309,7 @@
 }
 
 .m-att-dot.dot-late {
-  background: #f5a524;
+  background: #facc15;
 }
 
 .m-att-dot.dot-absent {
@@ -4312,7 +4365,7 @@
 }
 
 .m-att-legend-sq.sq-late {
-  background: #f5a524;
+  background: #facc15;
 }
 
 .m-att-legend-sq.sq-leave {
@@ -4324,7 +4377,7 @@
 }
 
 .m-att-legend-sq.sq-late-half-day {
-  background: linear-gradient(135deg, #f5a524 50%, #7c5cf0 50%);
+  background: linear-gradient(135deg, #facc15 50%, #7c5cf0 50%);
 }
 
 .m-att-legend-sq.sq-half-day-present {
@@ -4344,10 +4397,20 @@
 
 .m-att-legend-sq.sq-sandwich-leave {
   background: var(--ta-sandwich-leave-bg);
-  border: 2px solid var(--ta-sandwich-leave-border);
+  border: none;
 }
 
 .m-att-legend-sq.sq-sandwich-lop {
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+}
+
+.m-att-legend-sq.sq-holiday-sandwich-leave {
+  background: var(--ta-holiday-sandwich-leave-bg);
+  border: 2px solid var(--ta-holiday-sandwich-leave-border);
+}
+
+.m-att-legend-sq.sq-holiday-sandwich-lop {
   background: var(--ta-sandwich-lop-bg);
   border: 2px dashed var(--ta-sandwich-lop-border);
 }
@@ -4357,7 +4420,8 @@
 }
 
 .m-att-legend-sq.sq-sunday {
-  background: #475569;
+  background: #f1f2f7;
+  border: 1px solid #c3c8d6;
 }
 
 .m-att-legend-sq.sq-today {
@@ -4401,8 +4465,8 @@
 }
 
 .m-att-legend-chip.tone-late {
-  background: #fff3dc;
-  color: #78350f;
+  background: #fef9c3;
+  color: #854d0e;
 }
 
 .m-att-legend-chip.tone-absent {
@@ -4804,9 +4868,9 @@
 }
 
 .m-att-week-day-card.tone-late {
-  background: #fff7e6;
-  border-color: #ffe2b0;
-  color: #78350f;
+  background: #fef9c3;
+  border-color: #fde047;
+  color: #854d0e;
 }
 
 .m-att-week-day-card.tone-absent {
@@ -4824,11 +4888,25 @@
 .m-att-week-day-card.tone-sandwich-leave {
   box-sizing: border-box;
   background: var(--ta-sandwich-leave-bg);
-  border: 2px solid var(--ta-sandwich-leave-border);
+  border: none;
   color: var(--ta-sandwich-leave-fg);
 }
 
 .m-att-week-day-card.tone-sandwich-lop {
+  box-sizing: border-box;
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+  color: var(--ta-sandwich-lop-fg);
+}
+
+.m-att-week-day-card.tone-holiday-sandwich-leave {
+  box-sizing: border-box;
+  background: var(--ta-holiday-sandwich-leave-bg);
+  border: 2px solid var(--ta-holiday-sandwich-leave-border);
+  color: var(--ta-holiday-sandwich-leave-fg);
+}
+
+.m-att-week-day-card.tone-holiday-sandwich-lop {
   box-sizing: border-box;
   background: var(--ta-sandwich-lop-bg);
   border: 2px dashed var(--ta-sandwich-lop-border);
@@ -4939,8 +5017,8 @@
 }
 
 .m-att-week-ov-item.tone-late {
-  background: #fff3dc;
-  color: #78350f;
+  background: #fef9c3;
+  color: #854d0e;
 }
 
 .m-att-week-ov-item.tone-absent {
@@ -5102,8 +5180,8 @@
 }
 
 .m-att-day-hero-status.is-late {
-  background: #fff3dc;
-  color: #78350f;
+  background: #fef9c3;
+  color: #854d0e;
 }
 
 .m-att-day-hero-metrics {
@@ -5171,7 +5249,7 @@
 }
 
 .m-att-tl-marker.is-late {
-  background: #f5a524;
+  background: #facc15;
 }
 
 .m-att-tl-marker.is-pending {
@@ -6417,7 +6495,7 @@
 
 .m-home-page.theme-christmas .m-week-day.is-sandwich-leave {
   background: var(--ta-sandwich-leave-bg);
-  border: 2px solid var(--ta-sandwich-leave-border);
+  border: none;
 }
 
 .m-home-page.theme-christmas .m-week-day.is-sandwich-leave .m-week-dow,
@@ -6427,7 +6505,7 @@
 }
 
 .m-home-page.theme-christmas .m-week-day.is-sandwich-leave .m-week-dot {
-  background: var(--ta-sandwich-leave-border);
+  background: #431407;
 }
 
 .m-home-page.theme-christmas .m-week-day.is-sandwich-lop {
@@ -6442,6 +6520,36 @@
 }
 
 .m-home-page.theme-christmas .m-week-day.is-sandwich-lop .m-week-dot {
+  background: var(--ta-sandwich-lop-border);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-leave {
+  background: var(--ta-holiday-sandwich-leave-bg);
+  border: 2px solid var(--ta-holiday-sandwich-leave-border);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-leave .m-week-dow,
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-leave .m-week-num,
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-leave .m-week-tag {
+  color: var(--ta-holiday-sandwich-leave-fg);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-leave .m-week-dot {
+  background: var(--ta-holiday-sandwich-leave-border);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-lop {
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-lop .m-week-dow,
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-lop .m-week-num,
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-lop .m-week-tag {
+  color: var(--ta-sandwich-lop-fg);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-holiday-sandwich-lop .m-week-dot {
   background: var(--ta-sandwich-lop-border);
 }
 
@@ -7163,9 +7271,9 @@
 }
 
 .m-att-day-cell.is-late-half-day {
-  background: linear-gradient(135deg, #f5a524 50%, #7c5cf0 50%);
-  color: #ffffff;
-  border: 1px solid #f5a524;
+  background: linear-gradient(135deg, #facc15 50%, #7c5cf0 50%);
+  color: #0f172a;
+  border: 1px solid #facc15;
 }
 
 .m-att-day-cell.is-pending-half-day {
@@ -7180,9 +7288,14 @@
   border: 1.5px dashed #7c5cf0;
 }
 
-.m-att-day-cell.is-half-day .m-att-day-num,
-.m-att-day-cell.is-late-half-day .m-att-day-num {
+.m-att-day-cell.is-half-day .m-att-day-num {
   color: #ffffff;
+  font-weight: 700;
+  padding-right: 11px;
+}
+
+.m-att-day-cell.is-late-half-day .m-att-day-num {
+  color: #0f172a;
   font-weight: 700;
   padding-right: 11px;
 }
@@ -7220,7 +7333,7 @@
 }
 
 .m-att-swatch.is-late-half-day {
-  background: linear-gradient(135deg, #f5a524 50%, #7c5cf0 50%);
+  background: linear-gradient(135deg, #facc15 50%, #7c5cf0 50%);
 }
 
 .m-att-legend-chip.tone-half-day {
@@ -7229,8 +7342,8 @@
 }
 
 .m-att-legend-chip.tone-late-half {
-  background: #fff7ed;
-  color: #9a3412;
+  background: #fef9c3;
+  color: #854d0e;
 }
 
 /* ---------- Leave Credits M05O & M05P ---------- */

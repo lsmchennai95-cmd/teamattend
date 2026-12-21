@@ -290,6 +290,11 @@ a {
 }
 
 .badge.orange {
+  background: var(--ta-amber-bg);
+  color: var(--ta-amber-fg);
+}
+
+.badge.late {
   background: var(--ta-late-bg);
   color: var(--ta-late-fg);
 }
@@ -901,6 +906,11 @@ a {
 }
 
 .metric-icon.orange {
+  background: var(--ta-amber-bg);
+  color: var(--ta-amber-fg);
+}
+
+.metric-icon.late {
   background: var(--ta-late-bg);
   color: var(--ta-late-fg);
 }
@@ -3087,6 +3097,11 @@ a {
   }
 
   .quick-tile-icon.orange {
+    background: var(--ta-amber-bg);
+    color: var(--ta-amber-fg);
+  }
+
+  .quick-tile-icon.late {
     background: var(--ta-late-bg);
     color: var(--ta-late-fg);
   }

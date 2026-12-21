@@ -122,7 +122,7 @@ export function DayDetailSheet({
                 <span
                   className={`m-chip ${
                     entry.holiday.holidayType === 'company'
-                      ? 'tone-teal'
+                      ? 'tone-green'
                       : entry.holiday.holidayType === 'optional'
                         ? 'tone-amber'
                         : 'tone-pink'
@@ -201,7 +201,10 @@ export function DayDetailSheet({
                   <strong style={{ fontSize: 16 }}>{titleLabel}</strong>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     {dc.paidPortion > 0 && (
-                      <StatusChip label={`${fmtDays(dc.paidPortion)}d leave`} tone="teal" />
+                      <StatusChip
+                        label={`${fmtDays(dc.paidPortion)}d leave`}
+                        tone={dc.chargeKind === 'holiday_sandwich' ? 'pink' : dc.chargeKind === 'late_penalty' ? 'late' : 'orange'}
+                      />
                     )}
                     {dc.lopPortion > 0 && (
                       <StatusChip label={`${fmtDays(dc.lopPortion)}d LOP`} tone="red" />
@@ -333,7 +336,10 @@ export function DayDetailSheet({
                         </div>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                           {dc.paidPortion > 0 && (
-                            <StatusChip label={`${fmtDays(dc.paidPortion)}d leave`} tone="teal" />
+                            <StatusChip
+                              label={`${fmtDays(dc.paidPortion)}d leave`}
+                              tone={dc.chargeKind === 'holiday_sandwich' ? 'pink' : dc.chargeKind === 'late_penalty' ? 'late' : 'orange'}
+                            />
                           )}
                           {dc.lopPortion > 0 && (
                             <StatusChip label={`${fmtDays(dc.lopPortion)}d LOP`} tone="red" />
@@ -398,7 +404,7 @@ export function DayDetailSheet({
                     ) : (
                       <StatusChip
                         label={statusLabel}
-                        tone={entry.isLate || isFlaggedOpen ? 'amber' : 'green'}
+                        tone={entry.isLate ? 'late' : isFlaggedOpen ? 'amber' : 'green'}
                       />
                     )}
                     {entry.isLopDay && <StatusChip label="LOP" tone="red" />}
@@ -415,7 +421,7 @@ export function DayDetailSheet({
                   <StatTile
                     label="Check-in"
                     value={formatTime(entry.attendance.clockInAt)}
-                    tone={isLateHalfDay || entry.isLate ? 'amber' : 'green'}
+                    tone={isLateHalfDay || entry.isLate ? 'late' : 'green'}
                   />
                   <StatTile
                     label="Check-out"

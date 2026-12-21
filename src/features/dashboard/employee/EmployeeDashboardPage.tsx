@@ -289,7 +289,7 @@ function EmployeeDashboardDesktop() {
                 ? `${freeLeft} free lates left`
                 : 'This month'
           }
-          tone="orange"
+          tone="late"
         />
         <StatCard
           icon={<Leaf size={22} />}

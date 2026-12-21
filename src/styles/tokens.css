@@ -24,6 +24,8 @@
   /* Semantic tokens */
   --ta-success: #15803d;
   --ta-warning: #e9a23b;
+  --ta-amber-bg: #fff1e0;
+  --ta-amber-fg: #9a5200;
   --ta-danger: #dc2626;
 
   --ta-present-bg: #e7f6ee;
@@ -31,11 +33,11 @@
   --ta-present-cal-bg: #cdeedc;
   --ta-present-cal-fg: #0b4d31;
 
-  --ta-late-bg: #fff1e0;
-  --ta-late-fg: #9a5200;
-  --ta-late-cal-bg: #ffe0b8;
-  --ta-late-cal-fg: #6b3800;
-  --ta-late-bar: #e9a23b;
+  --ta-late-bg: #fef9c3;
+  --ta-late-fg: #854d0e;
+  --ta-late-cal-bg: #facc15;
+  --ta-late-cal-fg: #422006;
+  --ta-late-bar: #854d0e;
 
   --ta-leave-bg: #efeafe;
   --ta-leave-fg: #5b3bc4;
@@ -50,13 +52,18 @@
   --ta-danger-fg: #b91c1c;
   --ta-danger-solid: #dc2626;
 
-  /* Sandwich Sunday (Option B: soft tint + outline) */
-  --ta-sandwich-leave-bg: #ccfbf1;
-  --ta-sandwich-leave-fg: #0f766e;
-  --ta-sandwich-leave-border: #0d9488;
+  /* Sandwich Sunday */
+  --ta-sandwich-leave-bg: #f97316;
+  --ta-sandwich-leave-fg: #431407;
+  --ta-sandwich-leave-border: #f97316;
   --ta-sandwich-lop-bg: #fee2e2;
   --ta-sandwich-lop-fg: #b91c1c;
   --ta-sandwich-lop-border: #dc2626;
+
+  /* Holiday sandwich */
+  --ta-holiday-sandwich-leave-bg: #fce7f3;
+  --ta-holiday-sandwich-leave-fg: #9d174d;
+  --ta-holiday-sandwich-leave-border: #db2777;
 
   /* Radii & typography */
   --ta-radius-card: 16px;
@@ -94,6 +101,9 @@
   --ta-m-amber: #f5a524;
   --ta-m-amber-bg: #fef5e7;
   --ta-m-amber-fg: #8a5300;
+  --ta-m-late: #facc15;
+  --ta-m-late-bg: #fef9c3;
+  --ta-m-late-fg: #854d0e;
   --ta-m-red: #e5484d;
   --ta-m-red-bg: #feecee;
   --ta-m-red-fg: #b42327;

@@ -140,15 +140,19 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(component).toContain("if (day.isToday) parts.push('Today');");
 
     expect(css).toContain('linear-gradient(180deg, #e3f8ec, #c7f0d8)');
-    expect(css).toContain('linear-gradient(180deg, #fff3dc, #ffe2b0)');
+    expect(css).toContain('background: #fef9c3;');
+    expect(css).toContain('color: #854d0e;');
     expect(css).toContain('linear-gradient(180deg, #f1eefd, #ddd5f8)');
     expect(css).toContain('linear-gradient(180deg, #ffe8ee, #ffcfdb)');
     expect(css).toContain('background: #2ead73;');
-    expect(css).toContain('background: #f5a524;');
+    expect(css).toContain('background: #facc15;');
+    expect(css).toContain('color: #422006;');
+    expect(css).toContain('linear-gradient(135deg, #facc15 50%, #7c5cf0 50%)');
     expect(css).toContain('background: #7c5cf0;');
     expect(css).toContain('background: #dc2626;');
     expect(css).toContain('background: #f9a8d4;');
-    expect(css).toContain('background: #475569;');
+    expect(css).toContain('background: #f1f2f7;');
+    expect(css).toContain('color: #c3c8d6;');
     expect(css).toContain('opacity: 0.22;');
     expect(css).toContain('0 0 0 4px #5b3fd6');
     expect(css).toContain('linear-gradient(135deg, #8f70f4, #5b3fd6)');

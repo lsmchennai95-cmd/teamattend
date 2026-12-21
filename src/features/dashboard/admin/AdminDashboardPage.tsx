@@ -238,7 +238,7 @@ function AdminDashboardDesktop() {
           label="Late arrivals"
           value={todayAttendance.error ? '—' : String(statsToday.lateDays)}
           note={monthAttendance.error ? 'Could not load' : `${monthLateTotal} in ${month.format('MMM YYYY')}`}
-          tone="orange"
+          tone="late"
         />
         <StatCard
           icon={<CalendarClock size={22} />}

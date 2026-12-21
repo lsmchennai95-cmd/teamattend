@@ -3,7 +3,7 @@ import type { AttendanceStatus } from '@/types';
 
 const TONES: Partial<Record<AttendanceStatus, StatusTone>> = {
   Present: 'green',
-  Late: 'orange',
+  Late: 'late',
   'Half Day': 'orange',
   'On Leave': 'purple',
   Holiday: 'blue',

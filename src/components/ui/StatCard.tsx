@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type Tone = 'green' | 'orange' | 'purple' | 'blue' | 'danger' | 'neutral';
+export type Tone = 'green' | 'orange' | 'late' | 'purple' | 'blue' | 'danger' | 'neutral';
 
 export function StatCard({
   icon,

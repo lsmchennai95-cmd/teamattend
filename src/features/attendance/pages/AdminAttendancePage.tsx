@@ -256,14 +256,14 @@ export default function AdminAttendancePage() {
         {mobileMode === 'daily' ? (
           <div className="m-grid-2">
             <StatTile label="Present" value={String(dailyCounts.present)} tone="green" />
-            <StatTile label="Late" value={String(dailyCounts.late)} tone="amber" />
+            <StatTile label="Late" value={String(dailyCounts.late)} tone="late" />
             <StatTile label="On leave" value={String(dailyCounts.leave)} tone="blue" />
             <StatTile label="Absent" value={String(dailyCounts.absent)} tone="red" />
           </div>
         ) : (
           <div className="m-grid-2">
             <StatTile label="On time" value={String(monthlyCounts.present)} tone="green" />
-            <StatTile label="Late" value={String(monthlyCounts.late)} tone="amber" />
+            <StatTile label="Late" value={String(monthlyCounts.late)} tone="late" />
             <StatTile label="Half / Active" value={String(monthlyCounts.halfOrProgress)} tone="blue" />
             <StatTile label="Records" value={String(monthlyCounts.total)} tone="indigo" />
           </div>

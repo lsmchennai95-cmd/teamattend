@@ -350,7 +350,12 @@ export function formatDerivedChargeSummaryLine(
   const dateLabel = parts
     ? `${weekdayNames[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()]} ${parts.day} ${SHORT_MONTHS[parts.month - 1]}`
     : d.chargeDate;
-  const kindTag = d.chargeKind === 'holiday_sandwich' ? 'holiday sandwich' : 'sandwich';
+  const kindTag =
+    d.chargeKind === 'holiday_sandwich'
+      ? 'holiday sandwich'
+      : d.chargeKind === 'late_penalty'
+        ? 'late penalty'
+        : 'sandwich';
   if (d.lopPortion > 0 && d.paidPortion > 0) {
     return `${dateLabel}: ${fmtDays(d.paidPortion)}d paid + ${fmtDays(d.lopPortion)}d LOP (${kindTag})`;
   }
@@ -1034,12 +1039,18 @@ export function buildTraineeCreditsPageModel(params: {
     if (d.status !== 'active' || d.paidPortion <= 0) continue;
     const paidDur = cleanNum(d.paidPortion);
     const dayWord = paidDur === 1 ? 'day' : 'days';
+    const derivedLabel =
+      d.chargeKind === 'holiday_sandwich'
+        ? 'Holiday sandwich'
+        : d.chargeKind === 'late_penalty'
+          ? 'Late penalty'
+          : 'Sunday sandwich';
     allEvents.push({
       id: `debit-derived-${d.id}`,
       date: d.chargeDate,
       kind: 'debit',
-      title: `${formatShortDisplayDate(d.chargeDate)}, Sunday sandwich, ${fmtDays(paidDur)} ${dayWord} used`,
-      subtitle: d.reasonText || 'Sunday sandwich',
+      title: `${formatShortDisplayDate(d.chargeDate)}, ${derivedLabel}, ${fmtDays(paidDur)} ${dayWord} used`,
+      subtitle: d.reasonText || derivedLabel,
       amountText: `-${fmtDays(paidDur)}`,
       badgeText: undefined,
     });

@@ -189,7 +189,7 @@ export function CheckInSheet({
                 <Pencil size={13} aria-hidden="true" />
                 <span>Edit time</span>
               </button>
-              <StatusChip label={statusChipLabel} tone={late.isLate ? 'amber' : 'green'} />
+              <StatusChip label={statusChipLabel} tone={late.isLate ? 'late' : 'green'} />
             </div>
 
             <div className="m-list-card">

@@ -28,6 +28,7 @@ import {
   buildMobileAttendanceMonthMap,
   buildMonthTamilBanner,
   currentWeekBounds,
+  getCalendarCellMarker,
   getCalendarCellPresentation,
   type CalendarCellTone,
   type MobileCalendarDayEntry,
@@ -83,6 +84,7 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
     return (
       day.cellTone === 'leave' ||
       day.cellTone === 'sandwich_leave' ||
+      day.cellTone === 'holiday_sandwich_leave' ||
       Boolean(day.derivedCharge && day.derivedCharge.paidPortion > 0) ||
       day.cellTone === 'pending_leave' ||
       day.cellTone === 'half_day' ||
@@ -96,13 +98,21 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
       day.isLopDay ||
       day.cellTone === 'lop' ||
       day.cellTone === 'sandwich_lop' ||
+      day.cellTone === 'holiday_sandwich_lop' ||
       Boolean(day.derivedCharge && day.derivedCharge.lopPortion > 0)
     );
   }
   if (filter === 'absent') {
     return day.cellTone === 'absent' || day.dotKind === 'absent' || day.indicators.includes('absent');
   }
-  if (filter === 'holiday') return day.cellTone === 'holiday' || day.kind === 'holiday';
+  if (filter === 'holiday') {
+    return (
+      day.cellTone === 'holiday' ||
+      day.cellTone === 'holiday_sandwich_leave' ||
+      day.cellTone === 'holiday_sandwich_lop' ||
+      day.kind === 'holiday'
+    );
+  }
   return true;
 }
 
@@ -111,6 +121,8 @@ const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
   lop: 'LOP',
   sandwich_leave: 'Sandwich Sunday (leave)',
   sandwich_lop: 'Sandwich Sunday (LOP)',
+  holiday_sandwich_leave: 'Holiday sandwich (leave)',
+  holiday_sandwich_lop: 'Holiday sandwich (LOP)',
   leave: 'Leave',
   pending_leave: 'Pending leave',
   late_half_day: 'Late + half day leave',
@@ -691,6 +703,7 @@ export function MobileAttendanceCalendar({
               <div className="m-att-cal-grid">
                 {model.gridCells.map((cell) => {
                   const pres = getCalendarCellPresentation(cell);
+                  const marker = getCalendarCellMarker(cell);
                   if (pres.isOutside || !cell.inCurrentMonth) {
                     return (
                       <span key={cell.dateKey} className="m-att-day-cell is-outside" aria-hidden="true">
@@ -713,7 +726,7 @@ export function MobileAttendanceCalendar({
                       className={[
                         'm-att-day-cell',
                         pres.toneClass,
-                        pres.showSundayMarker ? 'has-sun-marker' : '',
+                        marker ? 'has-sun-marker' : '',
                         cell.isToday ? 'is-today' : '',
                         isSelected ? 'is-selected' : '',
                         isDimmed ? 'is-dimmed' : '',
@@ -722,9 +735,9 @@ export function MobileAttendanceCalendar({
                         .join(' ')}
                     >
                       <span className="m-att-day-num">{cell.dayNumber}</span>
-                      {pres.showSundayMarker && (
+                      {marker && (
                         <span className="m-att-sun-marker" aria-hidden="true">
-                          Sun
+                          {marker}
                         </span>
                       )}
                     </button>
@@ -779,6 +792,14 @@ export function MobileAttendanceCalendar({
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-sandwich-lop" aria-hidden="true" />
                 <span>Sandwich Sunday (LOP)</span>
+              </span>
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-holiday-sandwich-leave" aria-hidden="true" />
+                <span>Holiday sandwich (leave)</span>
+              </span>
+              <span className="m-att-legend-item">
+                <i className="m-att-legend-sq sq-holiday-sandwich-lop" aria-hidden="true" />
+                <span>Holiday sandwich (LOP)</span>
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-today" aria-hidden="true" />

@@ -25,13 +25,15 @@ function dayShortLabel(dateKey: string): string {
 
 function weekDayToneClass(day: MobileCalendarDayEntry): string {
   if (day.isToday) return 'tone-today';
+  if (day.cellTone === 'holiday_sandwich_leave') return 'tone-holiday-sandwich-leave';
+  if (day.cellTone === 'holiday_sandwich_lop') return 'tone-holiday-sandwich-lop';
+  if (day.cellTone === 'sandwich_leave') return 'tone-sandwich-leave';
+  if (day.cellTone === 'sandwich_lop') return 'tone-sandwich-lop';
   if (day.kind === 'holiday' && day.holiday) {
     if (day.holiday.holidayType === 'company') return 'tone-holiday-company';
     if (day.holiday.holidayType === 'optional') return 'tone-holiday-optional';
     return 'tone-holiday-gov';
   }
-  if (day.cellTone === 'sandwich_leave') return 'tone-sandwich-leave';
-  if (day.cellTone === 'sandwich_lop') return 'tone-sandwich-lop';
   if (day.isSunday || day.kind === 'weekly_off') return 'tone-off';
   if (day.isFuture) return 'tone-future';
   if (day.dotKind === 'late') return 'tone-late';
@@ -43,18 +45,24 @@ function weekDayToneClass(day: MobileCalendarDayEntry): string {
 
 function statusChipForDay(day: MobileCalendarDayEntry): {
   label: string;
-  tone: 'green' | 'amber' | 'red' | 'blue' | 'indigo' | 'pink' | 'grey' | 'teal';
+  tone: 'green' | 'amber' | 'late' | 'red' | 'blue' | 'indigo' | 'pink' | 'grey' | 'orange';
 } {
+  if (day.cellTone === 'holiday_sandwich_leave') {
+    return { label: 'Holiday sandwich (leave)', tone: 'pink' };
+  }
+  if (day.cellTone === 'holiday_sandwich_lop') {
+    return { label: 'Holiday sandwich (LOP)', tone: 'red' };
+  }
+  if (day.cellTone === 'sandwich_leave') {
+    return { label: 'Sandwich Sunday (leave)', tone: 'orange' };
+  }
+  if (day.cellTone === 'sandwich_lop') {
+    return { label: 'Sandwich Sunday (LOP)', tone: 'red' };
+  }
   if (day.kind === 'holiday' && day.holiday) {
     if (day.holiday.holidayType === 'company') return { label: 'Company Holiday', tone: 'green' };
     if (day.holiday.holidayType === 'optional') return { label: 'Optional Holiday', tone: 'amber' };
     return { label: 'Govt. Holiday', tone: 'pink' };
-  }
-  if (day.cellTone === 'sandwich_leave') {
-    return { label: 'Sandwich Sunday (leave)', tone: 'teal' };
-  }
-  if (day.cellTone === 'sandwich_lop') {
-    return { label: 'Sandwich Sunday (LOP)', tone: 'red' };
   }
   if (day.kind === 'leave') {
     return day.leave?.status === 'pending'
@@ -62,7 +70,7 @@ function statusChipForDay(day: MobileCalendarDayEntry): {
       : { label: 'On Leave', tone: 'blue' };
   }
   if (day.kind === 'worked') {
-    if (day.isLate) return { label: `Late (+${day.lateMinutes}m)`, tone: 'amber' };
+    if (day.isLate) return { label: `Late (+${day.lateMinutes}m)`, tone: 'late' };
     if (day.attendance && !day.attendance.clockOutAt && day.isToday) return { label: 'In Progress', tone: 'green' };
     return { label: 'Present', tone: 'green' };
   }

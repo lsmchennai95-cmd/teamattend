@@ -15,9 +15,11 @@ import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
 import { buildLeaveApplyPresentation } from '@/features/leave/utils/leaveApplyPresentation';
 import { previewLopSplit } from '@/lib/leaveRules';
 import {
+  SANDWICH_HOLIDAY_STYLES,
   SANDWICH_SUNDAY_STYLES,
   buildMobileAttendanceMonthMap,
   computeMonthlyAttendanceSummary,
+  getCalendarCellMarker,
   getCalendarCellPresentation,
 } from '@/features/attendance/utils/mobileCalendarMap';
 import { MobileAttendanceCalendar } from '@/features/attendance/components/MobileAttendanceCalendar';
@@ -356,11 +358,11 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
     expect(html).toContain('Sandwich Sunday (leave)');
     expect(html).toContain('Sandwich Sunday (LOP)');
     expect(SANDWICH_SUNDAY_STYLES.sandwich_leave).toMatchObject({
-      background: '#CCFBF1',
-      color: '#0F766E',
-      border: '2px solid #0D9488',
-      outlineStyle: 'solid',
-      chipTone: 'teal',
+      background: '#F97316',
+      color: '#431407',
+      border: 'none',
+      outlineStyle: 'none',
+      chipTone: 'orange',
     });
     expect(SANDWICH_SUNDAY_STYLES.sandwich_lop).toMatchObject({
       background: '#FEE2E2',
@@ -369,13 +371,30 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
       outlineStyle: 'dashed',
       chipTone: 'red',
     });
+    expect(SANDWICH_HOLIDAY_STYLES.holiday_sandwich_leave).toMatchObject({
+      background: '#FCE7F3',
+      color: '#9D174D',
+      border: '2px solid #DB2777',
+      outlineStyle: 'solid',
+      chipTone: 'pink',
+      markerLabel: 'Hol',
+    });
+    expect(SANDWICH_HOLIDAY_STYLES.holiday_sandwich_lop).toMatchObject({
+      background: '#FEE2E2',
+      color: '#B91C1C',
+      border: '2px dashed #DC2626',
+      outlineStyle: 'dashed',
+      chipTone: 'red',
+      markerLabel: 'Hol',
+    });
 
     const mobileCss = readFileSync(resolve(process.cwd(), 'src/styles/mobile.css'), 'utf8');
     expect(mobileCss).not.toContain('sq-sandwich-leave {\n  background: repeating-linear-gradient');
     expect(mobileCss).not.toContain('sq-sandwich-lop {\n  background: repeating-linear-gradient');
     expect(mobileCss).toContain('var(--ta-sandwich-leave-bg)');
     expect(mobileCss).toContain('var(--ta-sandwich-lop-bg)');
-    expect(mobileCss).toContain('2px solid var(--ta-sandwich-leave-border)');
+    expect(mobileCss).toMatch(/\.m-att-day-cell\.is-cell-sandwich_leave\s*\{[^}]*border:\s*none;/);
+    expect(mobileCss).toMatch(/\.m-att-legend-sq\.sq-sandwich-leave\s*\{[^}]*border:\s*none;/);
     expect(mobileCss).toContain('2px dashed var(--ta-sandwich-lop-border)');
   });
 
@@ -827,7 +846,8 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
     );
     expect(daySheetSrc).toContain('formatDerivedChargeSummaryLine');
     expect(daySheetSrc).toContain('day-detail-linked-sandwich');
-    expect(daySheetSrc).toContain('tone="teal"');
+    expect(daySheetSrc).toContain("'orange'");
+    expect(daySheetSrc).toContain("'pink'");
     expect(leavePageSrc).toContain('formatDerivedChargeSummaryLine');
     expect(leavePageSrc).toContain('leave-detail-sandwich-list');
 
@@ -857,5 +877,207 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
       toneClass: 'is-cell-sandwich_lop',
       showSundayMarker: true,
     });
+  });
+
+  it('matches Step 3 unified consecutive non-working chain rules across holidays and half-days', () => {
+    const monHol = [{ date: '2026-12-28', name: 'Mon Holiday', approvalStatus: 'approved', isActive: true, isOptional: false }];
+    const tueHol = [{ date: '2026-12-29', name: 'Tue Holiday', approvalStatus: 'approved', isActive: true, isOptional: false }];
+    const satHol = [{ date: '2026-12-26', name: 'Sat Holiday', approvalStatus: 'approved', isActive: true, isOptional: false }];
+
+    // Fri full + Sat holiday -> Fri + Sat holiday + Sun sandwich = 3 days
+    const friSatHol = planSundaySandwichClient({
+      workingDays: [{ date: '2026-12-25' }],
+      durationMode: 'full_day',
+      availableBalance: 3,
+      countsTowardBalance: true,
+      policyVersions: [V1_POLICY],
+      holidayDates: satHol,
+    });
+    expect(friSatHol.additionalHolidayDays).toBe(1);
+    expect(friSatHol.additionalSundayDays).toBe(1);
+    expect(friSatHol.totalDays).toBe(3);
+
+    // Sat full + Mon holiday -> Sat + Sun sandwich + Mon holiday = 3 days
+    const satMonHol = planSundaySandwichClient({
+      workingDays: [{ date: '2026-12-26' }],
+      durationMode: 'full_day',
+      availableBalance: 3,
+      countsTowardBalance: true,
+      policyVersions: [V1_POLICY],
+      holidayDates: monHol,
+    });
+    expect(satMonHol.additionalSundayDays).toBe(1);
+    expect(satMonHol.additionalHolidayDays).toBe(1);
+    expect(satMonHol.totalDays).toBe(3);
+
+    // Mon PM + Tue holiday -> Tue holiday charged (1.5 days), Sun NOT charged
+    const monPmTueHol = planSundaySandwichClient({
+      workingDays: [{ date: '2026-12-28' }],
+      durationMode: 'half_day',
+      session: 'pm',
+      availableBalance: 3,
+      countsTowardBalance: true,
+      policyVersions: [V1_POLICY],
+      holidayDates: tueHol,
+    });
+    expect(monPmTueHol.additionalSundayDays).toBe(0);
+    expect(monPmTueHol.additionalHolidayDays).toBe(1);
+    expect(monPmTueHol.totalDays).toBe(1.5);
+
+    // Tue AM + Mon holiday -> chains across Mon holiday into Sun -> 2.5 days
+    const tueAmMonHol = planSundaySandwichClient({
+      workingDays: [{ date: '2026-12-29' }],
+      durationMode: 'half_day',
+      session: 'am',
+      availableBalance: 3,
+      countsTowardBalance: true,
+      policyVersions: [V1_POLICY],
+      holidayDates: monHol,
+    });
+    expect(tueAmMonHol.additionalHolidayDays).toBe(1);
+    expect(tueAmMonHol.additionalSundayDays).toBe(1);
+    expect(tueAmMonHol.totalDays).toBe(2.5);
+
+    // Holiday sandwich disabled in later version still walks chain across Sat holiday into Sun
+    const v2NoHol: ClientPolicyVersionInput = {
+      id: 'pol-v2-no-hol',
+      versionLabel: '2.1',
+      effectiveFrom: '2027-01-01',
+      isActive: true,
+      settings: {
+        ...DEFAULT_COMPANY_LEAVE_POLICY_SETTINGS,
+        holiday_sandwich: {
+          ...DEFAULT_COMPANY_LEAVE_POLICY_SETTINGS.holiday_sandwich,
+          enabled: false,
+        },
+      },
+    };
+    const disabledHolChain = planSundaySandwichClient({
+      workingDays: [{ date: '2027-01-01' }], // Fri 1 Jan -> Sat 2 Jan holiday -> Sun 3 Jan
+      durationMode: 'full_day',
+      availableBalance: 3,
+      countsTowardBalance: true,
+      policyVersions: [V1_POLICY, v2NoHol],
+      holidayDates: [{ date: '2027-01-02', name: 'Sat Jan Hol', approvalStatus: 'approved', isActive: true, isOptional: false }],
+    });
+    expect(disabledHolChain.additionalHolidayDays).toBe(0);
+    expect(disabledHolChain.additionalSundayDays).toBe(1);
+    expect(disabledHolChain.totalDays).toBe(2);
+  });
+
+  it('renders Holiday sandwich cells (paid pink Hol / LOP red-dashed Hol), plain grey Sundays, late_penalty formatting, and counts both in monthly Leave/LOP tiles', () => {
+    const leaveDec26: WithId<LeaveRecord> = {
+      id: 'req-dec26',
+      employeeUid: 'emp-ta0015',
+      leaveType: 'Full Day',
+      leaveTypeId: 'lt-paid',
+      leaveTypeName: 'Paid Leave',
+      startDate: '2026-12-26',
+      endDate: '2026-12-26',
+      dates: ['2026-12-26'],
+      dayDetails: [{ date: '2026-12-26', portion: 1, isLop: false }],
+      duration: 1,
+      paidDays: 1,
+      lopDays: 0,
+      reason: 'Holiday bridge',
+      status: 'approved',
+    };
+    const holidayPaid25: WithId<DerivedLeaveDay> = {
+      id: 'der-hol25',
+      employeeUid: 'emp-ta0015',
+      employeeId: 'TA-0015',
+      policyVersionId: 'pol-v1',
+      chargeDate: '2026-12-25',
+      monthKey: '2026-12',
+      chargeKind: 'holiday_sandwich',
+      portion: 1,
+      paidPortion: 1,
+      lopPortion: 0,
+      isLop: false,
+      sourceRequestIds: ['req-dec26'],
+      sourceAttendanceIds: [],
+      reasonCode: 'holiday_day_before',
+      reasonText: 'Leave after Christmas — holiday counted under company leave policy.',
+      status: 'active',
+    };
+    const holidayLop29: WithId<DerivedLeaveDay> = {
+      id: 'der-hol29',
+      employeeUid: 'emp-ta0015',
+      employeeId: 'TA-0015',
+      policyVersionId: 'pol-v1',
+      chargeDate: '2026-12-29',
+      monthKey: '2026-12',
+      chargeKind: 'holiday_sandwich',
+      portion: 1,
+      paidPortion: 0,
+      lopPortion: 1,
+      isLop: true,
+      sourceRequestIds: ['req-dec26'],
+      sourceAttendanceIds: [],
+      reasonCode: 'holiday_day_after',
+      reasonText: 'Holiday LOP under company leave policy.',
+      status: 'active',
+    };
+    const latePenalty22: WithId<DerivedLeaveDay> = {
+      id: 'der-late22',
+      employeeUid: 'emp-ta0015',
+      employeeId: 'TA-0015',
+      policyVersionId: 'pol-v1',
+      chargeDate: '2026-12-22',
+      monthKey: '2026-12',
+      chargeKind: 'late_penalty',
+      portion: 0.5,
+      paidPortion: 0.5,
+      lopPortion: 0,
+      isLop: false,
+      sourceRequestIds: [],
+      sourceAttendanceIds: ['att-1'],
+      reasonCode: 'late_penalty_3',
+      reasonText: 'Late #3 on 22 Dec 2026 — 0.5 day deduction under company leave policy.',
+      status: 'active',
+    };
+
+    expect(formatDerivedChargeSummaryLine(holidayPaid25)).toBe('Friday 25 Dec: 1 day paid (holiday sandwich)');
+    expect(formatDerivedChargeSummaryLine(latePenalty22)).toBe('Tuesday 22 Dec: 0.5d paid (late penalty)');
+
+    const map = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-31',
+      joiningDate: '2026-10-15',
+      attendanceRows: [],
+      leaveRows: [leaveDec26],
+      allLeaveRows: [leaveDec26],
+      derivedDays: [holidayPaid25, holidayLop29, latePenalty22],
+      earnedBalance: 2.5,
+      holidayRows: [],
+      holidaysMap: new Map([
+        ['2026-12-25', 'Christmas'],
+        ['2026-12-29', 'Company Holiday'],
+      ]),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+
+    // Tiles: 1.0 (Dec 26 req) + 1.0 (Dec 25 holiday paid) + 0.5 (Dec 22 late_penalty paid) = 2.5 leave, 1.0 LOP
+    expect(map.summary.leave).toBe(2.5);
+    expect(map.lopDays).toBe(1);
+
+    const cell25 = map.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-25')!;
+    const cell29 = map.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-29')!;
+    const cell20Sun = map.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-20')!;
+    expect(getCalendarCellPresentation(cell25)).toMatchObject({
+      toneClass: 'is-cell-holiday_sandwich_leave',
+      showSundayMarker: false,
+    });
+    expect(getCalendarCellMarker(cell25)).toBe('Hol');
+    expect(getCalendarCellPresentation(cell29)).toMatchObject({
+      toneClass: 'is-cell-holiday_sandwich_lop',
+      showSundayMarker: false,
+    });
+    expect(getCalendarCellMarker(cell29)).toBe('Hol');
+    expect(getCalendarCellPresentation(cell20Sun)).toMatchObject({
+      toneClass: 'is-cell-sunday',
+      showSundayMarker: false,
+    });
+    expect(getCalendarCellMarker(cell20Sun)).toBeNull();
   });
 });

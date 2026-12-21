@@ -22,11 +22,11 @@ export { COUNT_UNEXCUSED_ABSENCE_AS_LOP };
 
 export const SANDWICH_SUNDAY_STYLES = {
   sandwich_leave: {
-    background: '#CCFBF1',
-    color: '#0F766E',
-    border: '2px solid #0D9488',
-    outlineStyle: 'solid' as const,
-    chipTone: 'teal' as const,
+    background: '#F97316',
+    color: '#431407',
+    border: 'none',
+    outlineStyle: 'none' as const,
+    chipTone: 'orange' as const,
     legendLabel: 'Sandwich Sunday (leave)',
   },
   sandwich_lop: {
@@ -36,6 +36,27 @@ export const SANDWICH_SUNDAY_STYLES = {
     outlineStyle: 'dashed' as const,
     chipTone: 'red' as const,
     legendLabel: 'Sandwich Sunday (LOP)',
+  },
+} as const;
+
+export const SANDWICH_HOLIDAY_STYLES = {
+  holiday_sandwich_leave: {
+    background: '#FCE7F3',
+    color: '#9D174D',
+    border: '2px solid #DB2777',
+    outlineStyle: 'solid' as const,
+    chipTone: 'pink' as const,
+    markerLabel: 'Hol' as const,
+    legendLabel: 'Holiday sandwich (leave)',
+  },
+  holiday_sandwich_lop: {
+    background: '#FEE2E2',
+    color: '#B91C1C',
+    border: '2px dashed #DC2626',
+    outlineStyle: 'dashed' as const,
+    chipTone: 'red' as const,
+    markerLabel: 'Hol' as const,
+    legendLabel: 'Holiday sandwich (LOP)',
   },
 } as const;
 
@@ -54,6 +75,8 @@ export type CalendarCellTone =
   | 'lop'
   | 'sandwich_leave'
   | 'sandwich_lop'
+  | 'holiday_sandwich_leave'
+  | 'holiday_sandwich_lop'
   | 'leave'
   | 'pending_leave'
   | 'late_half_day'
@@ -126,9 +149,9 @@ export interface CalendarCellPresentation {
 
 /**
  * Pure presentation helper for calendar grid cells (M06K):
- * - Outside-month days stay plain faded grey (`is-outside`), never Sunday slate.
- * - Plain in-month Sundays use solid `#475569` slate (`is-cell-sunday`).
- * - Sundays with another status (holiday, sandwich leave/LOP, worked) keep a small "Sun" marker under the date.
+ * - Outside-month days stay plain faded grey (`is-outside`), never Sunday grey.
+ * - Plain in-month Sundays use disabled grey (`#F1F2F7` / `#C3C8D6`, `is-cell-sunday`).
+ * - Sundays with another status keep a small "Sun" marker under the date; charged holidays use getCalendarCellMarker -> "Hol".
  */
 export function getCalendarCellPresentation(cell: MobileCalendarGridCell): CalendarCellPresentation {
   if (!cell.inCurrentMonth) {
@@ -138,11 +161,24 @@ export function getCalendarCellPresentation(cell: MobileCalendarGridCell): Calen
       showSundayMarker: false,
     };
   }
+  const isHolidaySandwich =
+    cell.cellTone === 'holiday_sandwich_leave' || cell.cellTone === 'holiday_sandwich_lop';
   return {
     isOutside: false,
     toneClass: `is-cell-${cell.cellTone}`,
-    showSundayMarker: cell.isSunday && cell.cellTone !== 'sunday',
+    showSundayMarker: !isHolidaySandwich && cell.isSunday && cell.cellTone !== 'sunday',
   };
+}
+
+export function getCalendarCellMarker(cell: MobileCalendarGridCell): 'Sun' | 'Hol' | null {
+  if (!cell.inCurrentMonth) return null;
+  if (cell.cellTone === 'holiday_sandwich_leave' || cell.cellTone === 'holiday_sandwich_lop') {
+    return 'Hol';
+  }
+  if (cell.isSunday && cell.cellTone !== 'sunday') {
+    return 'Sun';
+  }
+  return null;
 }
 
 export interface MonthlyAttendanceSummaryResult {
@@ -626,16 +662,20 @@ function resolveCellTone(raw: RawMobileCalendarDayEntry, rawLopPortion: number):
   isLopDay: boolean;
   lopPortion: number;
 } {
-  if (
-    raw.derivedCharge &&
-    raw.derivedCharge.status === 'active' &&
-    (raw.derivedCharge.chargeKind === 'sunday_sandwich' || raw.derivedCharge.chargeKind === 'holiday_sandwich')
-  ) {
+  if (raw.derivedCharge && raw.derivedCharge.status === 'active') {
     const dc = raw.derivedCharge;
-    if (dc.lopPortion > 0) {
-      return { cellTone: 'sandwich_lop', isLopDay: true, lopPortion: dc.lopPortion };
+    if (dc.chargeKind === 'holiday_sandwich') {
+      if (dc.lopPortion > 0) {
+        return { cellTone: 'holiday_sandwich_lop', isLopDay: true, lopPortion: dc.lopPortion };
+      }
+      return { cellTone: 'holiday_sandwich_leave', isLopDay: false, lopPortion: 0 };
     }
-    return { cellTone: 'sandwich_leave', isLopDay: false, lopPortion: 0 };
+    if (dc.chargeKind === 'sunday_sandwich') {
+      if (dc.lopPortion > 0) {
+        return { cellTone: 'sandwich_lop', isLopDay: true, lopPortion: dc.lopPortion };
+      }
+      return { cellTone: 'sandwich_leave', isLopDay: false, lopPortion: 0 };
+    }
   }
   if (raw.holiday) {
     return { cellTone: 'holiday', isLopDay: false, lopPortion: 0 };
@@ -1018,12 +1058,14 @@ function buildRawCalendarDayEntry(params: {
       isToday,
       isFuture: true,
       isSunday: false,
-      kind: 'future',
-      dotKind: null,
-      indicators: [],
+      kind: derivedCharge ? 'leave' : 'future',
+      dotKind: derivedCharge ? 'approved_leave' : null,
+      indicators: derivedCharge ? ['approved_leave'] : [],
       tint: null,
-      summaryLabel: 'Scheduled',
+      summaryLabel: derivedCharge ? 'Derived leave charge' : 'Scheduled',
       holiday,
+      derivedCharge,
+      relatedLeaves,
       workingMinutes: 0,
       isLate: false,
       lateMinutes: 0,
@@ -1038,12 +1080,14 @@ function buildRawCalendarDayEntry(params: {
     isToday,
     isFuture: false,
     isSunday: false,
-    kind: 'absent',
-    dotKind: isAbsent ? 'absent' : null,
-    indicators,
+    kind: derivedCharge ? 'leave' : 'absent',
+    dotKind: derivedCharge ? 'approved_leave' : isAbsent ? 'absent' : null,
+    indicators: derivedCharge ? ['approved_leave'] : indicators,
     tint: null,
-    summaryLabel: isAbsent ? 'Absent' : 'No clock-in recorded',
+    summaryLabel: derivedCharge ? 'Derived leave charge' : isAbsent ? 'Absent' : 'No clock-in recorded',
     holiday,
+    derivedCharge,
+    relatedLeaves,
     workingMinutes: 0,
     isLate: false,
     lateMinutes: 0,

@@ -141,7 +141,13 @@ export default function RecordLeavePage() {
     for (const d of balance.derivedDays) {
       if (d.status !== 'active' || !d.chargeDate.startsWith(currentYearPrefix)) continue;
       if (d.paidPortion > 0) {
-        totals.set('Sunday sandwich', (totals.get('Sunday sandwich') ?? 0) + d.paidPortion);
+        const derivedChipLabel =
+          d.chargeKind === 'holiday_sandwich'
+            ? 'Holiday sandwich'
+            : d.chargeKind === 'late_penalty'
+              ? 'Late penalty'
+              : 'Sunday sandwich';
+        totals.set(derivedChipLabel, (totals.get(derivedChipLabel) ?? 0) + d.paidPortion);
       }
       if (d.lopPortion > 0) {
         totals.set('LOP', (totals.get('LOP') ?? 0) + d.lopPortion);
@@ -636,7 +642,10 @@ export default function RecordLeavePage() {
                             </div>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                               {d.paidPortion > 0 && (
-                                <StatusChip label={`${fmt(d.paidPortion)}d leave`} tone="teal" />
+                                <StatusChip
+                                  label={`${fmt(d.paidPortion)}d leave`}
+                                  tone={d.chargeKind === 'holiday_sandwich' ? 'pink' : d.chargeKind === 'late_penalty' ? 'late' : 'orange'}
+                                />
                               )}
                               {d.lopPortion > 0 && (
                                 <StatusChip label={`${fmt(d.lopPortion)}d LOP`} tone="red" />

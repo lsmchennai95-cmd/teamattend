@@ -281,31 +281,44 @@ export function MobileAttendanceDayView({
             </div>
           </section>
         </>
-      ) : entry.derivedCharge ? (
-        <section className="m-att-cal-card m-stack" aria-label="Sandwich Sunday summary">
+      ) : entry.derivedCharge ? (() => {
+        const dc = entry.derivedCharge;
+        const isHoliday = dc.chargeKind === 'holiday_sandwich';
+        const isLatePen = dc.chargeKind === 'late_penalty';
+        const isLop = dc.lopPortion > 0;
+        const cardTitle = isHoliday
+          ? isLop ? 'Holiday sandwich (LOP)' : 'Holiday sandwich (leave)'
+          : isLatePen
+            ? isLop ? 'Late penalty (LOP)' : 'Late penalty (leave)'
+            : isLop ? 'Sandwich Sunday (LOP)' : 'Sandwich Sunday (leave)';
+        const iconColor = isLop ? '#b91c1c' : isHoliday ? '#db2777' : isLatePen ? '#854d0e' : '#f97316';
+        const chipTone = isLop ? 'red' : isHoliday ? 'pink' : isLatePen ? 'late' : 'orange';
+        return (
+        <section className="m-att-cal-card m-stack" aria-label={cardTitle}>
           <div className="m-row-between">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Leaf
                 size={18}
-                style={{ color: entry.cellTone === 'sandwich_lop' ? '#b91c1c' : '#0f766e' }}
+                style={{ color: iconColor }}
                 aria-hidden="true"
               />
               <h2 className="m-att-card-heading">
-                {entry.cellTone === 'sandwich_lop' ? 'Sandwich Sunday (LOP)' : 'Sandwich Sunday (leave)'}
+                {cardTitle}
               </h2>
             </div>
             <StatusChip
-              label={entry.cellTone === 'sandwich_lop' ? 'LOP' : 'Leave'}
-              tone={entry.cellTone === 'sandwich_lop' ? 'red' : 'teal'}
+              label={isLop ? 'LOP' : 'Leave'}
+              tone={chipTone}
             />
           </div>
-          <p className="m-att-card-sub">{entry.derivedCharge.reasonText}</p>
+          <p className="m-att-card-sub">{dc.reasonText}</p>
           <button type="button" className="m-pill-btn primary" onClick={() => onViewDetails(entry)}>
             <Eye size={16} aria-hidden="true" />
             <span>View details</span>
           </button>
         </section>
-      ) : entry.kind === 'leave' && entry.leave ? (
+        );
+      })() : entry.kind === 'leave' && entry.leave ? (
         <section className="m-att-cal-card m-stack" aria-label="Leave summary">
           <div className="m-row-between">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

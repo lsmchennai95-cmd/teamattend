@@ -314,7 +314,7 @@ export default function ReportsPage() {
 
         <div className="m-grid-2">
           <StatTile label="Present days" value={String(presentTotal)} tone="green" />
-          <StatTile label="Late arrivals" value={String(lateTotal)} tone="amber" />
+          <StatTile label="Late arrivals" value={String(lateTotal)} tone="late" />
           <StatTile label="Leave days" value={String(leaveTotal)} tone="blue" />
           <StatTile label="Attendance rate" value={`${rate}%`} tone="indigo" />
         </div>

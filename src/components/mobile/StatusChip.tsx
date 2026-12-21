@@ -3,12 +3,13 @@ import type { ReactNode } from 'react';
 export type ChipTone =
   | 'green'
   | 'amber'
+  | 'late'
   | 'red'
   | 'blue'
   | 'indigo'
   | 'pink'
   | 'grey'
-  | 'teal';
+  | 'orange';
 
 const VARIANT_MAP: Record<string, ChipTone> = {
   present: 'green',
@@ -16,7 +17,7 @@ const VARIANT_MAP: Record<string, ChipTone> = {
   applied: 'green',
   active: 'green',
   'on time': 'green',
-  late: 'amber',
+  late: 'late',
   pending: 'amber',
   'half day': 'amber',
   incomplete: 'amber',

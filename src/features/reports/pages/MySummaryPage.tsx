@@ -85,7 +85,7 @@ export default function MySummaryPage() {
           label="Late arrivals"
           value={attendance.error ? '—' : String(stats.lateDays)}
           note={attendance.error ? 'Could not load' : `${stats.lateMinutes} min in total`}
-          tone="orange"
+          tone="late"
         />
         <StatCard
           icon={<Leaf />}
