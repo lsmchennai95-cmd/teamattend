@@ -396,6 +396,7 @@ export function useAttendanceCalendarData({
       joiningDate?: string,
       lopOpts?: {
         allLeaveRows?: WithId<LeaveRecord>[];
+        derivedDays?: WithId<DerivedLeaveDay>[];
         earnedBalance?: number | null;
         nonCountingLeaveTypeIds?: ReadonlySet<string>;
       },
@@ -407,6 +408,15 @@ export function useAttendanceCalendarData({
         : [];
       const monthLeaveRows = uid ? (leaveCacheRef.current.get(`${uid}:${monthKey}`) ?? []) : [];
       const monthDerivedDays = uid ? (derivedCacheRef.current.get(`${uid}:${monthKey}`) ?? []) : [];
+      const effectiveDerivedDays = (() => {
+        if (lopOpts?.derivedDays && lopOpts.derivedDays.length > 0) {
+          const byId = new Map<string, WithId<DerivedLeaveDay>>();
+          for (const d of monthDerivedDays) byId.set(d.id, d);
+          for (const d of lopOpts.derivedDays) byId.set(d.id, d);
+          return [...byId.values()];
+        }
+        return monthDerivedDays.length > 0 ? monthDerivedDays : derivedDays;
+      })();
       const sig = [
         uid ?? 'anon',
         today,
@@ -416,7 +426,7 @@ export function useAttendanceCalendarData({
         holidayRows.length,
         monthAttRows.length,
         monthLeaveRows.length,
-        monthDerivedDays.length,
+        effectiveDerivedDays.length,
         lopOpts?.earnedBalance ?? 'none',
         lopOpts?.allLeaveRows?.length ?? 0,
         lopOpts?.nonCountingLeaveTypeIds?.size ?? 0,
@@ -434,7 +444,7 @@ export function useAttendanceCalendarData({
         attendanceRows: monthAttRows.length > 0 ? monthAttRows : attendanceRows,
         leaveRows: monthLeaveRows.length > 0 ? monthLeaveRows : leaveRows,
         allLeaveRows: lopOpts?.allLeaveRows,
-        derivedDays: monthDerivedDays.length > 0 ? monthDerivedDays : derivedDays,
+        derivedDays: effectiveDerivedDays,
         earnedBalance: lopOpts?.earnedBalance,
         nonCountingLeaveTypeIds: lopOpts?.nonCountingLeaveTypeIds,
         holidayRows,

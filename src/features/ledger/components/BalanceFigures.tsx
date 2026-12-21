@@ -47,7 +47,10 @@ export function BalanceFigures({
         <div className="figure">
           <span>Used</span>
           <b>{days(balance.used)}</b>
-          <small>days of leave in total</small>
+          <small>
+            days of leave in total
+            {balance.lopUsed && balance.lopUsed > 0 ? ` (${days(balance.lopUsed)}d LOP)` : ''}
+          </small>
         </div>
         <div className="figure">
           <span>Carried forward</span>

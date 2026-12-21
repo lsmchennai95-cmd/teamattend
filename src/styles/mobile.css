@@ -351,8 +351,8 @@
 }
 
 .m-chip.tone-teal {
-  background: #d9f2ec;
-  color: #0b6b5a;
+  background: var(--ta-sandwich-leave-bg);
+  color: var(--ta-sandwich-leave-fg);
 }
 
 /* ---------- Mobile Month Attendance Calendar ---------- */
@@ -2454,6 +2454,34 @@
   background: #db2777;
 }
 
+.m-week-day.is-sandwich-leave {
+  background: var(--ta-sandwich-leave-bg);
+  border: 2px solid var(--ta-sandwich-leave-border);
+  color: var(--ta-sandwich-leave-fg);
+}
+
+.m-week-day.is-sandwich-leave .m-week-dot {
+  background: var(--ta-sandwich-leave-border);
+}
+
+.m-week-day.is-sandwich-leave .m-week-tag {
+  color: var(--ta-sandwich-leave-fg);
+}
+
+.m-week-day.is-sandwich-lop {
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+  color: var(--ta-sandwich-lop-fg);
+}
+
+.m-week-day.is-sandwich-lop .m-week-dot {
+  background: var(--ta-sandwich-lop-border);
+}
+
+.m-week-day.is-sandwich-lop .m-week-tag {
+  color: var(--ta-sandwich-lop-fg);
+}
+
 .m-week-tag {
   font-size: 9.5px;
   font-weight: 600;
@@ -4017,6 +4045,7 @@
 }
 
 .m-att-day-cell {
+  box-sizing: border-box;
   position: relative;
   width: 100%;
   height: 42px;
@@ -4099,27 +4128,17 @@
 }
 
 .m-att-day-cell.is-cell-sandwich_leave {
-  background: repeating-linear-gradient(
-    135deg,
-    #7c5cf0 0,
-    #7c5cf0 7px,
-    #475569 7px,
-    #475569 14px
-  );
-  border-color: #6d28d9;
-  color: #ffffff;
+  box-sizing: border-box;
+  background: var(--ta-sandwich-leave-bg);
+  border: 2px solid var(--ta-sandwich-leave-border);
+  color: var(--ta-sandwich-leave-fg);
 }
 
 .m-att-day-cell.is-cell-sandwich_lop {
-  background: repeating-linear-gradient(
-    135deg,
-    #dc2626 0,
-    #dc2626 7px,
-    #475569 7px,
-    #475569 14px
-  );
-  border-color: #b91c1c;
-  color: #ffffff;
+  box-sizing: border-box;
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+  color: var(--ta-sandwich-lop-fg);
 }
 
 .m-att-day-cell.is-cell-holiday {
@@ -4182,6 +4201,14 @@
   padding: 1px 3px;
   border-radius: 3px;
   pointer-events: none;
+}
+
+.m-att-day-cell.is-cell-sandwich_leave .m-att-sun-marker,
+.m-att-day-cell.is-cell-sandwich_lop .m-att-sun-marker {
+  color: inherit;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
 }
 
 .m-att-today-badge {
@@ -4272,6 +4299,7 @@
 }
 
 .m-att-legend-sq {
+  box-sizing: border-box;
   display: inline-block;
   width: 15px;
   height: 15px;
@@ -4315,11 +4343,13 @@
 }
 
 .m-att-legend-sq.sq-sandwich-leave {
-  background: repeating-linear-gradient(135deg, #7c5cf0 0, #7c5cf0 4px, #475569 4px, #475569 8px);
+  background: var(--ta-sandwich-leave-bg);
+  border: 2px solid var(--ta-sandwich-leave-border);
 }
 
 .m-att-legend-sq.sq-sandwich-lop {
-  background: repeating-linear-gradient(135deg, #dc2626 0, #dc2626 4px, #475569 4px, #475569 8px);
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
 }
 
 .m-att-legend-sq.sq-holiday {
@@ -4789,6 +4819,20 @@
   background: #f4f1fe;
   border-color: #ddd5f8;
   color: #3b288f;
+}
+
+.m-att-week-day-card.tone-sandwich-leave {
+  box-sizing: border-box;
+  background: var(--ta-sandwich-leave-bg);
+  border: 2px solid var(--ta-sandwich-leave-border);
+  color: var(--ta-sandwich-leave-fg);
+}
+
+.m-att-week-day-card.tone-sandwich-lop {
+  box-sizing: border-box;
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+  color: var(--ta-sandwich-lop-fg);
 }
 
 .m-att-week-day-card.tone-holiday-gov {
@@ -6369,6 +6413,36 @@
 .m-home-page.theme-christmas .m-week-day.is-future .m-week-dot,
 .m-home-page.theme-christmas .m-week-day.is-holiday .m-week-dot {
   background: #c4cad8;
+}
+
+.m-home-page.theme-christmas .m-week-day.is-sandwich-leave {
+  background: var(--ta-sandwich-leave-bg);
+  border: 2px solid var(--ta-sandwich-leave-border);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-sandwich-leave .m-week-dow,
+.m-home-page.theme-christmas .m-week-day.is-sandwich-leave .m-week-num,
+.m-home-page.theme-christmas .m-week-day.is-sandwich-leave .m-week-tag {
+  color: var(--ta-sandwich-leave-fg);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-sandwich-leave .m-week-dot {
+  background: var(--ta-sandwich-leave-border);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-sandwich-lop {
+  background: var(--ta-sandwich-lop-bg);
+  border: 2px dashed var(--ta-sandwich-lop-border);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-sandwich-lop .m-week-dow,
+.m-home-page.theme-christmas .m-week-day.is-sandwich-lop .m-week-num,
+.m-home-page.theme-christmas .m-week-day.is-sandwich-lop .m-week-tag {
+  color: var(--ta-sandwich-lop-fg);
+}
+
+.m-home-page.theme-christmas .m-week-day.is-sandwich-lop .m-week-dot {
+  background: var(--ta-sandwich-lop-border);
 }
 
 .m-home-page.theme-christmas .m-week-day.is-today,

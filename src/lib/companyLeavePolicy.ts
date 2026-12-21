@@ -769,7 +769,12 @@ export function planSundaySandwichClient(params: {
       reasonCode: h.reasonCode,
       reasonText: h.reasonText,
     })),
-  ].sort((a, b) => (a.date !== b.date ? a.date.localeCompare(b.date) : a.kind === 'requested' ? -1 : 1));
+  ].sort((a, b) => {
+    const aOrder = a.kind === 'requested' ? 0 : 1;
+    const bOrder = b.kind === 'requested' ? 0 : 1;
+    if (aOrder !== bOrder) return aOrder - bOrder;
+    return a.date.localeCompare(b.date);
+  });
 
   const availKnown = availableBalance !== null;
   let remaining = countsTowardBalance ? Math.max(0, availableBalance ?? 0) : 0;

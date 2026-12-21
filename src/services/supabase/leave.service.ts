@@ -1,5 +1,6 @@
 import { evaluateMonth, summarizeDays, type AttendanceFacts, type HolidayMap } from '@/lib/attendanceRules';
-import { planMonthClose, type LedgerEntry, type MonthClosePlan } from '@/lib/ledger';
+import { monthlyAccrual, openMonths, planMonthClose, type LedgerEntry, type MonthClosePlan } from '@/lib/ledger';
+import { computeTraineeLeaveCredit, isTraineePolicy } from '@/lib/traineeLeave';
 import {
   assertEmployeeStartDateAllowed,
   assertOpenMonth,
@@ -19,6 +20,7 @@ import type {
   Attendance,
   DerivedChargeKind,
   DerivedLeaveDay,
+  EmployeeLeaveBalanceRpcResult,
   LeavePolicyPreview,
   LeaveRecord,
   LeaveRequestDayDetail,
@@ -364,7 +366,13 @@ export async function reviewLeaveRequest(
   });
   if (error) throw toServiceError(error, `Could not ${decision === 'approved' ? 'approve' : 'reject'} leave request.`);
   invalidateCalendarCache('leave');
-  notifyTablesChanged(['leave_requests', 'leave_request_days', 'leave_transactions', 'employee_leave_balances']);
+  notifyTablesChanged([
+    'leave_requests',
+    'leave_request_days',
+    'derived_leave_days',
+    'leave_transactions',
+    'employee_leave_balances',
+  ]);
 }
 
 export async function cancelLeaveRequest(
@@ -423,7 +431,7 @@ interface LedgerDbRow {
   reason: string | null;
   created_by: string | null;
   created_at: string;
-  employee: { profile_id: string } | null;
+  employee?: { profile_id: string } | null;
 }
 
 export function subscribeLedger(
@@ -555,6 +563,7 @@ export async function addAdjustment(
     p_reason: input.reason.trim(),
   });
   if (error) throw toServiceError(error, 'Could not save balance adjustment.');
+  notifyTablesChanged(['leave_transactions', 'employee_leave_balances']);
 }
 
 export interface MonthCloseRow extends MonthClosePlan {
@@ -729,6 +738,7 @@ export async function closeMonth(
   const { data, error } = await client.rpc('close_month', { p_month_key: month });
   if (error) throw toServiceError(error, 'Could not close month.');
   const res = (data as { month?: string; closed?: number } | null) ?? {};
+  notifyTablesChanged(['monthly_summaries', 'leave_transactions', 'employee_leave_balances']);
   return {
     month: res.month ?? month,
     closed: res.closed ?? 0,
@@ -737,20 +747,225 @@ export async function closeMonth(
   };
 }
 
+export async function fetchEmployeeLeaveBalance(uid: string): Promise<EmployeeLeaveBalanceRpcResult | null> {
+  const client = requireSupabase();
+  const empId = await resolveEmployeeDbId(uid);
+  const { data, error } = await client.rpc('get_employee_leave_balance', {
+    p_employee_id: empId,
+  });
+  if (error) {
+    const code = String((error as { code?: string }).code ?? '');
+    if (code === 'PGRST202' || code === '42883') return null;
+    throw toServiceError(error, 'Could not load leave balance.');
+  }
+  if (!data || typeof data !== 'object') return null;
+  const raw = data as Record<string, unknown>;
+  return {
+    employeeId: String(raw.employeeId ?? empId),
+    isTraineePolicy: Boolean(raw.isTraineePolicy ?? false),
+    policyId: raw.policyId ? String(raw.policyId) : null,
+    policyName: raw.policyName ? String(raw.policyName) : null,
+    monthlyCredit: Number(raw.monthlyCredit ?? 0),
+    joinedDate: String(raw.joinedDate ?? ''),
+    asOfDate: String(raw.asOfDate ?? ''),
+    calendarYear: Number(raw.calendarYear ?? 0),
+    completedMonths: raw.completedMonths != null ? Number(raw.completedMonths) : null,
+    earned: Number(raw.earned ?? 0),
+    approvedUsed: Number(raw.approvedUsed ?? 0),
+    pendingUsed: Number(raw.pendingUsed ?? 0),
+    used: Number(raw.used ?? 0),
+    lopUsed: Number(raw.lopUsed ?? 0),
+    available: Number(raw.available ?? 0),
+    nextCreditDate: raw.nextCreditDate ? String(raw.nextCreditDate) : null,
+    daysUntilNextCredit: raw.daysUntilNextCredit != null ? Number(raw.daysUntilNextCredit) : null,
+  };
+}
+
+export function subscribeEmployeeLeaveBalance(
+  uid: string,
+  onData: (bal: EmployeeLeaveBalanceRpcResult | null) => void,
+  onError: OnError,
+): Unsubscribe {
+  return subscribeTable(
+    `get_employee_leave_balance?uid=${uid}`,
+    ['leave_requests', 'leave_request_days', 'derived_leave_days', 'leave_transactions', 'employee_leave_balances'],
+    () => fetchEmployeeLeaveBalance(uid),
+    onData,
+    onError,
+  );
+}
+
+function mapDerivedLeaveRow(r: DerivedLeaveDbRow, fallbackUid: string): WithId<DerivedLeaveDay> {
+  return {
+    id: r.id,
+    employeeId: r.employee_id,
+    employeeUid: r.employee?.profile_id ?? fallbackUid,
+    policyVersionId: r.policy_version_id,
+    chargeDate: r.charge_date,
+    chargeKind: r.charge_kind,
+    portion: Number(r.portion),
+    paidPortion: Number(r.paid_portion),
+    lopPortion: Number(r.lop_portion),
+    isLop: Boolean(r.is_lop),
+    sourceRequestIds: Array.isArray(r.source_request_ids) ? r.source_request_ids : [],
+    sourceAttendanceIds: Array.isArray(r.source_attendance_ids) ? r.source_attendance_ids : [],
+    reasonCode: r.reason_code,
+    reasonText: r.reason_text,
+    monthKey: r.month_key,
+    status: r.status,
+    reversedAt: r.reversed_at,
+    reversedReason: r.reversed_reason,
+    createdAt: r.created_at,
+  };
+}
+
 export async function fetchTeamLeaveBalances(): Promise<Record<string, number>> {
   const client = requireSupabase();
-  const { data, error } = await client
-    .from('employee_leave_balances')
-    .select('available_days, employee:employees!employee_leave_balances_employee_id_fkey(profile_id)');
-  if (error) throw toServiceError(error, 'Could not load leave balances.');
+  const today = officeToday();
+  const curMonth = monthOfKey(today);
+
+  const [balRes, employees, policies, assignRes, settings, leaveRes, derivedRes] = await Promise.all([
+    client
+      .from('employee_leave_balances')
+      .select('employee_id, available_days, employee:employees!employee_leave_balances_employee_id_fkey(profile_id)'),
+    fetchAllEmployees().catch(() => []),
+    loadAllPolicies().catch(() => []),
+    client.from('employee_policy_assignments').select('employee_id, policy_id, effective_from'),
+    fetchActiveSettings().catch(() => null),
+    client
+      .from('leave_requests')
+      .select(
+        'id, employee_id, start_date, total_days, paid_days, lop_days, status, duration_mode, leave_type_id, leave_type:leave_types!leave_requests_leave_type_id_fkey(counts_toward_balance), days:leave_request_days(leave_date, portion, is_lop)',
+      )
+      .in('status', ['approved', 'pending']),
+    client
+      .from('derived_leave_days')
+      .select(
+        'id, employee_id, policy_version_id, charge_date, charge_kind, portion, paid_portion, lop_portion, is_lop, source_request_ids, source_attendance_ids, reason_code, reason_text, month_key, status, reversed_at, reversed_reason, created_at',
+      )
+      .eq('status', 'active'),
+  ]);
+  if (balRes.error) throw toServiceError(balRes.error, 'Could not load leave balances.');
+
   const map: Record<string, number> = {};
-  for (const row of (data ?? []) as unknown as Array<{
+  const balByEmpId = new Map<string, number>();
+  for (const row of (balRes.data ?? []) as unknown as Array<{
+    employee_id: string;
     available_days: number;
     employee: { profile_id?: string } | null;
   }>) {
+    const avail = Number(row.available_days ?? 0);
+    if (row.employee_id) balByEmpId.set(row.employee_id, avail);
     const uid = row.employee?.profile_id;
-    if (uid) map[uid] = Number(row.available_days ?? 0);
+    if (uid) map[uid] = avail;
   }
+
+  if (employees.length === 0 || policies.length === 0) {
+    return map;
+  }
+
+  const assignsByEmpId = new Map<string, Array<{ policyId: string; effectiveFrom: string }>>();
+  if (!assignRes.error && Array.isArray(assignRes.data)) {
+    for (const a of assignRes.data as Array<{ employee_id: string; policy_id: string; effective_from: string }>) {
+      const arr = assignsByEmpId.get(a.employee_id) ?? [];
+      arr.push({ policyId: a.policy_id, effectiveFrom: a.effective_from });
+      assignsByEmpId.set(a.employee_id, arr);
+    }
+  }
+
+  const leavesByEmpId = new Map<
+    string,
+    Array<{
+      startDate: string;
+      status: string;
+      duration: number;
+      paidDays?: number;
+      countsTowardBalance?: boolean;
+      dayDetails?: Array<{ date: string; portion: number; isLop: boolean }>;
+    }>
+  >();
+  if (!leaveRes.error && Array.isArray(leaveRes.data)) {
+    for (const r of leaveRes.data as Array<{
+      employee_id: string;
+      start_date: string;
+      total_days: number;
+      paid_days?: number | null;
+      status: string;
+      duration_mode: string;
+      leave_type?: { counts_toward_balance?: boolean } | null;
+      days?: Array<{ leave_date: string; portion?: number; is_lop?: boolean }>;
+    }>) {
+      const defPortion = r.duration_mode === 'half_day' ? 0.5 : 1;
+      const item = {
+        startDate: r.start_date,
+        status: r.status,
+        duration: Number(r.total_days ?? 0),
+        paidDays: r.paid_days != null ? Number(r.paid_days) : undefined,
+        countsTowardBalance: r.leave_type?.counts_toward_balance ?? true,
+        dayDetails: (r.days ?? []).map((d) => ({
+          date: d.leave_date,
+          portion: typeof d.portion === 'number' ? Number(d.portion) : defPortion,
+          isLop: Boolean(d.is_lop),
+        })),
+      };
+      const arr = leavesByEmpId.get(r.employee_id) ?? [];
+      arr.push(item);
+      leavesByEmpId.set(r.employee_id, arr);
+    }
+  }
+
+  const derivedByEmpId = new Map<string, DerivedLeaveDay[]>();
+  if (!derivedRes.error && Array.isArray(derivedRes.data)) {
+    for (const d of derivedRes.data as unknown as DerivedLeaveDbRow[]) {
+      const mapped = mapDerivedLeaveRow(d, d.employee_id);
+      const arr = derivedByEmpId.get(d.employee_id) ?? [];
+      arr.push(mapped);
+      derivedByEmpId.set(d.employee_id, arr);
+    }
+  }
+
+  const lastClosedMonth = typeof settings?.lastClosedMonth === 'string' ? settings.lastClosedMonth : '';
+  const prorateFirstMonth = typeof settings?.prorateFirstMonth === 'boolean' ? settings.prorateFirstMonth : false;
+
+  for (const emp of employees) {
+    if (emp.accountStatus !== 'active') continue;
+    const empDbId = emp.employeeRecordId ?? emp.uid;
+    const empAssigns = policyAssignments({
+      assignedPolicyId: emp.assignedPolicyId,
+      joiningDate: emp.joiningDate,
+      leavePolicyAssignments: assignsByEmpId.get(empDbId) ?? emp.leavePolicyAssignments,
+    });
+    const resolved = resolvePolicy(empAssigns, emp.employmentType, policies, curMonth);
+    if (!resolved) continue;
+
+    const empLeaves = leavesByEmpId.get(empDbId) ?? [];
+    const empDerived = derivedByEmpId.get(empDbId) ?? [];
+
+    if (isTraineePolicy(resolved.policy, emp.employmentType)) {
+      const credit = computeTraineeLeaveCredit({
+        joinedDate: emp.joiningDate,
+        today,
+        monthlyCredit: resolved.version.monthlyLeaveCredit,
+        policyName: resolved.policy.name,
+        leaveRequests: empLeaves,
+        derivedDays: empDerived,
+      });
+      map[emp.uid] = credit.available;
+    } else {
+      const ledgerAvail = balByEmpId.get(empDbId) ?? map[emp.uid] ?? 0;
+      const openAccrual = emp.joiningDate
+        ? openMonths(lastClosedMonth, emp.joiningDate, curMonth).reduce((s, m) => {
+            const mr = resolvePolicy(empAssigns, emp.employmentType, policies, m);
+            return s + (mr ? monthlyAccrual(m, emp.joiningDate, mr.version, prorateFirstMonth) : 0);
+          }, 0)
+        : 0;
+      const pendingPaid = empLeaves
+        .filter((r) => r.status === 'pending' && r.countsTowardBalance !== false)
+        .reduce((s, r) => s + (r.paidDays ?? r.duration), 0);
+      map[emp.uid] = Math.max(0, Math.round((ledgerAvail + openAccrual - pendingPaid) * 100) / 100);
+    }
+  }
+
   return map;
 }
 
@@ -758,7 +973,13 @@ export function subscribeTeamLeaveBalances(
   onData: (balances: Record<string, number>) => void,
   onError: OnError,
 ): Unsubscribe {
-  return subscribeTable('employee_leave_balances', ['employee_leave_balances'], fetchTeamLeaveBalances, onData, onError);
+  return subscribeTable(
+    'employee_leave_balances',
+    ['employee_leave_balances', 'leave_requests', 'leave_request_days', 'derived_leave_days', 'leave_transactions'],
+    fetchTeamLeaveBalances,
+    onData,
+    onError,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -868,7 +1089,7 @@ interface DerivedLeaveDbRow {
   reversed_at: string | null;
   reversed_reason: string | null;
   created_at: string;
-  employee: { profile_id: string } | null;
+  employee?: { profile_id: string } | null;
 }
 
 export async function fetchDerivedLeaveDays(
@@ -904,27 +1125,7 @@ export async function fetchDerivedLeaveDays(
     throw toServiceError(error, 'Could not load derived leave days.');
   }
 
-  return ((data ?? []) as unknown as DerivedLeaveDbRow[]).map((r) => ({
-    id: r.id,
-    employeeId: r.employee_id,
-    employeeUid: r.employee?.profile_id ?? employeeUid,
-    policyVersionId: r.policy_version_id,
-    chargeDate: r.charge_date,
-    chargeKind: r.charge_kind,
-    portion: Number(r.portion),
-    paidPortion: Number(r.paid_portion),
-    lopPortion: Number(r.lop_portion),
-    isLop: Boolean(r.is_lop),
-    sourceRequestIds: Array.isArray(r.source_request_ids) ? r.source_request_ids : [],
-    sourceAttendanceIds: Array.isArray(r.source_attendance_ids) ? r.source_attendance_ids : [],
-    reasonCode: r.reason_code,
-    reasonText: r.reason_text,
-    monthKey: r.month_key,
-    status: r.status,
-    reversedAt: r.reversed_at,
-    reversedReason: r.reversed_reason,
-    createdAt: r.created_at,
-  }));
+  return ((data ?? []) as unknown as DerivedLeaveDbRow[]).map((r) => mapDerivedLeaveRow(r, employeeUid));
 }
 
 export function subscribeDerivedLeaveDays(

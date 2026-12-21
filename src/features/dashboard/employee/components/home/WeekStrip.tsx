@@ -10,7 +10,16 @@ function dayStatusMeta(entry: MobileCalendarDayEntry): {
   if (entry.kind === 'holiday') {
     return { toneClass: 'is-holiday', label: 'Holiday' };
   }
+  if (entry.cellTone === 'sandwich_leave') {
+    return { toneClass: 'is-sandwich-leave', label: 'Leave' };
+  }
+  if (entry.cellTone === 'sandwich_lop') {
+    return { toneClass: 'is-sandwich-lop', label: 'LOP' };
+  }
   if (entry.kind === 'leave') {
+    if (entry.isLopDay && entry.leave?.status !== 'pending') {
+      return { toneClass: 'is-absent', label: 'LOP' };
+    }
     return {
       toneClass: entry.leave?.status === 'pending' ? 'is-pending-leave' : 'is-leave',
       label: entry.leave?.status === 'pending' ? 'Pending' : 'Leave',

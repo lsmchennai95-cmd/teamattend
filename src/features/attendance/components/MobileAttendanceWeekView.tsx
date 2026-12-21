@@ -30,6 +30,8 @@ function weekDayToneClass(day: MobileCalendarDayEntry): string {
     if (day.holiday.holidayType === 'optional') return 'tone-holiday-optional';
     return 'tone-holiday-gov';
   }
+  if (day.cellTone === 'sandwich_leave') return 'tone-sandwich-leave';
+  if (day.cellTone === 'sandwich_lop') return 'tone-sandwich-lop';
   if (day.isSunday || day.kind === 'weekly_off') return 'tone-off';
   if (day.isFuture) return 'tone-future';
   if (day.dotKind === 'late') return 'tone-late';
@@ -41,12 +43,18 @@ function weekDayToneClass(day: MobileCalendarDayEntry): string {
 
 function statusChipForDay(day: MobileCalendarDayEntry): {
   label: string;
-  tone: 'green' | 'amber' | 'red' | 'blue' | 'indigo' | 'pink' | 'grey';
+  tone: 'green' | 'amber' | 'red' | 'blue' | 'indigo' | 'pink' | 'grey' | 'teal';
 } {
   if (day.kind === 'holiday' && day.holiday) {
     if (day.holiday.holidayType === 'company') return { label: 'Company Holiday', tone: 'green' };
     if (day.holiday.holidayType === 'optional') return { label: 'Optional Holiday', tone: 'amber' };
     return { label: 'Govt. Holiday', tone: 'pink' };
+  }
+  if (day.cellTone === 'sandwich_leave') {
+    return { label: 'Sandwich Sunday (leave)', tone: 'teal' };
+  }
+  if (day.cellTone === 'sandwich_lop') {
+    return { label: 'Sandwich Sunday (LOP)', tone: 'red' };
   }
   if (day.kind === 'leave') {
     return day.leave?.status === 'pending'
@@ -239,6 +247,13 @@ export function MobileAttendanceWeekView({
                 <span>Total</span>
                 <strong>{selected.workingMinutes ? formatDuration(selected.workingMinutes) : '—:—'}</strong>
               </div>
+            </div>
+          ) : selected.derivedCharge ? (
+            <div className="m-att-week-note-box">
+              <strong>
+                {selected.cellTone === 'sandwich_lop' ? 'Sandwich Sunday (LOP)' : 'Sandwich Sunday (leave)'}
+              </strong>
+              <span>{selected.derivedCharge.reasonText}</span>
             </div>
           ) : selected.kind === 'leave' && selected.leave ? (
             <div className="m-att-week-note-box">

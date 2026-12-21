@@ -50,6 +50,14 @@
   --ta-danger-fg: #b91c1c;
   --ta-danger-solid: #dc2626;
 
+  /* Sandwich Sunday (Option B: soft tint + outline) */
+  --ta-sandwich-leave-bg: #ccfbf1;
+  --ta-sandwich-leave-fg: #0f766e;
+  --ta-sandwich-leave-border: #0d9488;
+  --ta-sandwich-lop-bg: #fee2e2;
+  --ta-sandwich-lop-fg: #b91c1c;
+  --ta-sandwich-lop-border: #dc2626;
+
   /* Radii & typography */
   --ta-radius-card: 16px;
   --ta-radius-hero: 20px;

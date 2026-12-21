@@ -68,7 +68,17 @@ function EmployeeDashboardDesktop() {
 
   const stats = useMemo(() => attendanceStats(monthRows.data), [monthRows.data]);
   const leaveByDate = useMemo(() => leaveDaysByDate(leave.data), [leave.data]);
-  const leaveDays = useMemo(() => leaveDaysInRange(leave.data, first, last), [leave.data, first, last]);
+  const leaveDays = useMemo(() => {
+    const base = leaveDaysInRange(leave.data, first, last);
+    const derivedPaid = balance.derivedDays.reduce(
+      (sum, d) =>
+        d.status === 'active' && d.chargeDate >= first && d.chargeDate <= last
+          ? sum + d.paidPortion
+          : sum,
+      0,
+    );
+    return Math.round((base + derivedPaid) * 100) / 100;
+  }, [leave.data, balance.derivedDays, first, last]);
   const holidayList = useMemo(
     () => [...holidays.entries()].map(([date, name]) => ({ date, name, active: true })),
     [holidays],

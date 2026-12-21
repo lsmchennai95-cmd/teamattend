@@ -181,16 +181,17 @@ export default function MyAttendancePage() {
 
   if (isMobile) {
     const traineeCredit = balance.balance?.traineeCredit ?? null;
-    const leaveUsedForCard = traineeCredit
-      ? traineeCredit.used
-      : balance.balance
-        ? balance.balance.used
+    const leaveUsedForCard = balance.balance
+      ? balance.balance.used
+      : traineeCredit
+        ? traineeCredit.used
         : null;
-    const leaveEarnedForCard = traineeCredit
-      ? traineeCredit.earned
-      : balance.balance
-        ? Math.max(balance.balance.balance + balance.balance.used, balance.balance.balance, 0)
-        : null;
+    const leaveEarnedForCard = balance.balance?.earned
+      ?? (traineeCredit
+        ? traineeCredit.earned
+        : balance.balance
+          ? Math.max(balance.balance.balance + balance.balance.used, balance.balance.balance, 0)
+          : null);
 
     const viewedYear = Number(monthKey.slice(0, 4));
     const todayYear = Number(today.slice(0, 4));
@@ -205,8 +206,12 @@ export default function MyAttendancePage() {
             ).length * traineeCredit.monthlyCredit
           : leaveEarnedForCard;
 
+    const mergedDerivedDays =
+      balance.derivedDays.length > 0 ? balance.derivedDays : mobileCalData.derivedDays;
+
     const cachedMonthModel = mobileCalData.getCachedMonthModel(monthKey, profile?.joiningDate, {
       allLeaveRows: balance.leaveRequests,
+      derivedDays: mergedDerivedDays,
       earnedBalance: earnedBalanceForLop,
       nonCountingLeaveTypeIds: balance.nonCountingLeaveTypeIds,
     });
@@ -220,7 +225,7 @@ export default function MyAttendancePage() {
           attendanceRows={mobileCalData.attendanceRows}
           leaveRows={mobileCalData.leaveRows}
           allLeaveRows={balance.leaveRequests}
-          derivedDays={mobileCalData.derivedDays}
+          derivedDays={mergedDerivedDays}
           nonCountingLeaveTypeIds={balance.nonCountingLeaveTypeIds}
           holidayRows={mobileCalData.holidayRows}
           holidaysMap={mobileCalData.holidaysMap}

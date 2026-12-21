@@ -7,7 +7,8 @@ export type ChipTone =
   | 'blue'
   | 'indigo'
   | 'pink'
-  | 'grey';
+  | 'grey'
+  | 'teal';
 
 const VARIANT_MAP: Record<string, ChipTone> = {
   present: 'green',

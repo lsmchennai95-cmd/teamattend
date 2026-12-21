@@ -303,13 +303,13 @@ describe('Leave RPC compatibility, 42883 jsonb->bigint regression & friendly err
     expect(span.paidDays).toBe(2);
     expect(span.lopDays).toBe(3);
     expect(span.balanceAfter).toBe(0);
-    // Chronological: Thu 24 (paid 1), Fri 25 holiday (paid 1), Sat 26 (LOP 1), Sun 27 (LOP 1), Mon 28 (LOP 1)
+    // Requested-first (Option B): Thu 24 (paid 1), Sat 26 (paid 1), Mon 28 (LOP 1), Fri 25 holiday (LOP 1), Sun 27 (LOP 1)
     expect(span.days.map((d) => [d.date, d.paidPortion, d.lopPortion])).toEqual([
       ['2026-12-24', 1, 0],
-      ['2026-12-26', 0, 1],
+      ['2026-12-26', 1, 0],
       ['2026-12-28', 0, 1],
     ]);
-    expect(span.holidays.map((h) => [h.date, h.paidPortion, h.lopPortion])).toEqual([['2026-12-25', 1, 0]]);
+    expect(span.holidays.map((h) => [h.date, h.paidPortion, h.lopPortion])).toEqual([['2026-12-25', 0, 1]]);
     expect(span.sundays.map((s) => [s.date, s.paidPortion, s.lopPortion])).toEqual([['2026-12-27', 0, 1]]);
   });
 });

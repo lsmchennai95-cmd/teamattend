@@ -109,7 +109,8 @@ export default function EmployeeProfilePage() {
   if (isMobile) {
     const avail = balance.balance?.balance ?? 0;
     const used = balance.balance?.used ?? 0;
-    const total = Math.max(avail + used, avail, 0);
+    const total = balance.balance?.earned ?? Math.max(avail + used, avail, 0);
+    const lopUsed = balance.balance?.lopUsed ?? 0;
     const pct = total > 0 ? Math.min(100, Math.max(0, (avail / total) * 100)) : 0;
     const fmtD = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
@@ -158,7 +159,9 @@ export default function EmployeeProfilePage() {
           <div className="m-row-between" style={{ marginBottom: 8 }}>
             <strong style={{ fontSize: 14 }}>Leave balance</strong>
             <strong style={{ fontSize: 14, color: 'var(--ta-m-accent)' }}>
-              {balance.balance ? `${fmtD(avail)} / ${fmtD(total)} days` : '—'}
+              {balance.balance
+                ? `${fmtD(avail)} / ${fmtD(total)} days${lopUsed > 0 ? ` · ${fmtD(lopUsed)}d LOP` : ''}`
+                : '—'}
             </strong>
           </div>
           <div className="m-progress-bar" aria-hidden="true">

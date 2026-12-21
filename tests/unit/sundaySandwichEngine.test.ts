@@ -14,8 +14,19 @@ import {
 import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
 import { buildLeaveApplyPresentation } from '@/features/leave/utils/leaveApplyPresentation';
 import { previewLopSplit } from '@/lib/leaveRules';
-import { buildMobileAttendanceMonthMap } from '@/features/attendance/utils/mobileCalendarMap';
+import {
+  SANDWICH_SUNDAY_STYLES,
+  buildMobileAttendanceMonthMap,
+  computeMonthlyAttendanceSummary,
+  getCalendarCellPresentation,
+} from '@/features/attendance/utils/mobileCalendarMap';
 import { MobileAttendanceCalendar } from '@/features/attendance/components/MobileAttendanceCalendar';
+import { computeBalance } from '@/lib/balance';
+import {
+  computeTraineeLeaveCredit,
+  formatAttendanceSummaryCards,
+  formatDerivedChargeSummaryLine,
+} from '@/lib/traineeLeave';
 import { dayjs } from '@/utils/date';
 import type { DerivedLeaveDay, LeaveRecord } from '@/types';
 import type { WithId } from '@/services/supabase/realtime';
@@ -106,7 +117,7 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
     ).toThrow(/Half-day leave is not allowed on Saturdays/);
   });
 
-  it('allocates Sunday BEFORE Monday when applying Mon full leave with 1.0 balance (Scenario 5)', () => {
+  it('allocates Monday BEFORE Sunday when applying Mon full leave with 1.0 balance (Option B, Scenario 5)', () => {
     const res = planSundaySandwichClient({
       workingDays: [{ date: '2026-12-28' }],
       durationMode: 'full_day',
@@ -117,18 +128,18 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
     expect(res.totalDays).toBe(2);
     expect(res.paidDays).toBe(1);
     expect(res.lopDays).toBe(1);
-    expect(res.sundays[0]).toMatchObject({
-      date: '2026-12-27',
+    expect(res.days[0]).toMatchObject({
+      date: '2026-12-28',
       paidPortion: 1,
       lopPortion: 0,
       isLop: false,
-      reasonCode: 'mon_full_leave',
     });
-    expect(res.days[0]).toMatchObject({
-      date: '2026-12-28',
+    expect(res.sundays[0]).toMatchObject({
+      date: '2026-12-27',
       paidPortion: 0,
       lopPortion: 1,
       isLop: true,
+      reasonCode: 'mon_full_leave',
     });
   });
 
@@ -342,8 +353,30 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
     );
 
     expect(html).toContain('is-cell-sandwich_lop');
-    expect(html).toContain('Sunday sandwich (leave)');
-    expect(html).toContain('Sunday sandwich (LOP)');
+    expect(html).toContain('Sandwich Sunday (leave)');
+    expect(html).toContain('Sandwich Sunday (LOP)');
+    expect(SANDWICH_SUNDAY_STYLES.sandwich_leave).toMatchObject({
+      background: '#CCFBF1',
+      color: '#0F766E',
+      border: '2px solid #0D9488',
+      outlineStyle: 'solid',
+      chipTone: 'teal',
+    });
+    expect(SANDWICH_SUNDAY_STYLES.sandwich_lop).toMatchObject({
+      background: '#FEE2E2',
+      color: '#B91C1C',
+      border: '2px dashed #DC2626',
+      outlineStyle: 'dashed',
+      chipTone: 'red',
+    });
+
+    const mobileCss = readFileSync(resolve(process.cwd(), 'src/styles/mobile.css'), 'utf8');
+    expect(mobileCss).not.toContain('sq-sandwich-leave {\n  background: repeating-linear-gradient');
+    expect(mobileCss).not.toContain('sq-sandwich-lop {\n  background: repeating-linear-gradient');
+    expect(mobileCss).toContain('var(--ta-sandwich-leave-bg)');
+    expect(mobileCss).toContain('var(--ta-sandwich-lop-bg)');
+    expect(mobileCss).toContain('2px solid var(--ta-sandwich-leave-border)');
+    expect(mobileCss).toContain('2px dashed var(--ta-sandwich-lop-border)');
   });
 
   it('verifies SQL migration safety invariants (zero backfill, single-place accounting, cutover guard)', () => {
@@ -547,5 +580,282 @@ describe('Sunday sandwich engine, effective dates, chronological split & calenda
       { date: '2026-12-29', lateRank: 3, portion: 0.5, triggersSunday: false, sundayDate: null },
       { date: '2027-01-20', lateRank: 4, portion: 1.0, triggersSunday: false, sundayDate: null },
     ]);
+  });
+
+  it('counts active derived_leave_days in balance, LOP, tiles & calendar colours, and resets cleanly on cancel', () => {
+    const leaveDec17: WithId<LeaveRecord> = {
+      id: 'req-dec17',
+      employeeUid: 'emp-ta0015',
+      leaveType: 'Full Day',
+      leaveTypeId: 'lt-paid',
+      leaveTypeName: 'Paid Leave',
+      startDate: '2026-12-17',
+      endDate: '2026-12-17',
+      dates: ['2026-12-17'],
+      dayDetails: [{ date: '2026-12-17', portion: 1, isLop: false }],
+      duration: 1,
+      paidDays: 1,
+      lopDays: 0,
+      reason: 'Personal',
+      status: 'approved',
+    };
+
+    const leaveDec28: WithId<LeaveRecord> = {
+      id: 'req-dec28',
+      employeeUid: 'emp-ta0015',
+      leaveType: 'Full Day',
+      leaveTypeId: 'lt-paid',
+      leaveTypeName: 'Paid Leave',
+      startDate: '2026-12-28',
+      endDate: '2026-12-28',
+      dates: ['2026-12-28'],
+      dayDetails: [{ date: '2026-12-28', portion: 1, isLop: true }],
+      duration: 1,
+      paidDays: 0,
+      lopDays: 1,
+      reason: 'Travel',
+      status: 'approved',
+    };
+
+    const activeDerivedSun27: WithId<DerivedLeaveDay> = {
+      id: 'der-sun27',
+      employeeUid: 'emp-ta0015',
+      employeeId: 'TA-0015',
+      policyVersionId: 'pol-v1',
+      chargeDate: '2026-12-27',
+      monthKey: '2026-12',
+      chargeKind: 'sunday_sandwich',
+      portion: 1,
+      paidPortion: 1,
+      lopPortion: 0,
+      isLop: false,
+      sourceRequestIds: ['req-dec28'],
+      sourceAttendanceIds: [],
+      reasonCode: 'mon_full_leave',
+      reasonText: 'Sunday 27 Dec counted due to leave on Mon 28 Dec',
+      status: 'active',
+    };
+
+    const traineeActive = computeTraineeLeaveCredit({
+      joinedDate: '2026-10-15',
+      today: '2026-12-21',
+      monthlyCredit: 1,
+      leaveRequests: [leaveDec17, leaveDec28],
+      derivedDays: [activeDerivedSun27],
+    });
+    expect(traineeActive.earned).toBe(2);
+    expect(traineeActive.used).toBe(2);
+    expect(traineeActive.available).toBe(0);
+    expect(traineeActive.lopUsed).toBe(1);
+
+    const traineePolicy = {
+      id: 'trainee-default',
+      name: 'Trainee Leave Policy',
+      employmentType: 'Trainee',
+      status: 'active' as const,
+      versions: [
+        {
+          id: 'v1',
+          monthlyLeaveCredit: 1,
+          allowedLateCount: 2,
+          lateDeduction: 0.5,
+          carryForwardEnabled: true,
+          maximumCarryForward: 12,
+          excludeHolidaysFromLeave: true,
+          effectiveFrom: '2026-01-01',
+        },
+      ],
+    };
+
+    const balanceActive = computeBalance({
+      joiningDate: '2026-10-15',
+      employmentType: 'Trainee',
+      today: '2026-12-21',
+      assignments: [],
+      entries: [],
+      policies: [traineePolicy],
+      attendance: new Map(),
+      leave: new Map(),
+      leaveRequests: [leaveDec17, leaveDec28],
+      derivedDays: [activeDerivedSun27],
+      config: DEFAULT_OFFICE_CONFIG,
+      holidays: new Map(),
+    });
+    expect(balanceActive.earned).toBe(2);
+    expect(balanceActive.used).toBe(2);
+    expect(balanceActive.balance).toBe(0);
+    expect(balanceActive.lopUsed).toBe(1);
+
+    const monthModelActive = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-31',
+      joiningDate: '2026-10-15',
+      attendanceRows: [],
+      leaveRows: [leaveDec17, leaveDec28],
+      allLeaveRows: [leaveDec17, leaveDec28],
+      derivedDays: [activeDerivedSun27],
+      earnedBalance: 2,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    expect(monthModelActive.summary.leave).toBe(2);
+    expect(monthModelActive.lopDays).toBe(1);
+
+    const cardsActive = formatAttendanceSummaryCards({
+      used: balanceActive.used,
+      earned: balanceActive.earned ?? null,
+      lopDays: monthModelActive.lopDays,
+    });
+    expect(cardsActive.leaveText).toBe('2/2');
+    expect(cardsActive.lopText).toBe('1');
+
+    // Cell classes: requested paid -> leave purple; requested LOP -> LOP red; sandwich paid -> purple/slate stripe
+    const dec17Cell = monthModelActive.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-17')!;
+    const dec27Cell = monthModelActive.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-27')!;
+    const dec28Cell = monthModelActive.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-28')!;
+    expect(getCalendarCellPresentation(dec17Cell).toneClass).toBe('is-cell-leave');
+    expect(getCalendarCellPresentation(dec27Cell).toneClass).toBe('is-cell-sandwich_leave');
+    expect(getCalendarCellPresentation(dec28Cell).toneClass).toBe('is-cell-lop');
+    expect(monthModelActive.byDate.get('2026-12-28')?.linkedDerivedCharges?.map((d) => d.id)).toEqual(['der-sun27']);
+
+    // Also verify Sunday sandwich short of balance renders red/slate stripe & "Sunday 27 Dec: LOP (sandwich)"
+    const lopDerivedSun27: WithId<DerivedLeaveDay> = {
+      ...activeDerivedSun27,
+      paidPortion: 0,
+      lopPortion: 1,
+      isLop: true,
+    };
+    const monthModelLopSandwich = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-31',
+      joiningDate: '2026-10-15',
+      attendanceRows: [],
+      leaveRows: [leaveDec17, leaveDec28],
+      allLeaveRows: [leaveDec17, leaveDec28],
+      derivedDays: [lopDerivedSun27],
+      earnedBalance: 1,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    expect(monthModelLopSandwich.summary.leave).toBe(1);
+    expect(monthModelLopSandwich.lopDays).toBe(2);
+    const dec27LopCell = monthModelLopSandwich.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-27')!;
+    expect(getCalendarCellPresentation(dec27LopCell).toneClass).toBe('is-cell-sandwich_lop');
+    expect(formatDerivedChargeSummaryLine(lopDerivedSun27)).toBe('Sunday 27 Dec: LOP (sandwich)');
+    expect(formatDerivedChargeSummaryLine(activeDerivedSun27)).toBe('Sunday 27 Dec: 1 day paid (sandwich)');
+
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(MobileAttendanceCalendar, {
+          profile: null,
+          month: dayjs('2026-12-01'),
+          onChangeMonth: () => {},
+          today: '2026-12-31',
+          attendanceRows: [],
+          leaveRows: [leaveDec17, leaveDec28],
+          allLeaveRows: [leaveDec17, leaveDec28],
+          derivedDays: [lopDerivedSun27],
+          earnedBalanceForLop: 1,
+          holidayRows: [],
+          holidaysMap: new Map(),
+          config: DEFAULT_OFFICE_CONFIG,
+          balanceAvailable: 0,
+          leaveUsed: 1,
+          leaveEarned: 1,
+          loading: false,
+          error: null,
+          onRetry: () => {},
+        }),
+      ),
+    );
+    expect(html).toContain('is-cell-leave');
+    expect(html).toContain('is-cell-lop');
+    expect(html).toContain('is-cell-sandwich_lop');
+
+    // After cancelling Mon 28 Dec (derived Sun 27 reversed) -> used 1, available 1, LOP 0
+    const leaveDec28Cancelled: WithId<LeaveRecord> = { ...leaveDec28, status: 'cancelled' };
+    const reversedDerivedSun27: WithId<DerivedLeaveDay> = { ...activeDerivedSun27, status: 'reversed' };
+
+    const traineeCancelled = computeTraineeLeaveCredit({
+      joinedDate: '2026-10-15',
+      today: '2026-12-21',
+      monthlyCredit: 1,
+      leaveRequests: [leaveDec17, leaveDec28Cancelled],
+      derivedDays: [reversedDerivedSun27],
+    });
+    expect(traineeCancelled.earned).toBe(2);
+    expect(traineeCancelled.used).toBe(1);
+    expect(traineeCancelled.available).toBe(1);
+    expect(traineeCancelled.lopUsed).toBe(0);
+
+    const summaryAfterCancel = computeMonthlyAttendanceSummary({
+      month: '2026-12',
+      today: '2026-12-31',
+      joiningDate: '2026-10-15',
+      attendanceRows: [],
+      leaveRows: [leaveDec17, leaveDec28Cancelled],
+      allLeaveRows: [leaveDec17, leaveDec28Cancelled],
+      derivedDays: [reversedDerivedSun27],
+      earnedBalance: 2,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    expect(summaryAfterCancel.summary.leave).toBe(1);
+    expect(summaryAfterCancel.lopDays).toBe(0);
+
+    const cardsAfterCancel = formatAttendanceSummaryCards({
+      used: traineeCancelled.used,
+      earned: traineeCancelled.earned,
+      lopDays: summaryAfterCancel.lopDays,
+    });
+    expect(cardsAfterCancel.leaveText).toBe('1/2');
+    expect(cardsAfterCancel.lopText).toBe('0');
+
+    // Confirm DayDetailSheet uses teal chip for paid sandwich leave and renders summary line
+    const daySheetSrc = readFileSync(
+      resolve(__dirname, '../../src/features/attendance/components/DayDetailSheet.tsx'),
+      'utf8',
+    );
+    const leavePageSrc = readFileSync(
+      resolve(__dirname, '../../src/features/leave/pages/RecordLeavePage.tsx'),
+      'utf8',
+    );
+    expect(daySheetSrc).toContain('formatDerivedChargeSummaryLine');
+    expect(daySheetSrc).toContain('day-detail-linked-sandwich');
+    expect(daySheetSrc).toContain('tone="teal"');
+    expect(leavePageSrc).toContain('formatDerivedChargeSummaryLine');
+    expect(leavePageSrc).toContain('leave-detail-sandwich-list');
+
+    // Split Sunday (0.5 paid + 0.5 LOP) uses red-dashed LOP style on calendar cell + preserves Sun marker
+    const splitDerivedSun27: WithId<DerivedLeaveDay> = {
+      ...activeDerivedSun27,
+      paidPortion: 0.5,
+      lopPortion: 0.5,
+      isLop: true,
+    };
+    const monthModelSplit = buildMobileAttendanceMonthMap({
+      month: '2026-12',
+      today: '2026-12-31',
+      joiningDate: '2026-10-15',
+      attendanceRows: [],
+      leaveRows: [leaveDec17, leaveDec28],
+      allLeaveRows: [leaveDec17, leaveDec28],
+      derivedDays: [splitDerivedSun27],
+      earnedBalance: 1,
+      holidayRows: [],
+      holidaysMap: new Map(),
+      config: DEFAULT_OFFICE_CONFIG,
+    });
+    const splitSunCell = monthModelSplit.gridCells.find((c) => c.inCurrentMonth && c.dateKey === '2026-12-27')!;
+    expect(getCalendarCellPresentation(splitSunCell)).toEqual({
+      isOutside: false,
+      toneClass: 'is-cell-sandwich_lop',
+      showSundayMarker: true,
+    });
   });
 });

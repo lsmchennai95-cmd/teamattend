@@ -109,8 +109,8 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
 const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
   holiday: 'Holiday',
   lop: 'LOP',
-  sandwich_leave: 'Sunday sandwich (leave)',
-  sandwich_lop: 'Sunday sandwich (LOP)',
+  sandwich_leave: 'Sandwich Sunday (leave)',
+  sandwich_lop: 'Sandwich Sunday (LOP)',
   leave: 'Leave',
   pending_leave: 'Pending leave',
   late_half_day: 'Late + half day leave',
@@ -774,11 +774,11 @@ export function MobileAttendanceCalendar({
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-sandwich-leave" aria-hidden="true" />
-                <span>Sunday sandwich (leave)</span>
+                <span>Sandwich Sunday (leave)</span>
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-sandwich-lop" aria-hidden="true" />
-                <span>Sunday sandwich (LOP)</span>
+                <span>Sandwich Sunday (LOP)</span>
               </span>
               <span className="m-att-legend-item">
                 <i className="m-att-legend-sq sq-today" aria-hidden="true" />

@@ -191,11 +191,30 @@ export default function EmployeeHomeMobile() {
         joiningDate: profile?.joiningDate,
         attendanceRows: monthAttendanceRows,
         leaveRows: leave.data,
+        allLeaveRows: balance.leaveRequests,
+        derivedDays: balance.derivedDays,
+        earnedBalance:
+          balance.balance?.earned ??
+          (balance.balance ? balance.balance.balance + balance.balance.used : null),
+        nonCountingLeaveTypeIds: balance.nonCountingLeaveTypeIds,
         holidayRows,
         holidaysMap: holidays,
         config,
       }),
-    [currentMonth, today, profile?.joiningDate, monthAttendanceRows, leave.data, holidayRows, holidays, config],
+    [
+      currentMonth,
+      today,
+      profile?.joiningDate,
+      monthAttendanceRows,
+      leave.data,
+      balance.leaveRequests,
+      balance.derivedDays,
+      balance.balance,
+      balance.nonCountingLeaveTypeIds,
+      holidayRows,
+      holidays,
+      config,
+    ],
   );
 
   const presentDays = monthSummary.summary.present;
@@ -219,11 +238,29 @@ export default function EmployeeHomeMobile() {
         joiningDate: profile?.joiningDate,
         attendanceRows: rangeAttendance.data,
         leaveRows: leave.data,
+        allLeaveRows: balance.leaveRequests,
+        derivedDays: balance.derivedDays,
+        earnedBalance:
+          balance.balance?.earned ??
+          (balance.balance ? balance.balance.balance + balance.balance.used : null),
+        nonCountingLeaveTypeIds: balance.nonCountingLeaveTypeIds,
         holidayRows,
         holidaysMap: holidays,
         config,
       }),
-    [today, profile?.joiningDate, rangeAttendance.data, leave.data, holidayRows, holidays, config],
+    [
+      today,
+      profile?.joiningDate,
+      rangeAttendance.data,
+      leave.data,
+      balance.leaveRequests,
+      balance.derivedDays,
+      balance.balance,
+      balance.nonCountingLeaveTypeIds,
+      holidayRows,
+      holidays,
+      config,
+    ],
   );
 
   const notifications = useMemo(() => {

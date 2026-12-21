@@ -37,10 +37,11 @@ export default function LeaveCreditsPage() {
     return buildTraineeCreditsPageModel({
       credit: traineeCredit,
       leaveRequests: leave.data,
+      derivedDays: balance.derivedDays,
       nonCountingLeaveTypeIds: nonCountingIds,
       today,
     });
-  }, [traineeCredit, leave.data, nonCountingIds, today]);
+  }, [traineeCredit, leave.data, balance.derivedDays, nonCountingIds, today]);
 
   const currentYear = Number(today.slice(0, 4));
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);

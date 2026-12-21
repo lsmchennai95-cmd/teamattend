@@ -13,6 +13,7 @@ import { formatHHmm, istMinutesOfDay } from '@/lib/time';
 import type { WithId } from '@/services/supabase/realtime';
 import type { LeaveRecord, TamilCalendarDay } from '@/types';
 import { formatDate, formatDateTime, formatDuration, formatTime, toJsDate } from '@/utils/date';
+import { formatDerivedChargeSummaryLine } from '@/lib/traineeLeave';
 import type { MobileCalendarDayEntry } from '../utils/mobileCalendarMap';
 
 const fmtDays = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
@@ -200,7 +201,7 @@ export function DayDetailSheet({
                   <strong style={{ fontSize: 16 }}>{titleLabel}</strong>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     {dc.paidPortion > 0 && (
-                      <StatusChip label={`${fmtDays(dc.paidPortion)}d leave`} tone="indigo" />
+                      <StatusChip label={`${fmtDays(dc.paidPortion)}d leave`} tone="teal" />
                     )}
                     {dc.lopPortion > 0 && (
                       <StatusChip label={`${fmtDays(dc.lopPortion)}d LOP`} tone="red" />
@@ -215,7 +216,7 @@ export function DayDetailSheet({
                 <div className="m-list-card">
                   <div className="m-list-row">
                     <div className="m-list-row-body">
-                      <div className="m-list-row-title">Day counted</div>
+                      <div className="m-list-row-title">{formatDerivedChargeSummaryLine(dc)}</div>
                       <div className="m-list-row-sub">
                         {fmtDays(dc.portion)} day ({dc.paidPortion > 0 ? `${fmtDays(dc.paidPortion)}d paid` : '0d paid'}
                         {dc.lopPortion > 0 ? ` · ${fmtDays(dc.lopPortion)}d LOP` : ''})
@@ -322,6 +323,26 @@ export function DayDetailSheet({
                     </div>
                   </div>
                 </div>
+                {entry.linkedDerivedCharges && entry.linkedDerivedCharges.length > 0 && (
+                  <div className="m-list-card" data-testid="day-detail-linked-sandwich">
+                    {entry.linkedDerivedCharges.map((dc) => (
+                      <div key={dc.id} className="m-list-row">
+                        <div className="m-list-row-body">
+                          <div className="m-list-row-title">{formatDerivedChargeSummaryLine(dc)}</div>
+                          <div className="m-list-row-sub">{dc.reasonText}</div>
+                        </div>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                          {dc.paidPortion > 0 && (
+                            <StatusChip label={`${fmtDays(dc.paidPortion)}d leave`} tone="teal" />
+                          )}
+                          {dc.lopPortion > 0 && (
+                            <StatusChip label={`${fmtDays(dc.lopPortion)}d LOP`} tone="red" />
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {canCancel && (
                   <button
                     type="button"

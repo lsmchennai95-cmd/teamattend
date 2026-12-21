@@ -281,6 +281,30 @@ export function MobileAttendanceDayView({
             </div>
           </section>
         </>
+      ) : entry.derivedCharge ? (
+        <section className="m-att-cal-card m-stack" aria-label="Sandwich Sunday summary">
+          <div className="m-row-between">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Leaf
+                size={18}
+                style={{ color: entry.cellTone === 'sandwich_lop' ? '#b91c1c' : '#0f766e' }}
+                aria-hidden="true"
+              />
+              <h2 className="m-att-card-heading">
+                {entry.cellTone === 'sandwich_lop' ? 'Sandwich Sunday (LOP)' : 'Sandwich Sunday (leave)'}
+              </h2>
+            </div>
+            <StatusChip
+              label={entry.cellTone === 'sandwich_lop' ? 'LOP' : 'Leave'}
+              tone={entry.cellTone === 'sandwich_lop' ? 'red' : 'teal'}
+            />
+          </div>
+          <p className="m-att-card-sub">{entry.derivedCharge.reasonText}</p>
+          <button type="button" className="m-pill-btn primary" onClick={() => onViewDetails(entry)}>
+            <Eye size={16} aria-hidden="true" />
+            <span>View details</span>
+          </button>
+        </section>
       ) : entry.kind === 'leave' && entry.leave ? (
         <section className="m-att-cal-card m-stack" aria-label="Leave summary">
           <div className="m-row-between">

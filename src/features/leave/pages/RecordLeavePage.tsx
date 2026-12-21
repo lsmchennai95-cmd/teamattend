@@ -21,6 +21,7 @@ import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import {
   computeNextCreditCycleProgress,
   diffCalendarDays,
+  formatDerivedChargeSummaryLine,
   formatLeavePageHeroDisplay,
 } from '@/lib/traineeLeave';
 import type { LeaveRecord, LeaveTypeOption } from '@/types';
@@ -137,10 +138,19 @@ export default function RecordLeavePage() {
         }
       }
     }
+    for (const d of balance.derivedDays) {
+      if (d.status !== 'active' || !d.chargeDate.startsWith(currentYearPrefix)) continue;
+      if (d.paidPortion > 0) {
+        totals.set('Sunday sandwich', (totals.get('Sunday sandwich') ?? 0) + d.paidPortion);
+      }
+      if (d.lopPortion > 0) {
+        totals.set('LOP', (totals.get('LOP') ?? 0) + d.lopPortion);
+      }
+    }
     return [...totals.entries()]
       .filter(([, amt]) => amt > 0)
       .map(([label, amt]) => ({ label, amount: Math.round(amt * 100) / 100 }));
-  }, [data, currentYearPrefix, leaveTypeById]);
+  }, [data, balance.derivedDays, currentYearPrefix, leaveTypeById]);
 
   const appliedAndCancelled = useMemo(
     () =>
@@ -177,7 +187,8 @@ export default function RecordLeavePage() {
     const avail = balance.balance?.balance ?? 0;
     const usedTotal = balance.balance?.used ?? 0;
     const trainee = balance.balance?.traineeCredit ?? null;
-    const earnedTotal = trainee ? trainee.earned : Math.max(avail + usedTotal, avail, 0);
+    const earnedTotal =
+      balance.balance?.earned ?? (trainee ? trainee.earned : Math.max(avail + usedTotal, avail, 0));
     const nextCreditShort = trainee ? formatDate(trainee.nextCreditDate, 'D MMM') : null;
     const hero = formatLeavePageHeroDisplay({
       used: usedTotal,
@@ -570,6 +581,11 @@ export default function RecordLeavePage() {
                 const cancelNoteDetail = detailRecord.cancelReason || detailRecord.reviewNote;
                 const isLopDetail =
                   (detailRecord.lopDays ?? 0) > 0 || computeRefundablePaidDays(detailRecord) < detailRecord.duration;
+                const linkedDerivedDetail = !isCancelledDetail
+                  ? balance.derivedDays.filter(
+                      (d) => d.status === 'active' && d.sourceRequestIds.includes(detailRecord.id),
+                    )
+                  : [];
                 return (
                   <div className="m-stack" data-testid="leave-details-sheet">
                     <div className="m-row-between">
@@ -609,6 +625,27 @@ export default function RecordLeavePage() {
                         </div>
                       )}
                     </div>
+
+                    {linkedDerivedDetail.length > 0 && (
+                      <div className="m-list-card" data-testid="leave-detail-sandwich-list">
+                        {linkedDerivedDetail.map((d) => (
+                          <div key={d.id} className="m-list-row">
+                            <div className="m-list-row-body">
+                              <div className="m-list-row-title">{formatDerivedChargeSummaryLine(d)}</div>
+                              <div className="m-list-row-sub">{d.reasonText}</div>
+                            </div>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                              {d.paidPortion > 0 && (
+                                <StatusChip label={`${fmt(d.paidPortion)}d leave`} tone="teal" />
+                              )}
+                              {d.lopPortion > 0 && (
+                                <StatusChip label={`${fmt(d.lopPortion)}d LOP`} tone="red" />
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     {canCancelDetail && (
                       <button

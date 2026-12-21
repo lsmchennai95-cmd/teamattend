@@ -163,6 +163,26 @@ export interface DerivedLeaveDay {
   createdAt?: TimestampValue;
 }
 
+export interface EmployeeLeaveBalanceRpcResult {
+  employeeId: string;
+  isTraineePolicy: boolean;
+  policyId: string | null;
+  policyName: string | null;
+  monthlyCredit: number;
+  joinedDate: string;
+  asOfDate: string;
+  calendarYear: number;
+  completedMonths: number | null;
+  earned: number;
+  approvedUsed: number;
+  pendingUsed: number;
+  used: number;
+  lopUsed: number;
+  available: number;
+  nextCreditDate: string | null;
+  daysUntilNextCredit: number | null;
+}
+
 export interface LeavePolicyPreviewDay {
   date: string;
   kind: 'requested';

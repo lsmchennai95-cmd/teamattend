@@ -11,9 +11,19 @@ import { addMonths, monthFirst, monthOfKey } from '@/lib/time';
 import { attendanceFacts, policyAssignments } from '@/lib/normalize';
 import type { Policy } from '@/lib/policies';
 import { leaveDaysByDate } from '@/services/leave/leaveUsage';
-import type { Attendance, LedgerTransaction, UserProfile } from '@/types';
+import type {
+  Attendance,
+  DerivedLeaveDay,
+  EmployeeLeaveBalanceRpcResult,
+  LedgerTransaction,
+  UserProfile,
+} from '@/types';
 import { toErrorMessage } from '@/utils/errors';
-import { subscribeLedger } from '@/services/supabase/leave.service';
+import {
+  subscribeDerivedLeaveDays,
+  subscribeEmployeeLeaveBalance,
+  subscribeLedger,
+} from '@/services/supabase/leave.service';
 
 /** Every leave policy with its versions, loaded once per mount. */
 export function usePolicies() {
@@ -43,9 +53,10 @@ export function usePolicies() {
 }
 
 /**
- * Live leave balance for one employee (the signed-in employee, or any employee for an admin): ledger
- * entries + projected accrual and late deductions for months not yet closed. Real data only; null while
- * loading or when an error prevents computation.
+ * Live leave balance for one employee (the signed-in employee, or any employee for an admin).
+ * Uses `get_employee_leave_balance` RPC as the authoritative source of truth and subscribes to
+ * both `leave_requests` and `derived_leave_days` (`subscribeDerivedLeaveDays`) so every screen
+ * stays in sync after apply, cancel, or derived-day updates.
  */
 export function useLeaveBalance(profile: UserProfile | null | undefined) {
   const uid = profile?.uid;
@@ -75,18 +86,45 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
   const leave = useMyLeave(uid);
   const leaveTypes = useActiveLeaveTypes();
 
+  const derivedSub = useCallback(
+    (onData: (rows: WithId<DerivedLeaveDay>[]) => void, onError: (e: Error) => void) =>
+      subscribeDerivedLeaveDays(uid!, onData, onError),
+    [uid],
+  );
+  const derived = useLiveQuery<WithId<DerivedLeaveDay>[]>(uid ? derivedSub : null, []);
+
+  const rpcBalanceSub = useCallback(
+    (onData: (row: EmployeeLeaveBalanceRpcResult | null) => void, onError: (e: Error) => void) =>
+      subscribeEmployeeLeaveBalance(uid!, onData, onError),
+    [uid],
+  );
+  const rpcBalance = useLiveQuery<EmployeeLeaveBalanceRpcResult | null>(uid ? rpcBalanceSub : null, null);
+
   const nonCountingLeaveTypeIds = useMemo(
     () => new Set(leaveTypes.data.filter((lt) => !lt.countsTowardBalance).map((lt) => lt.id)),
     [leaveTypes.data],
   );
 
-  const error = ledger.error ?? attendance.error ?? leave.error ?? policyError ?? configError;
+  const error =
+    ledger.error ??
+    attendance.error ??
+    leave.error ??
+    derived.error ??
+    rpcBalance.error ??
+    policyError ??
+    configError;
   const anyLoading =
-    policiesLoading || configLoading || ledger.loading || attendance.loading || leave.loading;
+    policiesLoading ||
+    configLoading ||
+    ledger.loading ||
+    attendance.loading ||
+    leave.loading ||
+    derived.loading ||
+    rpcBalance.loading;
 
   const balance = useMemo<BalanceView | null>(() => {
     if (!profile?.joiningDate || !policies || anyLoading || error) return null;
-    return computeBalance({
+    const computed = computeBalance({
       joiningDate: profile.joiningDate,
       employmentType: profile.employmentType,
       assignments: policyAssignments(profile),
@@ -95,11 +133,41 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
       attendance: new Map(attendance.data.map((a) => [a.attendanceDate, attendanceFacts(a)])),
       leave: leaveDaysByDate(leave.data),
       leaveRequests: leave.data,
+      derivedDays: derived.data,
       nonCountingLeaveTypeIds,
       config,
       holidays,
       today,
     });
+
+    const rpc = rpcBalance.data;
+    if (!rpc) return computed;
+
+    return {
+      ...computed,
+      balance: rpc.available,
+      used: rpc.used,
+      earned: rpc.earned,
+      lopUsed: rpc.lopUsed,
+      projectedAccrual: rpc.isTraineePolicy ? rpc.earned : computed.projectedAccrual,
+      traineeCredit: computed.traineeCredit
+        ? {
+            ...computed.traineeCredit,
+            policyName: rpc.policyName ?? computed.traineeCredit.policyName,
+            monthlyCredit: rpc.monthlyCredit || computed.traineeCredit.monthlyCredit,
+            completedMonths: rpc.completedMonths ?? computed.traineeCredit.completedMonths,
+            earned: rpc.earned,
+            approvedUsed: rpc.approvedUsed,
+            pendingUsed: rpc.pendingUsed,
+            used: rpc.used,
+            lopUsed: rpc.lopUsed,
+            rawAvailable: Math.round((rpc.earned - rpc.used) * 100) / 100,
+            available: rpc.available,
+            nextCreditDate: rpc.nextCreditDate ?? computed.traineeCredit.nextCreditDate,
+            daysUntilNextCredit: rpc.daysUntilNextCredit ?? computed.traineeCredit.daysUntilNextCredit,
+          }
+        : computed.traineeCredit,
+    };
   }, [
     profile,
     policies,
@@ -108,6 +176,8 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
     ledger.data,
     attendance.data,
     leave.data,
+    derived.data,
+    rpcBalance.data,
     nonCountingLeaveTypeIds,
     config,
     holidays,
@@ -116,7 +186,10 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
 
   const currentMonth = monthOfKey(today);
   const hasPolicy = Boolean(
-    balance && !balance.missingPolicy.includes(currentMonth) && (balance.current === null || balance.current.policyName),
+    rpcBalance.data?.policyId ||
+      (balance &&
+        !balance.missingPolicy.includes(currentMonth) &&
+        (balance.current === null || balance.current.policyName)),
   );
   const noPolicyAssigned = Boolean(
     !anyLoading && !error && profile && (!profile.joiningDate || (balance && !hasPolicy)),
@@ -125,16 +198,22 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
   const retryLedger = ledger.retry;
   const retryAttendance = attendance.retry;
   const retryLeave = leave.retry;
+  const retryDerived = derived.retry;
+  const retryRpcBalance = rpcBalance.retry;
   const retry = useCallback(() => {
     reloadPolicies();
     retryConfig();
     retryLedger();
     retryAttendance();
     retryLeave();
-  }, [reloadPolicies, retryConfig, retryLedger, retryAttendance, retryLeave]);
+    retryDerived();
+    retryRpcBalance();
+  }, [reloadPolicies, retryConfig, retryLedger, retryAttendance, retryLeave, retryDerived, retryRpcBalance]);
 
   return {
     balance,
+    rpcBalance: rpcBalance.data,
+    derivedDays: derived.data,
     ledger: ledger.data,
     leaveRequests: leave.data,
     nonCountingLeaveTypeIds,

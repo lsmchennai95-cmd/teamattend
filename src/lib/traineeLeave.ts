@@ -1,3 +1,4 @@
+import type { DerivedLeaveDay } from '@/types';
 import type { Policy } from './policies';
 import { isDateKey } from './time';
 
@@ -274,6 +275,7 @@ export interface TraineeLeaveCreditSummary {
   approvedUsed: number;
   pendingUsed: number;
   used: number;
+  lopUsed: number;
   rawAvailable: number;
   available: number;
   nextCreditDate: string;
@@ -338,6 +340,28 @@ export interface TraineeLeaveDisplay {
   leaveCardValue: string;
   chipLabel: string;
   chipTone: 'green' | 'amber';
+}
+
+export function formatDerivedChargeSummaryLine(
+  d: Pick<DerivedLeaveDay, 'chargeDate' | 'chargeKind' | 'paidPortion' | 'lopPortion'>,
+): string {
+  const parts = parseDateKey(d.chargeDate);
+  const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+  const dateLabel = parts
+    ? `${weekdayNames[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()]} ${parts.day} ${SHORT_MONTHS[parts.month - 1]}`
+    : d.chargeDate;
+  const kindTag = d.chargeKind === 'holiday_sandwich' ? 'holiday sandwich' : 'sandwich';
+  if (d.lopPortion > 0 && d.paidPortion > 0) {
+    return `${dateLabel}: ${fmtDays(d.paidPortion)}d paid + ${fmtDays(d.lopPortion)}d LOP (${kindTag})`;
+  }
+  if (d.lopPortion > 0) {
+    return d.lopPortion === 1
+      ? `${dateLabel}: LOP (${kindTag})`
+      : `${dateLabel}: ${fmtDays(d.lopPortion)}d LOP (${kindTag})`;
+  }
+  return d.paidPortion === 1
+    ? `${dateLabel}: 1 day paid (${kindTag})`
+    : `${dateLabel}: ${fmtDays(d.paidPortion)}d paid (${kindTag})`;
 }
 
 export function formatDaysLeftLabel(days: number): string {
@@ -499,12 +523,44 @@ export function computeNextCreditCycleProgress(params: {
   };
 }
 
+function leaveLopInYear(
+  r: TraineeLeaveRequestLike,
+  year: number,
+  nonCountingLeaveTypeIds?: ReadonlySet<string>,
+): number {
+  const prefix = `${year}-`;
+  const isExplicitLop =
+    r.countsTowardBalance === false ||
+    Boolean(r.leaveTypeId && nonCountingLeaveTypeIds?.has(r.leaveTypeId)) ||
+    (typeof r.leaveTypeName === 'string' && /loss\s*of\s*pay|unpaid/i.test(r.leaveTypeName));
+
+  if (r.dayDetails && r.dayDetails.length > 0) {
+    return cleanNum(
+      r.dayDetails
+        .filter((d) => d.date.startsWith(prefix) && (isExplicitLop || d.isLop))
+        .reduce((s, d) => s + cleanNum(d.portion), 0),
+    );
+  }
+  if (isExplicitLop) {
+    if (r.dates && r.dates.length > 0) {
+      const perDay = r.leaveType === 'Half Day' ? 0.5 : (r.duration || 0) / r.dates.length;
+      return cleanNum(r.dates.filter((d) => d.startsWith(prefix)).length * perDay);
+    }
+    return !r.startDate || r.startDate.startsWith(prefix) ? cleanNum(r.duration || 0) : 0;
+  }
+  if (typeof r.lopDays === 'number' && r.lopDays >= 0) {
+    return !r.startDate || r.startDate.startsWith(prefix) ? cleanNum(r.lopDays) : 0;
+  }
+  return 0;
+}
+
 export function computeTraineeLeaveCredit(params: {
   joinedDate: string;
   today: string;
   monthlyCredit: number;
   policyName?: string;
   leaveRequests: readonly TraineeLeaveRequestLike[];
+  derivedDays?: readonly DerivedLeaveDay[];
   nonCountingLeaveTypeIds?: ReadonlySet<string>;
 }): TraineeLeaveCreditSummary {
   const {
@@ -513,17 +569,23 @@ export function computeTraineeLeaveCredit(params: {
     monthlyCredit,
     policyName = 'Trainee Default Policy',
     leaveRequests,
+    derivedDays = [],
     nonCountingLeaveTypeIds,
   } = params;
 
   const todayYear = parseDateKey(today)?.year ?? Number(today.slice(0, 4));
+  const yearPrefix = `${todayYear}-`;
   const yearCreditDates = traineeCreditDatesForYear(joinedDate, todayYear, today);
   const completedMonths = yearCreditDates.length;
   const earned = cleanNum(completedMonths * monthlyCredit);
 
   let approvedUsed = 0;
   let pendingUsed = 0;
+  let lopUsed = 0;
   for (const r of leaveRequests) {
+    if (r.status === 'approved' || r.status === 'recorded') {
+      lopUsed += leaveLopInYear(r, todayYear, nonCountingLeaveTypeIds);
+    }
     if (r.countsTowardBalance === false) continue;
     if (r.leaveTypeId && nonCountingLeaveTypeIds?.has(r.leaveTypeId)) continue;
     const yearDur = leaveDurationInYear(r, todayYear);
@@ -534,8 +596,16 @@ export function computeTraineeLeaveCredit(params: {
       pendingUsed += yearDur;
     }
   }
+
+  for (const d of derivedDays) {
+    if (d.status !== 'active' || !d.chargeDate.startsWith(yearPrefix)) continue;
+    approvedUsed += cleanNum(d.paidPortion || 0);
+    lopUsed += cleanNum(d.lopPortion || 0);
+  }
+
   approvedUsed = cleanNum(approvedUsed);
   pendingUsed = cleanNum(pendingUsed);
+  lopUsed = cleanNum(lopUsed);
   const used = cleanNum(approvedUsed + pendingUsed);
   const rawAvailable = cleanNum(earned - used);
   const available = Math.max(0, rawAvailable);
@@ -622,6 +692,7 @@ export function computeTraineeLeaveCredit(params: {
     approvedUsed,
     pendingUsed,
     used,
+    lopUsed,
     rawAvailable,
     available,
     nextCreditDate,
@@ -725,6 +796,7 @@ export function allocateLeaveYearWithLop(params: {
   year: number;
   earnedBalance: number;
   leaveRequests: readonly TraineeLeaveRequestLike[];
+  derivedDays?: readonly DerivedLeaveDay[];
   nonCountingLeaveTypeIds?: ReadonlySet<string>;
   offDates?: ReadonlySet<string>;
   unexcusedAbsentDates?: readonly string[];
@@ -734,6 +806,7 @@ export function allocateLeaveYearWithLop(params: {
     year,
     earnedBalance,
     leaveRequests,
+    derivedDays = [],
     nonCountingLeaveTypeIds,
     offDates,
     unexcusedAbsentDates,
@@ -755,6 +828,20 @@ export function allocateLeaveYearWithLop(params: {
   const countedItems: DayItem[] = [];
   let paidDays = 0;
   let totalLopDays = 0;
+  let preAllocatedPaid = 0;
+
+  for (const d of derivedDays) {
+    if (d.status !== 'active' || !d.chargeDate.startsWith(yearPrefix)) continue;
+    if (d.paidPortion > 0) {
+      paidByDate.set(d.chargeDate, cleanNum((paidByDate.get(d.chargeDate) ?? 0) + d.paidPortion));
+      paidDays = cleanNum(paidDays + d.paidPortion);
+      preAllocatedPaid = cleanNum(preAllocatedPaid + d.paidPortion);
+    }
+    if (d.lopPortion > 0) {
+      lopByDate.set(d.chargeDate, cleanNum((lopByDate.get(d.chargeDate) ?? 0) + d.lopPortion));
+      totalLopDays = cleanNum(totalLopDays + d.lopPortion);
+    }
+  }
 
   leaveRequests.forEach((r, idx) => {
     if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') return;
@@ -770,11 +857,15 @@ export function allocateLeaveYearWithLop(params: {
           const nextLop = cleanNum((lopByDate.get(detail.date) ?? 0) + detail.portion);
           lopByDate.set(detail.date, nextLop);
           totalLopDays = cleanNum(totalLopDays + detail.portion);
+        } else if (r.status !== 'pending') {
+          paidByDate.set(detail.date, cleanNum((paidByDate.get(detail.date) ?? 0) + detail.portion));
+          paidDays = cleanNum(paidDays + detail.portion);
+          preAllocatedPaid = cleanNum(preAllocatedPaid + detail.portion);
         } else {
           countedItems.push({
             dateKey: detail.date,
             portion: detail.portion,
-            statusRank: r.status === 'pending' ? 1 : 0,
+            statusRank: 1,
             order: idx,
           });
         }
@@ -803,7 +894,7 @@ export function allocateLeaveYearWithLop(params: {
     (a, b) => a.dateKey.localeCompare(b.dateKey) || a.statusRank - b.statusRank || a.order - b.order,
   );
 
-  let remaining = earned;
+  let remaining = Math.max(0, cleanNum(earned - preAllocatedPaid));
   for (const item of countedItems) {
     const paid = cleanNum(Math.min(item.portion, remaining));
     const lop = cleanNum(item.portion - paid);
@@ -853,10 +944,11 @@ export function sumLopDaysForMonth(lopByDate: ReadonlyMap<string, number>, month
 export function buildTraineeCreditsPageModel(params: {
   credit: TraineeLeaveCreditSummary;
   leaveRequests: readonly TraineeLeaveRequestLike[];
+  derivedDays?: readonly DerivedLeaveDay[];
   nonCountingLeaveTypeIds?: ReadonlySet<string>;
   today: string;
 }): TraineeCreditsPageModel {
-  const { credit, leaveRequests, nonCountingLeaveTypeIds, today } = params;
+  const { credit, leaveRequests, derivedDays = [], nonCountingLeaveTypeIds, today } = params;
   const thisYear = parseDateKey(today)?.year ?? Number(today.slice(0, 4));
   const nextYear = thisYear + 1;
   const joinYear = parseDateKey(credit.joinedDate)?.year ?? thisYear;
@@ -938,6 +1030,21 @@ export function buildTraineeCreditsPageModel(params: {
     });
   });
 
+  for (const d of derivedDays) {
+    if (d.status !== 'active' || d.paidPortion <= 0) continue;
+    const paidDur = cleanNum(d.paidPortion);
+    const dayWord = paidDur === 1 ? 'day' : 'days';
+    allEvents.push({
+      id: `debit-derived-${d.id}`,
+      date: d.chargeDate,
+      kind: 'debit',
+      title: `${formatShortDisplayDate(d.chargeDate)}, Sunday sandwich, ${fmtDays(paidDur)} ${dayWord} used`,
+      subtitle: d.reasonText || 'Sunday sandwich',
+      amountText: `-${fmtDays(paidDur)}`,
+      badgeText: undefined,
+    });
+  }
+
   allEvents.sort((a, b) => a.date.localeCompare(b.date));
 
   const nextYearHasAnyCredit =
@@ -958,6 +1065,11 @@ export function buildTraineeCreditsPageModel(params: {
       if (r.leaveTypeId && nonCountingLeaveTypeIds?.has(r.leaveTypeId)) continue;
       if (r.status !== 'approved' && r.status !== 'recorded' && r.status !== 'pending') continue;
       yrUsed += leaveDurationInYear(r, yr);
+    }
+    for (const d of derivedDays) {
+      if (d.status === 'active' && d.chargeDate.startsWith(prefix) && d.paidPortion > 0) {
+        yrUsed += cleanNum(d.paidPortion);
+      }
     }
     yrUsed = cleanNum(yrUsed);
     byYear[yr] = {
