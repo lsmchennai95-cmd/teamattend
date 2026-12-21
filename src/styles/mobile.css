@@ -6033,8 +6033,8 @@
 .m-home-page.theme-christmas .m-greeting-art {
   position: absolute;
   right: 0;
-  bottom: calc(-8 * var(--xmas-v));
-  width: calc(138 * min(var(--xmas-u), var(--xmas-v)));
+  bottom: calc(-14 * var(--xmas-v));
+  width: calc(130 * min(var(--xmas-u), var(--xmas-v)));
   height: auto;
   -webkit-mask-image: none;
   mask-image: none;
@@ -6051,10 +6051,11 @@
 .m-xmas-tree-img {
   width: 100%;
   height: auto;
+  max-height: 100%;
+  object-fit: contain;
   display: block;
   pointer-events: none;
   user-select: none;
-  clip-path: inset(0 0 0 7%);
 }
 
 /* ---------- 3. Stat Cards ---------- */

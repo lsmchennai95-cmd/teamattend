@@ -196,4 +196,20 @@ describe('Brand assets, static preloader, and viewport safeguards', () => {
     expect(detailSheet).not.toContain('You did not check out');
     expect(mobileCss).not.toContain('m-checkin-auto-box');
   });
+
+  it('uses the animated Santa GIF instead of the Christmas tree in GreetingBlock without clipping', () => {
+    expect(existsSync(path.resolve('public/theme/christmas/santa.gif'))).toBe(true);
+    const christmasArtSrc = readFileSync(
+      path.resolve('src/components/home/themes/ChristmasArt.tsx'),
+      'utf8',
+    );
+    const mobileCss = readFileSync(path.resolve('src/styles/mobile.css'), 'utf8');
+
+    expect(christmasArtSrc).toContain('/theme/christmas/santa.gif');
+    expect(christmasArtSrc).not.toContain('02_christmas_tree_gift.webp');
+    expect(christmasArtSrc).toContain('width={656}');
+    expect(christmasArtSrc).toContain('height={599}');
+    expect(mobileCss).toMatch(/\.m-xmas-tree-img\s*\{[^}]*object-fit:\s*contain;/s);
+    expect(mobileCss).not.toMatch(/\.m-xmas-tree-img\s*\{[^}]*clip-path:/s);
+  });
 });

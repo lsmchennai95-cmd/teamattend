@@ -26,14 +26,14 @@ function ThemeAssetImg({ src, width, height, className }: ThemeAssetImgProps) {
   );
 }
 
-/** Greeting block illustration: snow-dusted tree with gift box and pinecones. */
+/** Greeting block illustration: animated full-body Santa Claus with gift bag and presents. */
 export function ChristmasArt({ paused }: { paused?: boolean }) {
   return (
     <div className={`m-xmas-tree-wrap${paused ? ' is-paused' : ''}`} aria-hidden="true">
       <ThemeAssetImg
-        src="/theme/christmas/02_christmas_tree_gift.webp"
-        width={1100}
-        height={819}
+        src="/theme/christmas/santa.gif"
+        width={656}
+        height={599}
         className="m-xmas-tree-img"
       />
     </div>
