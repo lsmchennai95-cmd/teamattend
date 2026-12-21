@@ -109,7 +109,6 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
     ledger.error ??
     attendance.error ??
     leave.error ??
-    derived.error ??
     rpcBalance.error ??
     policyError ??
     configError;
@@ -119,7 +118,7 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
     ledger.loading ||
     attendance.loading ||
     leave.loading ||
-    derived.loading ||
+    (derived.loading && !derived.error) ||
     rpcBalance.loading;
 
   const balance = useMemo<BalanceView | null>(() => {
@@ -213,7 +212,8 @@ export function useLeaveBalance(profile: UserProfile | null | undefined) {
   return {
     balance,
     rpcBalance: rpcBalance.data,
-    derivedDays: derived.data,
+    derivedDays: derived.error ? [] : derived.data,
+    derivedReadable: !derived.error,
     ledger: ledger.data,
     leaveRequests: leave.data,
     nonCountingLeaveTypeIds,

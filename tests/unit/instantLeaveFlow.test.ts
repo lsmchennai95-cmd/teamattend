@@ -265,9 +265,10 @@ describe('Instant Leave UI Contracts (M05Y/M05U/M05V/M05W/M05X/M06O)', () => {
     expect(cancelSheetSrc).toContain('Plan changed');
     expect(cancelSheetSrc).toContain('Work priority');
     expect(cancelSheetSrc).toContain('disabled={busy || !reasonValid}');
-    expect(recordLeaveSrc).toContain('UPCOMING');
-    expect(recordLeaveSrc).toContain('EARLIER');
-    expect(recordLeaveSrc).toContain('No leave applied yet');
+    expect(recordLeaveSrc).toContain('Upcoming');
+    expect(recordLeaveSrc).toContain('Past');
+    expect(recordLeaveSrc).toContain('Cancelled');
+    expect(recordLeaveSrc).toContain('No leave planned.');
     expect(dayDetailSrc).toContain('Cancel this leave');
     expect(dayDetailSrc).toContain('Applied on');
     expect(mobileCalSrc).toContain("entry.kind !== 'leave'");

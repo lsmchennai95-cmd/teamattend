@@ -9157,3 +9157,669 @@
   display: grid;
   gap: 4px;
 }
+
+/* ══ Employee Leave Page Redesign (M05AT / M05AU / M05AO / M05AP) ══ */
+.m-leave-prod-page {
+  padding: 16px 18px 96px;
+  gap: 14px;
+}
+
+.m-leave-sticky-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  background: rgba(246, 245, 255, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid #e7e3f7;
+  box-shadow: 0 6px 18px rgba(27, 20, 88, 0.08);
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 18px 10px;
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.m-leave-sticky-bar.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.m-leave-sticky-inner {
+  max-width: 480px;
+  margin: 0 auto;
+  display: grid;
+  gap: 10px;
+}
+
+.m-leave-sticky-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.m-leave-sticky-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #14123a;
+}
+
+.m-leave-sticky-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #4c1d95;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.m-leave-prod-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 2px;
+}
+
+.m-leave-prod-title {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #14123a;
+}
+
+.m-leave-prod-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.m-leave-dark-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #14123a;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(20, 18, 58, 0.22);
+}
+
+.m-leave-dark-pill-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.m-leave-hero-m05at {
+  border-radius: 24px;
+  padding: 18px 18px 14px;
+  background: linear-gradient(155deg, #9b6bff 0%, #6a3de3 48%, #4725b7 100%);
+  box-shadow: 0 12px 28px rgba(76, 29, 149, 0.26);
+}
+
+.m-leave-hero-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.m-leave-hero-kicker-caps {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.m-leave-hero-big-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.m-leave-hero-big-num {
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+.m-leave-hero-big-unit {
+  font-size: 18px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.m-leave-hero-ring-84 {
+  width: 84px;
+  height: 84px;
+}
+
+.m-leave-hero-footer {
+  position: relative;
+  z-index: 1;
+  margin-top: 14px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.m-leave-hero-footer strong {
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Month Breakdown Card */
+.m-leave-month-card {
+  background: #ffffff;
+  border-radius: 20px;
+  border: 1px solid #ece8f8;
+  padding: 14px 16px;
+  box-shadow: 0 4px 14px rgba(27, 20, 88, 0.05);
+  display: grid;
+  gap: 11px;
+}
+
+.m-leave-month-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.m-leave-month-head h2 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #14123a;
+}
+
+.m-leave-month-head span {
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.m-leave-month-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: #eef2f7;
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+}
+
+.m-leave-bar-seg {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: 999px;
+}
+
+.m-leave-bar-seg.seg-paid {
+  background: #7c5cf0;
+}
+
+.m-leave-bar-seg.seg-sandwich {
+  background: #f97316;
+}
+
+.m-leave-bar-seg.seg-lop {
+  background: #dc2626;
+}
+
+.m-leave-bar-empty {
+  width: 100%;
+  height: 100%;
+  background: #e2e8f0;
+}
+
+.m-leave-month-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.m-leave-month-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.m-leave-stat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  margin-bottom: 1px;
+}
+
+.m-leave-stat-dot.dot-paid {
+  background: #7c5cf0;
+}
+
+.m-leave-stat-dot.dot-sandwich {
+  background: #f97316;
+}
+
+.m-leave-stat-dot.dot-lop {
+  background: #dc2626;
+}
+
+.m-leave-stat-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m-leave-month-stat strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #14123a;
+}
+
+/* Filter chips */
+.m-leave-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.m-leave-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+.m-leave-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid #e2dff2;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.m-leave-filter-chip.is-active {
+  background: #14123a;
+  border-color: #14123a;
+  color: #ffffff;
+}
+
+.m-leave-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.m-leave-filter-chip.is-active .m-leave-filter-count {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+/* Grouped month list & cards */
+.m-leave-groups-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.m-leave-group {
+  display: grid;
+  gap: 10px;
+}
+
+.m-leave-group-heading {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.m-leave-prod-card {
+  background: #ffffff;
+  border-radius: 20px;
+  border: 1px solid #ece8f8;
+  box-shadow: 0 4px 14px rgba(27, 20, 88, 0.05);
+  overflow: hidden;
+}
+
+.m-leave-prod-card-btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 14px 15px 12px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.m-leave-prod-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.m-leave-prod-card-titles {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.m-leave-prod-card-titles strong {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #14123a;
+}
+
+.m-leave-prod-card-titles span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.m-leave-day-rows {
+  display: grid;
+  gap: 0;
+}
+
+.m-leave-day-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.m-leave-tile-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.m-leave-day-tile {
+  width: 46px;
+  height: 50px;
+  border-radius: 13px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  flex-shrink: 0;
+}
+
+.m-leave-day-tile.tone-paid_leave {
+  background: #7c5cf0;
+  color: #ffffff;
+}
+
+.m-leave-day-tile.tone-lop {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.m-leave-day-tile.tone-holiday_sandwich_leave {
+  background: var(--ta-holiday-sandwich-leave-bg, #fce7f3);
+  color: var(--ta-holiday-sandwich-leave-fg, #9d174d);
+  border: 2px solid var(--ta-holiday-sandwich-leave-border, #db2777);
+}
+
+.m-leave-day-tile.tone-holiday_sandwich_lop,
+.m-leave-day-tile.tone-sandwich_lop {
+  background: var(--ta-sandwich-lop-bg, #fee2e2);
+  color: var(--ta-sandwich-lop-fg, #b91c1c);
+  border: 2px dashed var(--ta-sandwich-lop-border, #dc2626);
+}
+
+.m-leave-day-tile.tone-sandwich_leave {
+  background: var(--ta-sandwich-leave-bg, #f97316);
+  color: var(--ta-sandwich-leave-fg, #431407);
+}
+
+.m-leave-day-tile.tone-cancelled {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+}
+
+.m-leave-tile-wd {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: 0.92;
+}
+
+.m-leave-tile-num {
+  font-size: 16px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.m-leave-day-connector {
+  width: 2px;
+  height: 12px;
+  background: #e2e8f0;
+  border-radius: 999px;
+}
+
+.m-leave-day-copy {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.m-leave-day-copy strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #14123a;
+}
+
+.m-leave-day-copy span {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.m-leave-day-chip {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.m-leave-day-chip.tone-paid {
+  background: #ede9fe;
+  color: #4c1d95;
+}
+
+.m-leave-day-chip.tone-lop {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.m-leave-day-chip.tone-split {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.m-leave-prod-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 15px;
+  min-height: 44px;
+  background: #faf9fe;
+  border-top: 1px solid #ece8f8;
+}
+
+.m-leave-prod-reason {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-leave-prod-cancel {
+  min-height: 44px;
+  min-width: 56px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: #dc2626;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+/* Cancelled compact card (M05AO) */
+.m-leave-cancelled-card {
+  background: #f8fafc;
+  border-radius: 18px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+}
+
+.m-leave-cancelled-trigger {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.m-leave-cancelled-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.m-leave-cancelled-copy strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #475569;
+}
+
+.m-leave-cancelled-copy span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.m-leave-cancelled-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 9px 14px;
+  background: #f1f5f9;
+  border-top: 1px solid #e2e8f0;
+  font-size: 12px;
+}
+
+.m-leave-refund-line {
+  font-weight: 700;
+  color: #0f766e;
+}
+
+.m-leave-cancelled-note {
+  font-weight: 500;
+  color: #64748b;
+}
+
+/* Next-month empty state dashed card */
+.m-leave-empty-month-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 16px;
+  border-radius: 18px;
+  border: 1.5px dashed #cbd5e1;
+  background: rgba(255, 255, 255, 0.7);
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-leave-sticky-bar {
+    transition: none;
+  }
+}
