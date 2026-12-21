@@ -1452,15 +1452,22 @@ BEGIN
     IF NOT v_is_admin THEN
       RAISE EXCEPTION 'Employees cannot submit leave on behalf of another employee.';
     END IF;
-    PERFORM public._lock_employee_policy_scope(p_target_employee_id);
-    SELECT * INTO v_emp FROM public.employees WHERE id = p_target_employee_id;
   ELSE
     SELECT id INTO p_target_employee_id
     FROM public.employees
     WHERE profile_id = auth.uid() AND account_status = 'active';
-    PERFORM public._lock_employee_policy_scope(p_target_employee_id);
-    SELECT * INTO v_emp FROM public.employees WHERE id = p_target_employee_id;
   END IF;
+
+  IF p_target_employee_id IS NULL THEN
+    RAISE EXCEPTION 'Active employee profile not found.';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.employees WHERE id = p_target_employee_id) THEN
+    RAISE EXCEPTION 'Active employee profile not found.';
+  END IF;
+
+  PERFORM public._lock_employee_policy_scope(p_target_employee_id);
+  SELECT * INTO v_emp FROM public.employees WHERE id = p_target_employee_id;
 
   IF v_emp.id IS NULL THEN
     RAISE EXCEPTION 'Active employee profile not found.';
@@ -1666,7 +1673,19 @@ BEGIN
   BEGIN
     PERFORM public._sync_late_penalties_for_employee(v_emp.id, 'Approved leave suppressed late check');
   EXCEPTION WHEN OTHERS THEN
-    NULL;
+    BEGIN
+      INSERT INTO public.audit_logs (action, actor_user_id, target_employee_id, after_data, reason)
+      VALUES (
+        'policy.sync_error',
+        auth.uid(),
+        v_emp.id,
+        jsonb_build_object('op', 'LEAVE_SUBMIT_LATE_SYNC', 'leaveRequestId', v_req.id, 'sqlstate', SQLSTATE),
+        'Non-blocking leave submit late-penalty sync error'
+      );
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
+    RAISE WARNING 'Non-blocking leave submit late-penalty sync error for employee % (%: %)', v_emp.id, SQLSTATE, SQLERRM;
   END;
 
   SELECT * INTO v_profile FROM public.profiles WHERE id = v_emp.profile_id;
@@ -1845,7 +1864,19 @@ BEGIN
   BEGIN
     PERFORM public._sync_late_penalties_for_employee(v_req.employee_id, 'Leave cancelled late check');
   EXCEPTION WHEN OTHERS THEN
-    NULL;
+    BEGIN
+      INSERT INTO public.audit_logs (action, actor_user_id, target_employee_id, after_data, reason)
+      VALUES (
+        'policy.sync_error',
+        auth.uid(),
+        v_req.employee_id,
+        jsonb_build_object('op', 'LEAVE_CANCEL_LATE_SYNC', 'leaveRequestId', v_req.id, 'sqlstate', SQLSTATE),
+        'Non-blocking leave cancel late-penalty sync error'
+      );
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
+    RAISE WARNING 'Non-blocking leave cancel late-penalty sync error for employee % (%: %)', v_req.employee_id, SQLSTATE, SQLERRM;
   END;
 
   SELECT * INTO v_profile FROM public.profiles WHERE id = v_emp.profile_id;

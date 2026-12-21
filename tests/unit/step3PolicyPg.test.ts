@@ -866,6 +866,193 @@ describe('PostgreSQL (PGlite) 202612210006 Step 3 — Unified Holiday Chain + Li
     expect(preAfterReapply.additionalSundayDays).toBe(1);
     expect(preAfterReapply.totalDays).toBe(3);
   });
+
+  it('0.5 balance apply+cancel restores exact 0.5; two holiday rows on one date charge once; preview_leave_policy & guards work', async () => {
+    // 1. preview_leave_policy returns holidays, additionalHolidayDays & totals from Step 3 planner
+    await resetState({ permBalance: 2.0, holidays: [{ date: '2026-12-25', name: 'Christmas Day' }] });
+    const previewSelf = await previewAs(permProfileId, { startDate: '2026-12-26' });
+    expect(previewSelf).toMatchObject({
+      requestedDays: 1,
+      additionalHolidayDays: 1,
+      additionalSundayDays: 1,
+      totalDays: 3,
+      paidDays: 2,
+      lopDays: 1,
+      balanceAfter: 0,
+      hasSandwich: true,
+    });
+    expect(previewSelf.holidays).toHaveLength(1);
+    expect(previewSelf.holidays[0]).toMatchObject({
+      date: '2026-12-25',
+      paidPortion: 1,
+      lopPortion: 0,
+      isLop: false,
+      alreadyCharged: false,
+      reasonCode: 'holiday_day_after',
+    });
+
+    // Employee cannot preview for another employee; admin can preview for target employee
+    await expect(
+      execAsUser(db, traineeProfileId, async () => {
+        await db.query(
+          "SELECT public.preview_leave_policy($1, DATE '2026-12-26', DATE '2026-12-26', 'full_day'::public.leave_duration_mode, NULL, $2, true)",
+          [casualLeaveTypeId, permEmpId],
+        );
+      }),
+    ).rejects.toThrow(/Employees cannot preview leave for another employee/i);
+
+    await execAsUser(db, adminProfileId, async () => {
+      const adminPreRes = await db.query<{ p: PlanPreviewResult }>(
+        "SELECT public.preview_leave_policy($1, DATE '2026-12-26', DATE '2026-12-26', 'full_day'::public.leave_duration_mode, NULL, $2, true) AS p",
+        [casualLeaveTypeId, permEmpId],
+      );
+      expect(adminPreRes.rows[0].p.additionalHolidayDays).toBe(1);
+      expect(adminPreRes.rows[0].p.holidays).toHaveLength(1);
+    });
+
+    // 2. Two approved holiday rows on one date (2026-12-25) -> charged ONCE, no duplicate error
+    await resetState({ permBalance: 3.0 });
+    await db.query(
+      `INSERT INTO public.holidays (holiday_date, name, holiday_type, state, approval_status, is_active, is_optional)
+       VALUES
+         (DATE '2026-12-25', 'Christmas', 'government', 'All', 'approved', true, false),
+         (DATE '2026-12-25', 'Christmas Regional', 'company', 'Tamil Nadu', 'approved', true, false)`,
+    );
+    const dupHolPre = await previewAs(permProfileId, { startDate: '2026-12-26' });
+    expect(dupHolPre.additionalHolidayDays).toBe(1);
+    expect(dupHolPre.holidays).toHaveLength(1);
+    expect(dupHolPre.totalDays).toBe(3);
+
+    const dupHolReqId = await submitAs(permProfileId, { startDate: '2026-12-26' });
+    expect(await getBalance(permProfileId)).toMatchObject({ used: 3, lopUsed: 0, available: 0 });
+    const dupDer = await db.query<{ charge_date: string; charge_kind: string }>(
+      "SELECT charge_date::TEXT, charge_kind FROM public.derived_leave_days WHERE employee_id = $1 AND status = 'active' ORDER BY charge_date",
+      [permEmpId],
+    );
+    expect(dupDer.rows).toEqual([
+      { charge_date: '2026-12-25', charge_kind: 'holiday_sandwich' },
+      { charge_date: '2026-12-27', charge_kind: 'sunday_sandwich' },
+    ]);
+    await cancelAs(permProfileId, dupHolReqId);
+    expect(await getBalance(permProfileId)).toMatchObject({ used: 0, lopUsed: 0, available: 3 });
+
+    // 3. 0.5 balance: apply half-day + cancel -> exact 0.5 restored; apply full-day with holiday/Sunday + cancel -> exact 0.5 restored
+    await resetState({ permBalance: 0.5, holidays: [{ date: '2026-12-25', name: 'Christmas' }] });
+    const halfReqId = await submitAs(permProfileId, { startDate: '2026-12-22', mode: 'half_day', session: 'am' });
+    expect(await getBalance(permProfileId)).toMatchObject({ used: 0.5, lopUsed: 0, available: 0 });
+    await cancelAs(permProfileId, halfReqId);
+    expect(await getBalance(permProfileId)).toMatchObject({ used: 0, lopUsed: 0, available: 0.5 });
+
+    const satHalfBalId = await submitAs(permProfileId, { startDate: '2026-12-26' });
+    expect(await getBalance(permProfileId)).toMatchObject({ used: 0.5, lopUsed: 2.5, available: 0 });
+    await cancelAs(permProfileId, satHalfBalId);
+    expect(await getBalance(permProfileId)).toMatchObject({ used: 0, lopUsed: 0, available: 0.5 });
+
+    // 4. NULL employee guard in submit_leave_request (fires before locking)
+    await expect(
+      execAsUser(db, adminProfileId, async () => {
+        await db.query(
+          "SELECT public.submit_leave_request($1, DATE '2026-12-22', DATE '2026-12-22', 'full_day'::public.leave_duration_mode, NULL, 'No employee record', NULL, true)",
+          [casualLeaveTypeId],
+        );
+      }),
+    ).rejects.toThrow(/Active employee profile not found/i);
+
+    await expect(
+      execAsUser(db, adminProfileId, async () => {
+        await db.query(
+          "SELECT public.submit_leave_request($1, DATE '2026-12-22', DATE '2026-12-22', 'full_day'::public.leave_duration_mode, NULL, 'Missing target uuid', '99999999-9999-4999-8999-999999999999'::UUID, true)",
+          [casualLeaveTypeId],
+        );
+      }),
+    ).rejects.toThrow(/Active employee profile not found/i);
+
+    // 5. Swallowed late-sync error in submit_leave_request & cancel_leave_request logs 'policy.sync_error' to audit_logs
+    await resetState({ permBalance: 2.0 });
+    const origSyncFnRes = await db.query<{ def: string }>(
+      "SELECT pg_get_functiondef('public._sync_late_penalties_for_employee(uuid, text)'::regprocedure) AS def",
+    );
+    await db.exec(`
+      CREATE OR REPLACE FUNCTION public._sync_late_penalties_for_employee(p_employee_id UUID, p_reason TEXT DEFAULT 'Attendance late sync')
+      RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+      BEGIN
+        RAISE EXCEPTION 'Simulated late sync error during leave submit/cancel';
+      END;
+      $$;
+    `);
+    try {
+      const reqWithErrId = await submitAs(permProfileId, { startDate: '2026-12-22' });
+      await cancelAs(permProfileId, reqWithErrId);
+      const syncErrLogs = await db.query<{ ops: string[] }>(
+        "SELECT array_agg(after_data->>'op' ORDER BY created_at ASC) AS ops FROM public.audit_logs WHERE action = 'policy.sync_error' AND target_employee_id = $1",
+        [permEmpId],
+      );
+      expect(syncErrLogs.rows[0].ops).toEqual(['LEAVE_SUBMIT_LATE_SYNC', 'LEAVE_CANCEL_LATE_SYNC']);
+    } finally {
+      await db.exec(`
+        ${origSyncFnRes.rows[0].def};
+        REVOKE ALL ON FUNCTION public._sync_late_penalties_for_employee(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+      `);
+    }
+  });
+
+  it('Failing late sync never blocks employee clock_in', async () => {
+    await resetState({ permBalance: 2.0 });
+    // Seed 2 prior Dec lates (ist_today is 2026-12-21, so set cutover to Dec 1 and clock in on Dec 21 as 3rd late!)
+    await db.exec(`
+      UPDATE public.leave_policy_engine_state
+      SET late_penalty_cutover_at = TIMESTAMPTZ '2026-12-01 00:00:00+05:30'
+      WHERE id = 'active';
+      INSERT INTO public.company_leave_policy_versions (version_number, version_label, effective_from, change_reason, is_active, settings)
+      SELECT 9, 'test-dec1', DATE '2026-12-01', 'Test Dec 1 cutover for clock_in test', true,
+             jsonb_set(settings, '{late_penalty,count_from}', '"2026-12-01"'::jsonb)
+      FROM public.company_leave_policy_versions WHERE version_label = '1.0' LIMIT 1;
+    `);
+    await execAsUser(db, adminProfileId, async () => {
+      await db.query("SELECT public.correct_attendance($1, DATE '2026-12-18', TIMESTAMPTZ '2026-12-18 10:30:00+05:30', TIMESTAMPTZ '2026-12-18 19:00:00+05:30', 'Prior late 1 before clock_in')", [permEmpId]);
+      await db.query("SELECT public.correct_attendance($1, DATE '2026-12-19', TIMESTAMPTZ '2026-12-19 10:30:00+05:30', TIMESTAMPTZ '2026-12-19 19:00:00+05:30', 'Prior late 2 before clock_in')", [permEmpId]);
+    });
+
+    const origSyncRes = await db.query<{ def: string }>(
+      "SELECT pg_get_functiondef('public._sync_late_penalties_for_employee(uuid, text)'::regprocedure) AS def",
+    );
+    await db.exec(`
+      CREATE OR REPLACE FUNCTION public._sync_late_penalties_for_employee(p_employee_id UUID, p_reason TEXT DEFAULT 'Attendance late sync')
+      RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+      BEGIN
+        RAISE EXCEPTION 'Simulated late sync crash during clock_in';
+      END;
+      $$;
+      CREATE OR REPLACE FUNCTION public._test_break_audit_clock_in()
+      RETURNS TRIGGER LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.action = 'policy.sync_error' THEN
+          RAISE EXCEPTION 'Simulated audit crash during clock_in';
+        END IF;
+        RETURN NEW;
+      END;
+      $$;
+      CREATE TRIGGER trg_test_break_audit_clock_in
+        BEFORE INSERT ON public.audit_logs
+        FOR EACH ROW EXECUTE FUNCTION public._test_break_audit_clock_in();
+    `);
+
+    try {
+      await execAsUser(db, permProfileId, async () => {
+        const cinRes = await db.query<{ status: string; is_late: boolean }>(
+          "SELECT status, is_late FROM public.clock_in(TIMESTAMPTZ '2026-12-21 10:35:00+05:30')",
+        );
+        expect(cinRes.rows[0]).toEqual({ status: 'In Progress', is_late: true });
+      });
+    } finally {
+      await db.exec(`
+        DROP TRIGGER IF EXISTS trg_test_break_audit_clock_in ON public.audit_logs;
+        DROP FUNCTION IF EXISTS public._test_break_audit_clock_in();
+        ${origSyncRes.rows[0].def};
+        REVOKE ALL ON FUNCTION public._sync_late_penalties_for_employee(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+      `);
+    }
+  });
 });
 
 describe('PostgreSQL (PGlite) 0006 upgrade & rollback from production-shaped 0004+0005 only state', () => {
@@ -1006,6 +1193,124 @@ describe('PostgreSQL (PGlite) 0006 upgrade & rollback from production-shaped 000
         'submit_leave_request',
       ]);
 
+      // Capture exact md5(prosrc) & lengths from 0001-0005 chain in PGlite
+      const fnHashes = await prodDb.query<{
+        proname: string;
+        args: string;
+        prosrc_md5: string;
+        prosrc_len: number;
+        funcdef_len: number;
+      }>(`
+        SELECT
+          p.proname,
+          pg_get_function_identity_arguments(p.oid) AS args,
+          md5(p.prosrc) AS prosrc_md5,
+          char_length(p.prosrc) AS prosrc_len,
+          char_length(pg_get_functiondef(p.oid)) AS funcdef_len
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname IN (
+            'submit_leave_request',
+            'cancel_leave_request',
+            'clock_out',
+            'correct_attendance',
+            'close_month',
+            '_plan_leave_and_sandwich',
+            '_sync_sunday_sandwiches_for_employee',
+            '_lock_employee_policy_scope'
+          )
+        ORDER BY p.proname ASC, args ASC
+      `);
+      expect(fnHashes.rows).toHaveLength(8);
+
+      // Verify exact READ-ONLY readiness query (columns + 8 fns + ordered loop rows)
+      const readinessRes = await prodDb.query<{
+        rollback_ready: boolean;
+        exec_order: number | null;
+        proname: string | null;
+      }>(`
+        WITH req_cols(col_name) AS (
+          VALUES ('oid'), ('proname'), ('args'), ('definition'), ('backed_up_at')
+        ),
+        req_fns(exec_order, fn_name) AS (
+          VALUES
+            (1, '_lock_employee_policy_scope'),
+            (2, '_sync_sunday_sandwiches_for_employee'),
+            (3, '_plan_leave_and_sandwich'),
+            (4, 'submit_leave_request'),
+            (5, 'cancel_leave_request'),
+            (6, 'clock_out'),
+            (7, 'correct_attendance'),
+            (8, 'close_month')
+        ),
+        col_check AS (
+          SELECT array_agg(r.col_name ORDER BY r.col_name) FILTER (
+            WHERE NOT EXISTS (
+              SELECT 1 FROM information_schema.columns c
+              WHERE c.table_schema = 'backups_20261221'
+                AND c.table_name = 'pre_step3_function_defs'
+                AND c.column_name = r.col_name
+            )
+          ) AS missing_cols
+          FROM req_cols r
+        ),
+        latest_defs AS (
+          SELECT DISTINCT ON (b.proname, b.args)
+            b.oid,
+            b.proname,
+            b.args,
+            b.definition,
+            b.backed_up_at
+          FROM backups_20261221.pre_step3_function_defs b
+          JOIN req_fns rf ON rf.fn_name = b.proname
+          ORDER BY b.proname, b.args, b.backed_up_at DESC NULLS LAST, b.oid DESC
+        ),
+        fn_check AS (
+          SELECT array_agg(rf.fn_name ORDER BY rf.exec_order) FILTER (
+            WHERE NOT EXISTS (
+              SELECT 1 FROM latest_defs ld
+              WHERE ld.proname = rf.fn_name
+                AND ld.definition IS NOT NULL
+                AND ld.definition <> ''
+            )
+          ) AS missing_fns
+          FROM req_fns rf
+        )
+        SELECT
+          (to_regclass('backups_20261221.pre_step3_function_defs') IS NOT NULL
+           AND COALESCE(array_length(cc.missing_cols, 1), 0) = 0
+           AND COALESCE(array_length(fc.missing_fns, 1), 0) = 0) AS rollback_ready,
+          COALESCE(cc.missing_cols, '{}'::TEXT[]) AS missing_cols,
+          COALESCE(fc.missing_fns, '{}'::TEXT[]) AS missing_fns,
+          rf.exec_order,
+          ld.oid,
+          ld.proname,
+          ld.args,
+          char_length(ld.definition) AS def_length,
+          md5(ld.definition) AS def_md5,
+          ld.backed_up_at
+        FROM col_check cc
+        CROSS JOIN fn_check fc
+        LEFT JOIN req_fns rf ON true
+        LEFT JOIN latest_defs ld ON ld.proname = rf.fn_name
+        ORDER BY rf.exec_order ASC, ld.oid ASC
+      `);
+      expect(readinessRes.rows).toHaveLength(8);
+      for (let i = 0; i < 8; i += 1) {
+        expect(readinessRes.rows[i].rollback_ready).toBe(true);
+        expect(readinessRes.rows[i].exec_order).toBe(i + 1);
+      }
+
+      // Calibrate permanent employee to 3.0 days so Step 3 leave + lates both deduct from balance,
+      // then prove rollback reverses every active holiday_sandwich & late_penalty + refunds via derived_<id>_reversal!
+      await prodDb.query(
+        `INSERT INTO public.leave_transactions (employee_id, month_key, tx_type, amount, reason, idempotency_key)
+         VALUES ($1, '2026-11', 'adjustment', 2.0, 'Seed 3.0 total for Step 3 reversal rollback test', 'prod_seed_bal_plus2')`,
+        [empId],
+      );
+      await prodDb.query('SELECT public.recompute_employee_balance($1)', [empId]);
+
       // Apply 0006 forward migration on top of 0004+0005 state
       await prodDb.exec(readFileSync(resolve(MIGRATIONS_DIR, '202612210006_step3_holiday_sandwich_and_late_penalty.sql'), 'utf8'));
       await prodDb.exec(`
@@ -1016,7 +1321,7 @@ describe('PostgreSQL (PGlite) 0006 upgrade & rollback from production-shaped 000
         WHERE id = 'active';
       `);
 
-      // Verify Step 3 active on 0004+0005 DB: Sat 26 + Fri 25 hol + Sun 27 = 3 days (Sat paid 1, Fri LOP 1, Sun LOP 1)
+      // Verify Step 3 active on 0004+0005 DB: Sat 26 + Fri 25 hol + Sun 27 = 3 days (all 3 paid out of 3.0 balance)
       await execAsUser(prodDb, empUserId, async () => {
         const res = await prodDb.query<{ p: PlanPreviewResult }>(
           "SELECT public.preview_leave_policy($1, DATE '2026-12-26', DATE '2026-12-26', 'full_day'::public.leave_duration_mode, NULL, NULL, true) AS p",
@@ -1027,9 +1332,38 @@ describe('PostgreSQL (PGlite) 0006 upgrade & rollback from production-shaped 000
           additionalHolidayDays: 1,
           additionalSundayDays: 1,
           totalDays: 3,
-          paidDays: 1,
-          lopDays: 2,
+          paidDays: 3,
+          lopDays: 0,
         });
+      });
+
+      // Create an active holiday_sandwich (Thu 24 -> Fri 25 hol paid 1.0) AND an active late_penalty (3rd late -> paid 0.5)!
+      await execAsUser(prodDb, empUserId, async () => {
+        await prodDb.query(
+          "SELECT public.submit_leave_request($1, DATE '2026-12-24', DATE '2026-12-24', 'full_day'::public.leave_duration_mode, NULL, 'Thu before Xmas for rollback reversal test', NULL, true)",
+          [casualId],
+        );
+      });
+      await execAsUser(prodDb, adminId, async () => {
+        await prodDb.query("SELECT public.correct_attendance($1, DATE '2026-12-21', TIMESTAMPTZ '2026-12-21 10:30:00+05:30', TIMESTAMPTZ '2026-12-21 19:00:00+05:30', 'Step 3 late 1 before rollback')", [empId]);
+        await prodDb.query("SELECT public.correct_attendance($1, DATE '2026-12-22', TIMESTAMPTZ '2026-12-22 10:30:00+05:30', TIMESTAMPTZ '2026-12-22 19:00:00+05:30', 'Step 3 late 2 before rollback')", [empId]);
+        await prodDb.query("SELECT public.correct_attendance($1, DATE '2026-12-23', TIMESTAMPTZ '2026-12-23 10:30:00+05:30', TIMESTAMPTZ '2026-12-23 19:00:00+05:30', 'Step 3 late 3 before rollback')", [empId]);
+      });
+
+      const activeStep3Derived = await prodDb.query<{ id: string; charge_kind: string; paid_portion: string }>(
+        "SELECT id, charge_kind, paid_portion::TEXT FROM public.derived_leave_days WHERE employee_id = $1 AND status = 'active' ORDER BY charge_kind",
+        [empId],
+      );
+      expect(activeStep3Derived.rows.map((r) => [r.charge_kind, Number(r.paid_portion)])).toEqual([
+        ['holiday_sandwich', 1],
+        ['late_penalty', 0.5],
+      ]);
+      const holDerivedId = activeStep3Derived.rows[0].id;
+      const lateDerivedId = activeStep3Derived.rows[1].id;
+
+      await execAsUser(prodDb, empUserId, async () => {
+        const b = await prodDb.query<{ bal: LeaveBalanceResult }>('SELECT public.get_employee_leave_balance(NULL) AS bal');
+        expect(b.rows[0].bal).toMatchObject({ used: 2.5, available: 0.5 });
       });
 
       // Execute rewritten rollback built from backups_20261221.pre_step3_function_defs
@@ -1037,7 +1371,44 @@ describe('PostgreSQL (PGlite) 0006 upgrade & rollback from production-shaped 000
         readFileSync(resolve(process.cwd(), 'supabase/rollbacks/202612210006_step3_holiday_sandwich_and_late_penalty_rollback.sql'), 'utf8'),
       );
 
-      // Verify 0004+0005 Requested-First behavior is restored cleanly
+      // Verify both active holiday_sandwich & late_penalty rows were reversed, refunded with derived_<id>_reversal, and balance recomputed!
+      const reversedRows = await prodDb.query<{ id: string; status: string; charge_kind: string }>(
+        "SELECT id, status, charge_kind FROM public.derived_leave_days WHERE id IN ($1::UUID, $2::UUID) ORDER BY charge_kind",
+        [holDerivedId, lateDerivedId],
+      );
+      expect(reversedRows.rows.map((r) => [r.charge_kind, r.status])).toEqual([
+        ['holiday_sandwich', 'reversed'],
+        ['late_penalty', 'reversed'],
+      ]);
+
+      const refundTxs = await prodDb.query<{ idempotency_key: string; tx_type: string; amount: string }>(
+        'SELECT idempotency_key, tx_type::TEXT, amount::TEXT FROM public.leave_transactions WHERE idempotency_key IN ($1, $2)',
+        [`derived_${holDerivedId}_reversal`, `derived_${lateDerivedId}_reversal`],
+      );
+      expect(refundTxs.rows).toHaveLength(2);
+      expect(refundTxs.rows.find((t) => t.idempotency_key === `derived_${holDerivedId}_reversal`)).toMatchObject({
+        tx_type: 'reversal',
+        amount: '1.00',
+      });
+      expect(refundTxs.rows.find((t) => t.idempotency_key === `derived_${lateDerivedId}_reversal`)).toMatchObject({
+        tx_type: 'reversal',
+        amount: '0.50',
+      });
+
+      await execAsUser(prodDb, empUserId, async () => {
+        const b = await prodDb.query<{ bal: LeaveBalanceResult }>('SELECT public.get_employee_leave_balance(NULL) AS bal');
+        // Only Thu 24 requested leave (1.0d) remains used out of 3.0 -> 2.0 available!
+        expect(b.rows[0].bal).toMatchObject({ used: 1.0, lopUsed: 0, available: 2.0 });
+      });
+
+      // Reset balance to 1.0 to verify 0004+0005 Requested-First behavior is restored cleanly
+      await prodDb.query(
+        `INSERT INTO public.leave_transactions (employee_id, month_key, tx_type, amount, reason, idempotency_key)
+         VALUES ($1, '2026-11', 'adjustment', -1.0, 'Set remaining balance to 1.0 for 0005 check', 'prod_seed_bal_minus1')`,
+        [empId],
+      );
+      await prodDb.query('SELECT public.recompute_employee_balance($1)', [empId]);
+
       await execAsUser(prodDb, empUserId, async () => {
         const res = await prodDb.query<{ p: PlanPreviewResult }>(
           "SELECT public.preview_leave_policy($1, DATE '2026-12-26', DATE '2026-12-26', 'full_day'::public.leave_duration_mode, NULL, NULL, true) AS p",
@@ -1079,14 +1450,12 @@ describe('PostgreSQL (PGlite) 0006 upgrade & rollback from production-shaped 000
       );
       expect(Number(leftoverTrgs.rows[0].cnt)).toBe(0);
 
-      // Verify 3rd late after rollback creates zero late_penalty rows (no triggers restored)
+      // Verify 3rd+ late after rollback creates zero new derived rows (no triggers restored)
       await execAsUser(prodDb, adminId, async () => {
-        await prodDb.query("SELECT public.correct_attendance($1, DATE '2026-12-21', TIMESTAMPTZ '2026-12-21 10:30:00+05:30', TIMESTAMPTZ '2026-12-21 19:00:00+05:30', 'Post-rollback late 1')", [empId]);
-        await prodDb.query("SELECT public.correct_attendance($1, DATE '2026-12-22', TIMESTAMPTZ '2026-12-22 10:30:00+05:30', TIMESTAMPTZ '2026-12-22 19:00:00+05:30', 'Post-rollback late 2')", [empId]);
-        await prodDb.query("SELECT public.correct_attendance($1, DATE '2026-12-23', TIMESTAMPTZ '2026-12-23 10:30:00+05:30', TIMESTAMPTZ '2026-12-23 19:00:00+05:30', 'Post-rollback late 3')", [empId]);
+        await prodDb.query("SELECT public.correct_attendance($1, DATE '2026-12-28', TIMESTAMPTZ '2026-12-28 10:30:00+05:30', TIMESTAMPTZ '2026-12-28 19:00:00+05:30', 'Post-rollback extra late')", [empId]);
       });
       const postRbDerived = await prodDb.query<{ cnt: string }>(
-        "SELECT count(*)::TEXT AS cnt FROM public.derived_leave_days WHERE employee_id = $1",
+        "SELECT count(*)::TEXT AS cnt FROM public.derived_leave_days WHERE employee_id = $1 AND status = 'active'",
         [empId],
       );
       expect(Number(postRbDerived.rows[0].cnt)).toBe(0);
