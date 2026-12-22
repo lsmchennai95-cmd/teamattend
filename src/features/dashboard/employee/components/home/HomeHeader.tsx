@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { AppLogo } from '@/components/brand/AppLogo';
 
@@ -20,6 +21,13 @@ export function HomeHeader({
   onOpenNotifications: () => void;
 }) {
   const displayName = name?.trim() || 'Employee';
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailedUrl(null);
+  }, [photoUrl]);
+
+  const showImg = Boolean(photoUrl && photoUrl !== failedUrl);
 
   return (
     <header className="m-home-header">
@@ -45,7 +53,11 @@ export function HomeHeader({
         </button>
 
         <div className="m-home-avatar" aria-label={displayName} title={displayName}>
-          {photoUrl ? <img src={photoUrl} alt={displayName} /> : <span aria-hidden="true">{initialsOf(displayName)}</span>}
+          {showImg ? (
+            <img src={photoUrl!} alt={displayName} onError={() => setFailedUrl(photoUrl ?? null)} />
+          ) : (
+            <span aria-hidden="true">{initialsOf(displayName)}</span>
+          )}
         </div>
       </div>
     </header>

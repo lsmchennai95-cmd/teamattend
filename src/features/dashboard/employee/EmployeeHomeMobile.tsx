@@ -23,6 +23,7 @@ import { useLeaveBalance } from '@/features/ledger/hooks/useLeaveBalance';
 import { useEmployeePolicy } from '@/features/policies/hooks/useEmployeePolicy';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
+import { useProfilePhotoUrl } from '@/hooks/useProfilePhotoUrl';
 import { dayType } from '@/lib/attendanceRules';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { formatTraineeLeaveDisplay } from '@/lib/traineeLeave';
@@ -106,6 +107,7 @@ export default function EmployeeHomeMobile() {
   const leave = useMyLeave(profile?.uid);
   const balance = useLeaveBalance(profile);
   const policy = useEmployeePolicy(profile, currentMonth);
+  const { photoUrl: profilePhotoUrl, retry: retryPhoto } = useProfilePhotoUrl(profile?.uid);
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [checkInOpen, setCheckInOpen] = useState(false);
@@ -302,8 +304,9 @@ export default function EmployeeHomeMobile() {
     }
   };
 
-  const photoUrl =
+  const metadataPhotoUrl =
     typeof user?.user_metadata?.avatar_url === 'string' ? user.user_metadata.avatar_url : null;
+  const photoUrl = profilePhotoUrl ?? metadataPhotoUrl;
 
   const shiftMeta = buildShiftMeta(today, config, holidays);
   const jobTitle = profile?.employmentType || profile?.department || 'Team Member';
@@ -344,7 +347,8 @@ export default function EmployeeHomeMobile() {
     leaveRetry();
     policyRetry();
     balanceRetry();
-  }, [rangeRetry, todayRetry, leaveRetry, policyRetry, balanceRetry]);
+    retryPhoto(true);
+  }, [rangeRetry, todayRetry, leaveRetry, policyRetry, balanceRetry, retryPhoto]);
 
   const handleClockIn = useCallback(
     async (customTime?: Date | string | null) => {

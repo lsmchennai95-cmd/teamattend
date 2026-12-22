@@ -50,11 +50,28 @@ export class ProfilePhotoOutputTooLargeError extends Error {
 
 export interface ProfilePhotoService {
   /** Returns a 1-hour signed display URL for `<authUid>/avatar.webp`, or null if none exists. */
-  getUrl(authUid: string): Promise<string | null>;
+  getUrl(authUid: string, opts?: { force?: boolean }): Promise<string | null>;
   /** Uploads a cropped 512x512 WebP blob with upsert, calls `set_my_avatar()`, returns signed URL. */
   upload(authUid: string, blob: Blob, onProgress?: (percent: number) => void): Promise<string>;
   /** Deletes `<authUid>/avatar.webp` and calls `clear_my_avatar()`. */
   remove(authUid: string): Promise<void>;
+}
+
+type ProfilePhotoListener = (authUid: string, url: string | null) => void;
+const photoListeners = new Set<ProfilePhotoListener>();
+
+/** Subscribes to in-memory profile photo updates (upload / remove). */
+export function subscribeProfilePhotoChange(listener: ProfilePhotoListener): () => void {
+  photoListeners.add(listener);
+  return () => {
+    photoListeners.delete(listener);
+  };
+}
+
+function notifyProfilePhotoChange(authUid: string, url: string | null): void {
+  for (const listener of photoListeners) {
+    listener(authUid, url);
+  }
 }
 
 /** Deterministic private object path for the signed-in user. */
@@ -288,12 +305,14 @@ export function createSupabaseProfilePhotoService(
   };
 
   return {
-    async getUrl(authUid: string): Promise<string | null> {
+    async getUrl(authUid: string, opts?: { force?: boolean }): Promise<string | null> {
       if (!client || !authUid) return null;
 
-      const cached = signedCache.get(authUid);
-      if (cached && cached.expiresAtMs - SIGNED_URL_REFRESH_BUFFER_MS > nowFn()) {
-        return cached.url;
+      if (!opts?.force) {
+        const cached = signedCache.get(authUid);
+        if (cached && cached.expiresAtMs - SIGNED_URL_REFRESH_BUFFER_MS > nowFn()) {
+          return cached.url;
+        }
       }
 
       const objectPath = getProfilePhotoObjectPath(authUid);
@@ -372,6 +391,7 @@ export function createSupabaseProfilePhotoService(
         url: signedRes.data.signedUrl,
         expiresAtMs: nowFn() + PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS * 1000,
       });
+      notifyProfilePhotoChange(authUid, signedRes.data.signedUrl);
       onProgress?.(100);
       return signedRes.data.signedUrl;
     },
@@ -397,6 +417,7 @@ export function createSupabaseProfilePhotoService(
       }
 
       signedCache.delete(authUid);
+      notifyProfilePhotoChange(authUid, null);
     },
   };
 }
