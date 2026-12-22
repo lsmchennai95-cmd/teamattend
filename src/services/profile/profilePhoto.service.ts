@@ -7,7 +7,8 @@ import { supabase } from '@/services/supabase/client';
  *
  * Security & privacy rules:
  *  - Bucket is PRIVATE (`public = false`). Object path is `<auth.uid()>/avatar.webp`.
- *  - Images are cropped & re-encoded on a 512x512 canvas to WebP (quality ~0.85), stripping EXIF.
+ *  - Images are cropped & re-encoded on a 512x512 canvas to WebP (quality 0.85, stepping down to
+ *    0.75 / 0.65 if needed to stay under 1 MB), stripping EXIF.
  *  - Signed URLs (1-hour TTL) are cached strictly in memory (never localStorage/sessionStorage).
  *  - Never logs file names, signed URLs, or auth tokens.
  *  - If the bucket or RPC is not yet deployed, throws `ProfilePhotoNotEnabledError` with the
@@ -15,9 +16,11 @@ import { supabase } from '@/services/supabase/client';
  */
 
 export const PROFILE_PHOTO_BUCKET = 'profile-photos';
-export const PROFILE_PHOTO_MAX_BYTES = 1024 * 1024; // 1 MB
+export const PROFILE_PHOTO_INPUT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB chosen input limit
+export const PROFILE_PHOTO_MAX_BYTES = 1024 * 1024; // 1 MB stored/upload limit
 export const PROFILE_PHOTO_SIZE = 512;
 export const PROFILE_PHOTO_WEBP_QUALITY = 0.85;
+export const PROFILE_PHOTO_QUALITY_STEPS = [0.85, 0.75, 0.65] as const;
 export const PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS = 3600; // 1 hour
 const SIGNED_URL_REFRESH_BUFFER_MS = 60 * 1000; // Refresh 1 min before expiry
 
@@ -28,11 +31,20 @@ export const PROFILE_PHOTO_ALLOWED_TYPES = [
 ] as const;
 
 export const PHOTO_NOT_ENABLED_MESSAGE = 'Photo upload is not turned on yet';
+export const PROFILE_PHOTO_TOO_LARGE_MESSAGE = 'Photo is too large. Please choose a photo under 5 MB.';
+export const PROFILE_PHOTO_NOT_SAVED_MESSAGE = 'Photo not saved';
 
 export class ProfilePhotoNotEnabledError extends Error {
   constructor(message = PHOTO_NOT_ENABLED_MESSAGE) {
     super(message);
     this.name = 'ProfilePhotoNotEnabledError';
+  }
+}
+
+export class ProfilePhotoOutputTooLargeError extends Error {
+  constructor(message = PROFILE_PHOTO_NOT_SAVED_MESSAGE) {
+    super(message);
+    this.name = 'ProfilePhotoOutputTooLargeError';
   }
 }
 
@@ -56,7 +68,7 @@ export type FileValidationResult =
 
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
 
-/** Validates JPG, PNG, or WebP files up to 1 MB. */
+/** Validates JPG, PNG, or WebP files up to 5 MB. */
 export function validateProfilePhotoFile(file: {
   type: string;
   size: number;
@@ -80,10 +92,10 @@ export function validateProfilePhotoFile(file: {
     };
   }
 
-  if (file.size > PROFILE_PHOTO_MAX_BYTES) {
+  if (file.size > PROFILE_PHOTO_INPUT_MAX_BYTES) {
     return {
       ok: false,
-      message: 'Image must be 1 MB or smaller.',
+      message: PROFILE_PHOTO_TOO_LARGE_MESSAGE,
     };
   }
 
@@ -165,8 +177,10 @@ export function computeCropSourceRect(params: {
 }
 
 /**
- * Draws the cropped region onto a fresh 512x512 canvas and exports WebP (~0.85),
+ * Draws the cropped region onto a fresh 512x512 canvas and exports WebP,
  * stripping EXIF / GPS location metadata and discarding the original image.
+ * Tries quality steps (0.85, 0.75, 0.65 by default) until the output is
+ * strictly under 1 MB; throws `ProfilePhotoOutputTooLargeError` otherwise.
  */
 export async function cropImageToSquareBlob(params: {
   image: CanvasImageSource;
@@ -179,11 +193,15 @@ export async function cropImageToSquareBlob(params: {
   outputSize?: number;
   mimeType?: 'image/webp' | 'image/jpeg';
   quality?: number;
+  qualitySteps?: readonly number[];
+  maxBytes?: number;
   createCanvas?: (size: number) => HTMLCanvasElement;
 }): Promise<Blob> {
   const size = params.outputSize ?? PROFILE_PHOTO_SIZE;
   const mimeType = params.mimeType ?? 'image/webp';
-  const quality = params.quality ?? PROFILE_PHOTO_WEBP_QUALITY;
+  const maxBytes = params.maxBytes ?? PROFILE_PHOTO_MAX_BYTES;
+  const steps: readonly number[] = params.qualitySteps
+    ?? (params.quality !== undefined ? [params.quality] : PROFILE_PHOTO_QUALITY_STEPS);
 
   const canvas = params.createCanvas
     ? params.createCanvas(size)
@@ -224,19 +242,29 @@ export async function cropImageToSquareBlob(params: {
     size,
   );
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('Could not export cropped photo.'));
-        }
-      },
-      mimeType,
-      quality,
-    );
-  });
+  const exportAtQuality = (quality: number) =>
+    new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error('Could not export cropped photo.'));
+          }
+        },
+        mimeType,
+        quality,
+      );
+    });
+
+  for (const q of steps) {
+    const blob = await exportAtQuality(q);
+    if (blob.size < maxBytes) {
+      return blob;
+    }
+  }
+
+  throw new ProfilePhotoOutputTooLargeError();
 }
 
 interface SignedCacheEntry {
@@ -296,8 +324,8 @@ export function createSupabaseProfilePhotoService(
       onProgress?: (percent: number) => void,
     ): Promise<string> {
       const sb = requireClient();
-      if (blob.size > PROFILE_PHOTO_MAX_BYTES) {
-        throw new Error('Image must be 1 MB or smaller.');
+      if (blob.size >= PROFILE_PHOTO_MAX_BYTES) {
+        throw new Error(PROFILE_PHOTO_NOT_SAVED_MESSAGE);
       }
 
       onProgress?.(20);

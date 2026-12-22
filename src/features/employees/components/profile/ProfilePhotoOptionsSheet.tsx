@@ -119,7 +119,7 @@ export function ProfilePhotoOptionsSheet({
 
         {error && <Alert tone="error">{error}</Alert>}
 
-        <p className="ta-pf-photo-note">JPG, PNG, or WebP · Max 1 MB · Resized to 512×512.</p>
+        <p className="ta-pf-photo-note">JPG, PNG, or WebP · Max 5 MB · Resized to 512×512.</p>
       </div>
     </BottomSheet>
   );

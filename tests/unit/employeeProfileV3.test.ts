@@ -17,11 +17,16 @@ import {
   isPhotoBackendMissingError,
   PHOTO_NOT_ENABLED_MESSAGE,
   PROFILE_PHOTO_BUCKET,
+  PROFILE_PHOTO_INPUT_MAX_BYTES,
   PROFILE_PHOTO_MAX_BYTES,
+  PROFILE_PHOTO_NOT_SAVED_MESSAGE,
+  PROFILE_PHOTO_QUALITY_STEPS,
   PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS,
   PROFILE_PHOTO_SIZE,
+  PROFILE_PHOTO_TOO_LARGE_MESSAGE,
   PROFILE_PHOTO_WEBP_QUALITY,
   ProfilePhotoNotEnabledError,
+  ProfilePhotoOutputTooLargeError,
   validateProfilePhotoFile,
 } from '@/services/profile/profilePhoto.service';
 
@@ -77,7 +82,7 @@ describe('Employee Profile M19N_ProfilePhotoWorking — layout & hidden invarian
     expect(resolveNextProfileTab('overview', 'ArrowLeft')).toBe('account');
   });
 
-  it('shows Remove photo ONLY when a photo exists and states 1 MB limit', () => {
+  it('shows Remove photo ONLY when a photo exists and states Max 5 MB', () => {
     const withoutPhoto = renderToStaticMarkup(
       createElement(ProfilePhotoOptionsSheet, {
         open: true,
@@ -91,7 +96,8 @@ describe('Employee Profile M19N_ProfilePhotoWorking — layout & hidden invarian
     );
     expect(withoutPhoto).toContain('Take a photo');
     expect(withoutPhoto).toContain('Choose from gallery');
-    expect(withoutPhoto).toContain('Max 1 MB');
+    expect(withoutPhoto).toContain('Max 5 MB');
+    expect(withoutPhoto).not.toContain('Max 1 MB');
     expect(withoutPhoto).not.toContain('Remove photo');
 
     const withPhoto = renderToStaticMarkup(
@@ -111,20 +117,116 @@ describe('Employee Profile M19N_ProfilePhotoWorking — layout & hidden invarian
 });
 
 describe('Profile photo validation, 512x512 WebP crop & Supabase service', () => {
-  it('accepts JPG, PNG, WebP up to 1 MB and rejects invalid types or oversized files', () => {
+  it('accepts JPG, PNG, WebP up to 5 MB (4.9 MB accepted) and rejects invalid types or > 5 MB (5.1 MB rejected)', () => {
+    expect(PROFILE_PHOTO_INPUT_MAX_BYTES).toBe(5 * 1024 * 1024);
     expect(PROFILE_PHOTO_MAX_BYTES).toBe(1024 * 1024);
-    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: 250_000 })).toEqual({ ok: true });
-    expect(validateProfilePhotoFile({ type: 'image/png', size: PROFILE_PHOTO_MAX_BYTES })).toEqual({ ok: true });
+    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: Math.floor(4.9 * 1024 * 1024) })).toEqual({ ok: true });
+    expect(validateProfilePhotoFile({ type: 'image/png', size: PROFILE_PHOTO_INPUT_MAX_BYTES })).toEqual({ ok: true });
     expect(validateProfilePhotoFile({ type: 'image/webp', size: 512 })).toEqual({ ok: true });
 
     expect(validateProfilePhotoFile({ type: 'image/gif', size: 1024 }).ok).toBe(false);
     expect(validateProfilePhotoFile({ type: 'image/svg+xml', size: 1024 }).ok).toBe(false);
     expect(validateProfilePhotoFile({ type: 'application/pdf', size: 1024 }).ok).toBe(false);
     expect(validateProfilePhotoFile({ type: 'image/webp', size: 0 }).ok).toBe(false);
-    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: PROFILE_PHOTO_MAX_BYTES + 1 })).toEqual({
+    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: Math.ceil(5.1 * 1024 * 1024) })).toEqual({
       ok: false,
-      message: 'Image must be 1 MB or smaller.',
+      message: 'Photo is too large. Please choose a photo under 5 MB.',
     });
+    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: PROFILE_PHOTO_INPUT_MAX_BYTES + 1 })).toEqual({
+      ok: false,
+      message: PROFILE_PHOTO_TOO_LARGE_MESSAGE,
+    });
+  });
+
+  it('steps WebP quality down (0.85, 0.75, 0.65) to keep output strictly under 1 MB and throws Photo not saved if still >= 1 MB', async () => {
+    expect(PROFILE_PHOTO_QUALITY_STEPS).toEqual([0.85, 0.75, 0.65]);
+
+    const makeCanvas = (sizesByQuality: Record<string, number>) => {
+      const qualities: number[] = [];
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: () => ({ clearRect: vi.fn(), drawImage: vi.fn() }),
+        toBlob: (cb: (b: Blob | null) => void, mime?: string, q?: number) => {
+          const quality = q ?? 0;
+          qualities.push(quality);
+          const byteLen = sizesByQuality[quality.toFixed(2)] ?? 10;
+          cb(new Blob([new Uint8Array(byteLen)], { type: mime ?? 'image/webp' }));
+        },
+      } as unknown as HTMLCanvasElement;
+      return { canvas, qualities };
+    };
+
+    // Case 1: 0.85 is >= 1 MB, 0.75 is < 1 MB -> stops at 0.75
+    const c1 = makeCanvas({ '0.85': 1_200_000, '0.75': 820_000, '0.65': 600_000 });
+    const b1 = await cropImageToSquareBlob({
+      image: {} as CanvasImageSource,
+      imageWidth: 1024,
+      imageHeight: 1024,
+      viewportSize: 240,
+      zoom: 1,
+      offsetX: 0,
+      offsetY: 0,
+      createCanvas: () => c1.canvas,
+    });
+    expect(c1.qualities).toEqual([0.85, 0.75]);
+    expect(b1.size).toBe(820_000);
+    expect(b1.size).toBeLessThan(PROFILE_PHOTO_MAX_BYTES);
+
+    // Case 2: 0.85 and 0.75 are >= 1 MB, 0.65 is < 1 MB -> stops at 0.65
+    const c2 = makeCanvas({ '0.85': 1_400_000, '0.75': 1_048_576, '0.65': 700_000 });
+    const b2 = await cropImageToSquareBlob({
+      image: {} as CanvasImageSource,
+      imageWidth: 1024,
+      imageHeight: 1024,
+      viewportSize: 240,
+      zoom: 1,
+      offsetX: 0,
+      offsetY: 0,
+      createCanvas: () => c2.canvas,
+    });
+    expect(c2.qualities).toEqual([0.85, 0.75, 0.65]);
+    expect(b2.size).toBe(700_000);
+    expect(b2.size).toBeLessThan(PROFILE_PHOTO_MAX_BYTES);
+
+    // Case 3: all three steps stay >= 1 MB -> throws ProfilePhotoOutputTooLargeError ("Photo not saved")
+    const c3 = makeCanvas({ '0.85': 1_500_000, '0.75': 1_250_000, '0.65': 1_048_576 });
+    await expect(
+      cropImageToSquareBlob({
+        image: {} as CanvasImageSource,
+        imageWidth: 1024,
+        imageHeight: 1024,
+        viewportSize: 240,
+        zoom: 1,
+        offsetX: 0,
+        offsetY: 0,
+        createCanvas: () => c3.canvas,
+      }),
+    ).rejects.toThrow(new ProfilePhotoOutputTooLargeError(PROFILE_PHOTO_NOT_SAVED_MESSAGE));
+    expect(c3.qualities).toEqual([0.85, 0.75, 0.65]);
+
+    // Crop sheet wires quality steps and Retry button on output too large
+    const cropSrc = readFileSync(
+      resolve(process.cwd(), 'src/features/employees/components/profile/ProfilePhotoCropSheet.tsx'),
+      'utf8',
+    );
+    expect(cropSrc).toContain('PROFILE_PHOTO_QUALITY_STEPS');
+    expect(cropSrc).toContain('ProfilePhotoOutputTooLargeError');
+    expect(cropSrc).toContain('photo-crop-retry');
+
+    // Service upload() also refuses blobs >= 1 MB before hitting storage
+    const storageUpload = vi.fn();
+    const rpc = vi.fn();
+    const fakeClient = {
+      storage: { from: vi.fn(() => ({ upload: storageUpload })) },
+      rpc,
+    } as unknown as SupabaseClient;
+    const svc = createSupabaseProfilePhotoService(fakeClient);
+    await expect(
+      svc.upload('uid-1', new Blob([new Uint8Array(PROFILE_PHOTO_MAX_BYTES)], { type: 'image/webp' })),
+    ).rejects.toThrow(PROFILE_PHOTO_NOT_SAVED_MESSAGE);
+    expect(storageUpload).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('computes centered crop rect and exports 512x512 WebP at quality ~0.85', async () => {

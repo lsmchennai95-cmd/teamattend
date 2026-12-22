@@ -4,8 +4,10 @@ import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet } from '@/components/mobile';
 import {
   cropImageToSquareBlob,
+  PROFILE_PHOTO_MAX_BYTES,
+  PROFILE_PHOTO_QUALITY_STEPS,
   PROFILE_PHOTO_SIZE,
-  PROFILE_PHOTO_WEBP_QUALITY,
+  ProfilePhotoOutputTooLargeError,
 } from '@/services/profile/profilePhoto.service';
 
 export interface ProfilePhotoCropSheetProps {
@@ -36,12 +38,14 @@ export function ProfilePhotoCropSheet({
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
 
   useEffect(() => {
     if (open) {
       setZoom(1);
       setOffset({ x: 0, y: 0 });
       setError(null);
+      setCanRetry(false);
       pointersRef.current.clear();
       pinchStartRef.current = null;
     }
@@ -127,6 +131,7 @@ export function ProfilePhotoCropSheet({
     if (!img || !sourceUrl || saving) return;
     setSaving(true);
     setError(null);
+    setCanRetry(false);
     try {
       const blob = await cropImageToSquareBlob({
         image: img,
@@ -138,11 +143,18 @@ export function ProfilePhotoCropSheet({
         offsetY: offset.y,
         outputSize: PROFILE_PHOTO_SIZE,
         mimeType: 'image/webp',
-        quality: PROFILE_PHOTO_WEBP_QUALITY,
+        qualitySteps: PROFILE_PHOTO_QUALITY_STEPS,
+        maxBytes: PROFILE_PHOTO_MAX_BYTES,
       });
       await onSaveCropped(blob);
-    } catch {
-      setError('Could not crop this image. Please try another photo.');
+    } catch (err) {
+      if (err instanceof ProfilePhotoOutputTooLargeError) {
+        setError(err.message);
+        setCanRetry(true);
+      } else {
+        setError('Could not crop this image. Please try another photo.');
+        setCanRetry(false);
+      }
     } finally {
       setSaving(false);
     }
@@ -238,7 +250,23 @@ export function ProfilePhotoCropSheet({
           <span className="ta-pf-zoom-val">{zoom.toFixed(1)}×</span>
         </label>
 
-        {error && <Alert tone="error">{error}</Alert>}
+        {error && (
+          <Alert tone="error">
+            <span>{error}</span>
+            {canRetry && (
+              <button
+                type="button"
+                className="m-pill-btn"
+                style={{ marginLeft: 10 }}
+                disabled={saving}
+                onClick={() => void handleSave()}
+                data-testid="photo-crop-retry"
+              >
+                Retry
+              </button>
+            )}
+          </Alert>
+        )}
 
         <p className="ta-pf-photo-note">Saved as 512×512 WebP with location data removed.</p>
       </div>
