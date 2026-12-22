@@ -11203,9 +11203,9 @@
 
 .ta-pf-report-preview-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   font-size: 12.5px;
 }
 
@@ -11213,9 +11213,62 @@
   color: var(--ta-m-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ta-pf-date-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ta-pf-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ta-m-muted);
+}
+
+.ta-pf-date-field input[type='date'] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ta-m-border);
+  background: #ffffff;
+  color: var(--ta-m-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ta-pf-date-field input[type='date']:focus-visible {
+  outline: 2px solid var(--ta-m-accent);
+  outline-offset: 2px;
+}
+
+.ta-pf-date-field input[type='date'][aria-invalid='true'] {
+  border-color: #d92d20;
+}
+
+.ta-pf-report-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ta-m-muted);
+}
+
+.ta-pf-spin {
+  animation: ta-pf-spin-rot 0.8s linear infinite;
+}
+
+@keyframes ta-pf-spin-rot {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .ta-pf-report-totals {

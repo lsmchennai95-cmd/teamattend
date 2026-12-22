@@ -3,7 +3,7 @@ import type {
   MobileMonthCalendarModel,
 } from '@/features/attendance/utils/mobileCalendarMap';
 import type { CompanyLeavePolicySettings } from '@/lib/companyLeavePolicy';
-import { addMonths, monthOfKey, weekdayOfKey } from '@/lib/time';
+import { addMonths, daysInclusive, isDateKey, monthFirst, monthLast, monthOfKey, weekdayOfKey } from '@/lib/time';
 import { formatShortDisplayDate, type TenureResult } from '@/lib/traineeLeave';
 import type { WithId } from '@/services/supabase/realtime';
 import type { OfficeConfig } from '@/lib/officeSettings';
@@ -388,6 +388,86 @@ export function getReportPeriodOptions(today: string): ReportPeriodOption[] {
   ];
 }
 
+export type ReportPeriodMode = 'this_month' | 'last_month' | 'custom';
+
+export const REPORT_MAX_RANGE_DAYS = 366;
+
+export interface ReportDateRange {
+  startDate: string;
+  endDate: string;
+}
+
+export interface ReportDateRangeValidation {
+  ok: boolean;
+  error: string | null;
+}
+
+/** Resolves the start/end date keys for the chosen export period mode in office TZ (IST). */
+export function resolveReportDateRange(params: {
+  mode: ReportPeriodMode;
+  today: string;
+  customStart: string;
+  customEnd: string;
+}): ReportDateRange {
+  const { mode, today, customStart, customEnd } = params;
+  const currentMonth = monthOfKey(today);
+  if (mode === 'this_month') {
+    return {
+      startDate: monthFirst(currentMonth),
+      endDate: today,
+    };
+  }
+  if (mode === 'last_month') {
+    const prev = addMonths(currentMonth, -1);
+    return {
+      startDate: monthFirst(prev),
+      endDate: monthLast(prev),
+    };
+  }
+  return {
+    startDate: customStart,
+    endDate: customEnd,
+  };
+}
+
+/** Validates a custom attendance report date range against office `today` (IST). */
+export function validateReportDateRange(
+  startDate: string,
+  endDate: string,
+  today: string,
+): ReportDateRangeValidation {
+  if (!startDate || !endDate) {
+    return { ok: false, error: 'Please select both a start date and an end date.' };
+  }
+  if (!isDateKey(startDate) || !isDateKey(endDate)) {
+    return { ok: false, error: 'Please enter valid calendar dates.' };
+  }
+  if (startDate > endDate) {
+    return { ok: false, error: 'Start date cannot be later than end date.' };
+  }
+  if (startDate > today || endDate > today) {
+    return { ok: false, error: 'Future dates are not allowed for attendance reports.' };
+  }
+  if (daysInclusive(startDate, endDate) > REPORT_MAX_RANGE_DAYS) {
+    return { ok: false, error: 'Please select a date range of 12 months or less.' };
+  }
+  return { ok: true, error: null };
+}
+
+/** Formats a `YYYY-MM-DD` date key as `01 Dec 2026`. */
+export function formatReportDisplayDate(dateKey: string): string {
+  if (!isDateKey(dateKey)) return dateKey || '—';
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return `${String(d).padStart(2, '0')} ${MONTH_SHORT[m - 1]} ${y}`;
+}
+
+/** Formats a human-readable date range label (e.g. `01 Dec 2026 – 22 Dec 2026`). */
+export function formatDateRangeLabel(startDate: string, endDate: string): string {
+  if (!startDate || !endDate) return '—';
+  if (startDate === endDate) return formatReportDisplayDate(startDate);
+  return `${formatReportDisplayDate(startDate)} – ${formatReportDisplayDate(endDate)}`;
+}
+
 /**
  * Sanitises report filenames to `attendance-<TA-id>-<YYYY-MM>` with letters,
  * digits, and dashes only (no slashes, spaces, or unsafe characters).
@@ -407,6 +487,33 @@ export function sanitizeReportFilename(
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '') || 'month';
   return `attendance-${cleanId}-${cleanMonth}`;
+}
+
+/**
+ * Sanitises date-range report filenames to
+ * `attendance-<TA-id>-<YYYY-MM-DD>-to-<YYYY-MM-DD>` with letters, digits, and dashes only.
+ */
+export function buildReportRangeFilename(
+  employeeId: string | null | undefined,
+  startDate: string,
+  endDate: string,
+): string {
+  const cleanId = (employeeId || 'employee')
+    .trim()
+    .replace(/[^A-Za-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '') || 'employee';
+  const cleanStart = (startDate || 'start')
+    .trim()
+    .replace(/[^0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '') || 'start';
+  const cleanEnd = (endDate || 'end')
+    .trim()
+    .replace(/[^0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '') || 'end';
+  return `attendance-${cleanId}-${cleanStart}-to-${cleanEnd}`;
 }
 
 /**
@@ -453,6 +560,10 @@ export interface AttendanceReportTotals {
 export interface AttendanceReportData {
   monthKey: string;
   monthLabel: string;
+  startDate?: string;
+  endDate?: string;
+  periodLabel?: string;
+  generatedAtLabel?: string;
   employeeId: string;
   employeeName: string;
   filenameBase: string;
@@ -461,9 +572,8 @@ export interface AttendanceReportData {
 }
 
 function describeLeaveLop(entry: MobileCalendarDayEntry): { text: string; leavePortion: number; lopPortion: number } {
-  const paid = entry.paidLeavePortion ?? 0;
-  const lop = entry.lopPortion ?? 0;
-  if (entry.derivedCharge) {
+  const hasActiveDerived = entry.derivedCharge?.status === 'active';
+  if (hasActiveDerived && entry.derivedCharge) {
     const parts: string[] = [];
     if (entry.derivedCharge.paidPortion > 0) parts.push(`${fmtDays(entry.derivedCharge.paidPortion)}d Leave`);
     if (entry.derivedCharge.lopPortion > 0) parts.push(`${fmtDays(entry.derivedCharge.lopPortion)}d LOP`);
@@ -473,10 +583,12 @@ function describeLeaveLop(entry: MobileCalendarDayEntry): { text: string; leaveP
       lopPortion: entry.derivedCharge.lopPortion,
     };
   }
+  const paid = entry.paidLeavePortion ?? 0;
+  const lop = entry.lopPortion ?? 0;
   const parts: string[] = [];
   if (paid > 0) parts.push(`${fmtDays(paid)}d Leave`);
   if (lop > 0) parts.push(`${fmtDays(lop)}d LOP`);
-  if (parts.length === 0 && entry.leave) {
+  if (parts.length === 0 && entry.leave && entry.leave.status !== 'pending') {
     const dur = entry.leave.leaveType === 'Half Day' ? 0.5 : 1;
     if (entry.isLopDay) {
       return { text: `${fmtDays(dur)}d LOP`, leavePortion: 0, lopPortion: dur };
@@ -508,6 +620,122 @@ function describeSandwich(entry: MobileCalendarDayEntry): { text: string; sandwi
   return { text: '—', sandwichPortion: 0 };
 }
 
+function toReportRow(entry: MobileCalendarDayEntry): {
+  row: AttendanceReportRow;
+  leavePortion: number;
+  lopPortion: number;
+  sandwichPortion: number;
+} {
+  const leaveInfo = describeLeaveLop(entry);
+  const sandwichInfo = describeSandwich(entry);
+  const checkIn = entry.attendance?.clockInAt ? formatTime(entry.attendance.clockInAt) : '—';
+  const checkOut = entry.attendance?.clockOutAt ? formatTime(entry.attendance.clockOutAt) : '—';
+  const lateMinutes = entry.isLate ? entry.lateMinutes || 0 : 0;
+  const workingMinutes = entry.workingMinutes || 0;
+
+  return {
+    row: {
+      date: entry.dateKey,
+      checkIn,
+      checkOut,
+      lateMinutes,
+      status: entry.summaryLabel || (entry.isSunday ? 'Sunday Off' : '—'),
+      leaveLop: leaveInfo.text,
+      sandwich: sandwichInfo.text,
+      workingMinutes,
+    },
+    leavePortion: leaveInfo.leavePortion,
+    lopPortion: leaveInfo.lopPortion,
+    sandwichPortion: sandwichInfo.sandwichPortion,
+  };
+}
+
+function isRealReportDay(entry: MobileCalendarDayEntry): boolean {
+  if (entry.isFuture) return false;
+  if (entry.attendance?.clockInAt) return true;
+  if (entry.leave) return true;
+  if (entry.derivedCharge?.status === 'active') return true;
+  if (entry.holiday) return true;
+  if (entry.isSunday) return true;
+  if (entry.summaryLabel === 'Absent') return true;
+  return false;
+}
+
+/**
+ * Builds an attendance report strictly from the existing `buildMobileAttendanceMonthMap`
+ * outputs across one or more months, filtered to `[startDate, endDate]`.
+ * Recomputes summary totals across those exact filtered entries so totals and table rows
+ * always agree without duplicating attendance/leave/sandwich rules.
+ */
+export function buildAttendanceRangeReportData(params: {
+  monthModels: ReadonlyArray<MobileMonthCalendarModel>;
+  startDate: string;
+  endDate: string;
+  employeeId: string;
+  employeeName: string;
+  generatedAtLabel?: string;
+}): AttendanceReportData {
+  const { monthModels, startDate, endDate, employeeId, employeeName, generatedAtLabel } = params;
+  const byDate = new Map<string, MobileCalendarDayEntry>();
+  for (const model of monthModels) {
+    for (const [key, entry] of model.byDate.entries()) {
+      if (key >= startDate && key <= endDate && !entry.isFuture) {
+        byDate.set(key, entry);
+      }
+    }
+  }
+
+  const entries = [...byDate.values()].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  const rows: AttendanceReportRow[] = [];
+  const totals: AttendanceReportTotals = {
+    presentDays: 0,
+    lateDays: 0,
+    absentDays: 0,
+    leaveDays: 0,
+    lopDays: 0,
+    sandwichDays: 0,
+    totalLateMinutes: 0,
+    totalWorkingMinutes: 0,
+  };
+
+  for (const entry of entries) {
+    if (!isRealReportDay(entry)) continue;
+    const { row, leavePortion, lopPortion, sandwichPortion } = toReportRow(entry);
+
+    if (entry.kind === 'worked' && entry.attendance?.clockInAt) {
+      totals.presentDays += 1;
+      if (entry.isLate) totals.lateDays += 1;
+    } else if (entry.kind === 'absent' && entry.summaryLabel === 'Absent') {
+      totals.absentDays += 1;
+    }
+
+    totals.leaveDays = Math.round((totals.leaveDays + leavePortion) * 100) / 100;
+    totals.lopDays = Math.round((totals.lopDays + lopPortion) * 100) / 100;
+    totals.sandwichDays = Math.round((totals.sandwichDays + sandwichPortion) * 100) / 100;
+    totals.totalLateMinutes += row.lateMinutes;
+    totals.totalWorkingMinutes += row.workingMinutes;
+    rows.push(row);
+  }
+
+  const periodLabel = formatDateRangeLabel(startDate, endDate);
+  const startMonth = startDate.slice(0, 7);
+  const endMonth = endDate.slice(0, 7);
+
+  return {
+    monthKey: startMonth === endMonth ? startMonth : `${startMonth}-to-${endMonth}`,
+    monthLabel: periodLabel,
+    startDate,
+    endDate,
+    periodLabel,
+    generatedAtLabel,
+    employeeId,
+    employeeName,
+    filenameBase: buildReportRangeFilename(employeeId, startDate, endDate),
+    rows,
+    totals,
+  };
+}
+
 export function buildAttendanceReportData(params: {
   monthModel: MobileMonthCalendarModel;
   monthKey: string;
@@ -531,28 +759,14 @@ export function buildAttendanceReportData(params: {
 
   for (const entry of entries) {
     if (entry.isFuture) continue;
-    const leaveInfo = describeLeaveLop(entry);
-    const sandwichInfo = describeSandwich(entry);
-    const checkIn = entry.attendance?.clockInAt ? formatTime(entry.attendance.clockInAt) : '—';
-    const checkOut = entry.attendance?.clockOutAt ? formatTime(entry.attendance.clockOutAt) : '—';
-    const lateMinutes = entry.isLate ? entry.lateMinutes || 0 : 0;
-    const workingMinutes = entry.workingMinutes || 0;
+    const { row, lopPortion, sandwichPortion } = toReportRow(entry);
 
-    totals.lopDays = Math.round((totals.lopDays + leaveInfo.lopPortion) * 100) / 100;
-    totals.sandwichDays = Math.round((totals.sandwichDays + sandwichInfo.sandwichPortion) * 100) / 100;
-    totals.totalLateMinutes += lateMinutes;
-    totals.totalWorkingMinutes += workingMinutes;
+    totals.lopDays = Math.round((totals.lopDays + lopPortion) * 100) / 100;
+    totals.sandwichDays = Math.round((totals.sandwichDays + sandwichPortion) * 100) / 100;
+    totals.totalLateMinutes += row.lateMinutes;
+    totals.totalWorkingMinutes += row.workingMinutes;
 
-    rows.push({
-      date: entry.dateKey,
-      checkIn,
-      checkOut,
-      lateMinutes,
-      status: entry.summaryLabel || (entry.isSunday ? 'Sunday Off' : '—'),
-      leaveLop: leaveInfo.text,
-      sandwich: sandwichInfo.text,
-      workingMinutes,
-    });
+    rows.push(row);
   }
 
   return {
@@ -593,8 +807,9 @@ export function buildAttendanceReportCsv(report: AttendanceReportData): string {
       .join(','),
   );
 
+  const label = report.periodLabel ?? report.monthLabel;
   const totalsRow = [
-    `Totals (${report.monthLabel})`,
+    `Totals (${label})`,
     `Present: ${fmtDays(report.totals.presentDays)}`,
     `Absent: ${fmtDays(report.totals.absentDays)}`,
     report.totals.totalLateMinutes,

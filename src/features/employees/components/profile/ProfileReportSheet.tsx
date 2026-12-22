@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
@@ -7,16 +7,19 @@ import { BottomSheet } from '@/components/mobile';
 import { useEmployeeAttendance } from '@/features/attendance/hooks/useAttendance';
 import { buildMobileAttendanceMonthMap } from '@/features/attendance/utils/mobileCalendarMap';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
-import { monthFirst, monthLast } from '@/lib/time';
+import { monthFirst, monthOfKey, monthRange } from '@/lib/time';
 import { downloadCsv } from '@/services/reports/csv';
 import type { WithId } from '@/services/supabase/realtime';
 import type { DerivedLeaveDay, LeaveRecord, UserProfile } from '@/types';
-import { formatDuration } from '@/utils/date';
+import { formatDateTime } from '@/utils/date';
 import {
+  buildAttendanceRangeReportData,
   buildAttendanceReportCsv,
-  buildAttendanceReportData,
-  getReportPeriodOptions,
-  type AttendanceReportData,
+  buildReportRangeFilename,
+  formatDateRangeLabel,
+  resolveReportDateRange,
+  validateReportDateRange,
+  type ReportPeriodMode,
 } from '../../utils/profileViewModel';
 
 export interface ProfileReportSheetProps {
@@ -35,6 +38,12 @@ const fmtDays = (n: number): string => {
   return Number.isInteger(clean) ? String(clean) : String(clean);
 };
 
+const PERIOD_MODES: ReadonlyArray<{ id: ReportPeriodMode; label: string }> = [
+  { id: 'this_month', label: 'This month' },
+  { id: 'last_month', label: 'Last month' },
+  { id: 'custom', label: 'Custom range' },
+];
+
 export function ProfileReportSheet({
   open,
   onClose,
@@ -45,28 +54,53 @@ export function ProfileReportSheet({
   earnedBalance,
   nonCountingLeaveTypeIds,
 }: ProfileReportSheetProps) {
-  const periods = useMemo(() => getReportPeriodOptions(today), [today]);
-  const [selectedMonth, setSelectedMonth] = useState(periods[0]?.monthKey ?? today.slice(0, 7));
+  const [periodMode, setPeriodMode] = useState<ReportPeriodMode>('this_month');
+  const [customStart, setCustomStart] = useState(() => monthFirst(monthOfKey(today)));
+  const [customEnd, setCustomEnd] = useState(() => today);
   const [format, setFormat] = useState<'pdf' | 'csv'>('pdf');
-  const [printReport, setPrintReport] = useState<AttendanceReportData | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [downloadedNote, setDownloadedNote] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const downloadingRef = useRef(false);
 
   const { config, holidays, holidayRows, error: configError, retry: retryConfig } = useOfficeConfig();
-  const first = monthFirst(selectedMonth);
-  const last = monthLast(selectedMonth);
-  const attendance = useEmployeeAttendance(open ? profile.uid : undefined, first, last);
+
+  const range = useMemo(
+    () => resolveReportDateRange({ mode: periodMode, today, customStart, customEnd }),
+    [periodMode, today, customStart, customEnd],
+  );
+
+  const validation = useMemo(
+    () => validateReportDateRange(range.startDate, range.endDate, today),
+    [range.startDate, range.endDate, today],
+  );
+
+  const shouldQuery = open && validation.ok;
+  const attendance = useEmployeeAttendance(
+    shouldQuery ? profile.uid : undefined,
+    validation.ok ? range.startDate : today,
+    validation.ok ? range.endDate : today,
+  );
 
   useEffect(() => {
     if (!open) {
       setDownloadedNote(null);
-      setPrintReport(null);
+      setDownloadError(null);
+      setIsDownloading(false);
+      downloadingRef.current = false;
     }
   }, [open]);
 
-  const monthModel = useMemo(
-    () =>
+  const monthKeys = useMemo(() => {
+    if (!validation.ok) return [];
+    return monthRange(monthOfKey(range.startDate), monthOfKey(range.endDate));
+  }, [validation.ok, range.startDate, range.endDate]);
+
+  const monthModels = useMemo(() => {
+    if (!validation.ok) return [];
+    return monthKeys.map((monthKey) =>
       buildMobileAttendanceMonthMap({
-        month: selectedMonth,
+        month: monthKey,
         today,
         joiningDate: profile.joiningDate,
         attendanceRows: attendance.data,
@@ -79,265 +113,286 @@ export function ProfileReportSheet({
         holidaysMap: holidays,
         config,
       }),
-    [
-      selectedMonth,
-      today,
-      profile.joiningDate,
-      attendance.data,
-      leaveRows,
-      derivedDays,
-      earnedBalance,
-      nonCountingLeaveTypeIds,
-      holidayRows,
-      holidays,
-      config,
-    ],
-  );
+    );
+  }, [
+    validation.ok,
+    monthKeys,
+    today,
+    profile.joiningDate,
+    attendance.data,
+    leaveRows,
+    derivedDays,
+    earnedBalance,
+    nonCountingLeaveTypeIds,
+    holidayRows,
+    holidays,
+    config,
+  ]);
 
-  const report = useMemo(
-    () =>
-      buildAttendanceReportData({
-        monthModel,
-        monthKey: selectedMonth,
-        employeeId: profile.employeeId || 'employee',
-        employeeName: profile.name,
-      }),
-    [monthModel, selectedMonth, profile.employeeId, profile.name],
-  );
+  const report = useMemo(() => {
+    if (!validation.ok) return null;
+    return buildAttendanceRangeReportData({
+      monthModels,
+      startDate: range.startDate,
+      endDate: range.endDate,
+      employeeId: profile.employeeId || 'employee',
+      employeeName: profile.name,
+    });
+  }, [validation.ok, monthModels, range.startDate, range.endDate, profile.employeeId, profile.name]);
 
-  const handleDownload = () => {
+  const previewPeriodLabel = validation.ok
+    ? formatDateRangeLabel(range.startDate, range.endDate)
+    : 'Invalid date range';
+  const previewFilename = validation.ok
+    ? `${buildReportRangeFilename(profile.employeeId || 'employee', range.startDate, range.endDate)}.${format}`
+    : '—';
+
+  const loadError = validation.ok ? attendance.error ?? configError : null;
+  const isLoading = validation.ok && attendance.loading;
+  const downloadDisabled = !validation.ok || isLoading || Boolean(loadError) || isDownloading;
+
+  const handleSelectPeriod = (nextMode: ReportPeriodMode) => {
+    setPeriodMode(nextMode);
+    if (nextMode === 'custom' && (!customStart || !customEnd)) {
+      setCustomStart(monthFirst(monthOfKey(today)));
+      setCustomEnd(today);
+    }
     setDownloadedNote(null);
-    if (format === 'csv') {
-      const csv = buildAttendanceReportCsv(report);
-      downloadCsv(`${report.filenameBase}.csv`, csv);
-      setDownloadedNote(`Downloaded ${report.filenameBase}.csv`);
-      return;
-    }
+    setDownloadError(null);
+  };
 
-    // Use browser print view with dedicated @media print stylesheet (no external PDF library).
-    setPrintReport(report);
-    const previousTitle = typeof document !== 'undefined' ? document.title : '';
-    if (typeof document !== 'undefined') {
-      document.title = report.filenameBase;
-    }
-    const cleanup = () => {
-      if (typeof document !== 'undefined') {
-        document.title = previousTitle;
+  const handleDownload = async () => {
+    if (downloadingRef.current || downloadDisabled || !report) return;
+    downloadingRef.current = true;
+    setIsDownloading(true);
+    setDownloadedNote(null);
+    setDownloadError(null);
+
+    try {
+      const exportReport = {
+        ...report,
+        generatedAtLabel: `${formatDateTime(new Date())} IST`,
+      };
+
+      if (format === 'csv') {
+        const csv = buildAttendanceReportCsv(exportReport);
+        const filename = `${exportReport.filenameBase}.csv`;
+        downloadCsv(filename, csv);
+        setDownloadedNote(`Downloaded ${filename}`);
+        return;
       }
-      setPrintReport(null);
-      window.removeEventListener('afterprint', cleanup);
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('afterprint', cleanup);
-      window.setTimeout(() => {
-        try {
-          window.print();
-        } finally {
-          window.setTimeout(cleanup, 1000);
-        }
-      }, 60);
+
+      const { downloadEmployeeAttendancePdf } = await import(
+        '@/services/reports/employeeAttendancePdf'
+      );
+      const filename = downloadEmployeeAttendancePdf(exportReport);
+      setDownloadedNote(`Downloaded ${filename}`);
+    } catch {
+      setDownloadError(
+        format === 'pdf'
+          ? 'Could not generate the PDF report. Please try again.'
+          : 'Could not generate the CSV report. Please try again.',
+      );
+    } finally {
+      downloadingRef.current = false;
+      setIsDownloading(false);
     }
   };
 
-  const loadError = attendance.error ?? configError;
-  const isLoading = attendance.loading;
-
   return (
-    <>
-      <BottomSheet
-        open={open}
-        title="Attendance report"
-        subtitle="Export your monthly attendance and leave summary"
-        onClose={onClose}
-        footer={
-          <>
-            <button type="button" className="m-pill-btn" onClick={onClose}>
-              Cancel
+    <BottomSheet
+      open={open}
+      title="Attendance report"
+      subtitle="Export your attendance and leave summary."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="m-pill-btn" onClick={onClose} disabled={isDownloading}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="m-pill-btn primary"
+            disabled={downloadDisabled}
+            onClick={() => void handleDownload()}
+            data-testid="profile-report-download-btn"
+          >
+            {isDownloading ? (
+              <Loader2 size={15} className="ta-pf-spin" aria-hidden="true" />
+            ) : (
+              <Download size={15} aria-hidden="true" />
+            )}
+            <span>
+              {isDownloading ? `Generating ${format.toUpperCase()}…` : `Download ${format.toUpperCase()}`}
+            </span>
+          </button>
+        </>
+      }
+    >
+      <div className="ta-pf-sheet-stack" data-testid="profile-report-sheet">
+        <div>
+          <div className="ta-pf-field-label" id="ta-pf-period-label">
+            Period
+          </div>
+          <div className="ta-pf-chip-row" role="radiogroup" aria-labelledby="ta-pf-period-label">
+            {PERIOD_MODES.map((opt) => {
+              const active = periodMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`ta-pf-choice-chip${active ? ' is-active' : ''}`}
+                  onClick={() => handleSelectPeriod(opt.id)}
+                  data-testid={`report-period-${opt.id}`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {periodMode === 'custom' && (
+          <div className="ta-pf-date-grid" data-testid="report-custom-range-fields">
+            <label className="ta-pf-date-field">
+              <span>Start date</span>
+              <input
+                type="date"
+                value={customStart}
+                max={customEnd && customEnd <= today ? customEnd : today}
+                onChange={(e) => {
+                  setCustomStart(e.target.value);
+                  setDownloadedNote(null);
+                  setDownloadError(null);
+                }}
+                aria-invalid={!validation.ok}
+                data-testid="report-custom-start"
+              />
+            </label>
+            <label className="ta-pf-date-field">
+              <span>End date</span>
+              <input
+                type="date"
+                value={customEnd}
+                min={customStart || undefined}
+                max={today}
+                onChange={(e) => {
+                  setCustomEnd(e.target.value);
+                  setDownloadedNote(null);
+                  setDownloadError(null);
+                }}
+                aria-invalid={!validation.ok}
+                data-testid="report-custom-end"
+              />
+            </label>
+          </div>
+        )}
+
+        {!validation.ok && validation.error && (
+          <Alert tone="error">{validation.error}</Alert>
+        )}
+
+        <div>
+          <div className="ta-pf-field-label" id="ta-pf-format-label">
+            Format
+          </div>
+          <div className="ta-pf-format-grid" role="radiogroup" aria-labelledby="ta-pf-format-label">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={format === 'pdf'}
+              className={`ta-pf-format-card${format === 'pdf' ? ' is-active' : ''}`}
+              onClick={() => {
+                setFormat('pdf');
+                setDownloadedNote(null);
+                setDownloadError(null);
+              }}
+              data-testid="report-format-pdf"
+            >
+              <FileText size={18} aria-hidden="true" />
+              <div>
+                <strong>PDF</strong>
+                <span>Direct download</span>
+              </div>
             </button>
             <button
               type="button"
-              className="m-pill-btn primary"
-              disabled={isLoading || Boolean(loadError)}
-              onClick={handleDownload}
-              data-testid="profile-report-download-btn"
+              role="radio"
+              aria-checked={format === 'csv'}
+              className={`ta-pf-format-card${format === 'csv' ? ' is-active' : ''}`}
+              onClick={() => {
+                setFormat('csv');
+                setDownloadedNote(null);
+                setDownloadError(null);
+              }}
+              data-testid="report-format-csv"
             >
-              <Download size={15} aria-hidden="true" />
-              <span>Download {format.toUpperCase()}</span>
-            </button>
-          </>
-        }
-      >
-        <div className="ta-pf-sheet-stack" data-testid="profile-report-sheet">
-          <div>
-            <div className="ta-pf-field-label" id="ta-pf-period-label">
-              Period
-            </div>
-            <div className="ta-pf-chip-row" role="radiogroup" aria-labelledby="ta-pf-period-label">
-              {periods.map((opt) => {
-                const active = selectedMonth === opt.monthKey;
-                return (
-                  <button
-                    key={opt.monthKey}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={`ta-pf-choice-chip${active ? ' is-active' : ''}`}
-                    onClick={() => {
-                      setSelectedMonth(opt.monthKey);
-                      setDownloadedNote(null);
-                    }}
-                    data-testid={`report-period-${opt.monthKey}`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <div className="ta-pf-field-label" id="ta-pf-format-label">
-              Format
-            </div>
-            <div className="ta-pf-format-grid" role="radiogroup" aria-labelledby="ta-pf-format-label">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={format === 'pdf'}
-                className={`ta-pf-format-card${format === 'pdf' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setFormat('pdf');
-                  setDownloadedNote(null);
-                }}
-                data-testid="report-format-pdf"
-              >
-                <FileText size={18} aria-hidden="true" />
-                <div>
-                  <strong>PDF</strong>
-                  <span>Print view</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={format === 'csv'}
-                className={`ta-pf-format-card${format === 'csv' ? ' is-active' : ''}`}
-                onClick={() => {
-                  setFormat('csv');
-                  setDownloadedNote(null);
-                }}
-                data-testid="report-format-csv"
-              >
-                <FileSpreadsheet size={18} aria-hidden="true" />
-                <div>
-                  <strong>CSV</strong>
-                  <span>Spreadsheet</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <div className="ta-pf-report-preview" aria-live="polite">
-            <div className="ta-pf-report-preview-head">
-              <strong>{report.monthLabel}</strong>
-              <span className="ta-pf-report-filename">{report.filenameBase}.{format}</span>
-            </div>
-
-            {loadError ? (
-              <InlineError
-                message={loadError}
-                onRetry={() => {
-                  attendance.retry();
-                  retryConfig();
-                }}
-              />
-            ) : isLoading ? (
-              <SkeletonRows rows={2} />
-            ) : (
-              <div className="ta-pf-report-totals">
-                <div>
-                  <span>Present</span>
-                  <strong>{fmtDays(report.totals.presentDays)}</strong>
-                </div>
-                <div>
-                  <span>Late</span>
-                  <strong>{report.totals.lateDays}</strong>
-                </div>
-                <div>
-                  <span>Leave</span>
-                  <strong>{fmtDays(report.totals.leaveDays)}d</strong>
-                </div>
-                <div>
-                  <span>LOP</span>
-                  <strong>{fmtDays(report.totals.lopDays)}d</strong>
-                </div>
-                <div>
-                  <span>Sandwich</span>
-                  <strong>{fmtDays(report.totals.sandwichDays)}d</strong>
-                </div>
-                <div>
-                  <span>Late mins</span>
-                  <strong>{report.totals.totalLateMinutes}m</strong>
-                </div>
+              <FileSpreadsheet size={18} aria-hidden="true" />
+              <div>
+                <strong>CSV</strong>
+                <span>Spreadsheet</span>
               </div>
-            )}
+            </button>
           </div>
-
-          {downloadedNote && <Alert tone="success">{downloadedNote}</Alert>}
         </div>
-      </BottomSheet>
 
-      {printReport && (
-        <section className="ta-pf-print-report" aria-label={`Printable attendance report for ${printReport.monthLabel}`}>
-          <header className="ta-pf-print-head">
-            <div>
-              <h1>TeamAttend — Attendance Report</h1>
-              <p>
-                {printReport.employeeName} · {printReport.employeeId} · {printReport.monthLabel}
-              </p>
-            </div>
-            <span className="ta-pf-print-file">{printReport.filenameBase}.pdf</span>
-          </header>
-
-          <div className="ta-pf-print-summary">
-            <div><span>Present</span><strong>{fmtDays(printReport.totals.presentDays)}</strong></div>
-            <div><span>Late days</span><strong>{printReport.totals.lateDays}</strong></div>
-            <div><span>Absent</span><strong>{fmtDays(printReport.totals.absentDays)}</strong></div>
-            <div><span>Leave</span><strong>{fmtDays(printReport.totals.leaveDays)}d</strong></div>
-            <div><span>LOP</span><strong>{fmtDays(printReport.totals.lopDays)}d</strong></div>
-            <div><span>Sandwich</span><strong>{fmtDays(printReport.totals.sandwichDays)}d</strong></div>
-            <div><span>Worked</span><strong>{formatDuration(printReport.totals.totalWorkingMinutes)}</strong></div>
-            <div><span>Late mins</span><strong>{printReport.totals.totalLateMinutes}m</strong></div>
+        <div className="ta-pf-report-preview" aria-live="polite" data-testid="report-preview-card">
+          <div className="ta-pf-report-preview-head">
+            <strong>{previewPeriodLabel}</strong>
+            <span className="ta-pf-report-filename" title={previewFilename}>
+              {previewFilename}
+            </span>
           </div>
 
-          <table className="ta-pf-print-table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Check-in</th>
-                <th>Check-out</th>
-                <th>Late mins</th>
-                <th>Status</th>
-                <th>Leave / LOP</th>
-                <th>Sandwich</th>
-              </tr>
-            </thead>
-            <tbody>
-              {printReport.rows.map((r) => (
-                <tr key={r.date}>
-                  <td>{r.date}</td>
-                  <td>{r.checkIn}</td>
-                  <td>{r.checkOut}</td>
-                  <td>{r.lateMinutes}</td>
-                  <td>{r.status}</td>
-                  <td>{r.leaveLop}</td>
-                  <td>{r.sandwich}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </>
+          {!validation.ok ? (
+            <p className="ta-pf-report-empty">Fix the date range above to preview totals.</p>
+          ) : loadError ? (
+            <InlineError
+              message={loadError}
+              onRetry={() => {
+                attendance.retry();
+                retryConfig();
+              }}
+            />
+          ) : isLoading ? (
+            <SkeletonRows rows={2} />
+          ) : report && report.rows.length === 0 ? (
+            <p className="ta-pf-report-empty">No attendance records found for this period.</p>
+          ) : report ? (
+            <div className="ta-pf-report-totals">
+              <div>
+                <span>Present</span>
+                <strong>{fmtDays(report.totals.presentDays)}</strong>
+              </div>
+              <div>
+                <span>Late</span>
+                <strong>{report.totals.lateDays}</strong>
+              </div>
+              <div>
+                <span>Absent</span>
+                <strong>{fmtDays(report.totals.absentDays)}</strong>
+              </div>
+              <div>
+                <span>Leave</span>
+                <strong>{fmtDays(report.totals.leaveDays)}d</strong>
+              </div>
+              <div>
+                <span>LOP</span>
+                <strong>{fmtDays(report.totals.lopDays)}d</strong>
+              </div>
+              <div>
+                <span>Sandwich</span>
+                <strong>{fmtDays(report.totals.sandwichDays)}d</strong>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {downloadError && <Alert tone="error">{downloadError}</Alert>}
+        {downloadedNote && <Alert tone="success">{downloadedNote}</Alert>}
+      </div>
+    </BottomSheet>
   );
 }

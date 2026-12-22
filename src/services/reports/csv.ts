@@ -17,12 +17,31 @@ export function toCsv<T>(rows: T[], columns: CsvColumn<T>[]): string {
   return [header, ...body].join('\r\n');
 }
 
-/** Triggers a browser download. A UTF-8 BOM makes Excel detect the encoding. */
-export function downloadCsv(filename: string, csv: string): void {
-  const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
+/**
+ * Triggers a direct browser file download from a Blob using a temporary object URL
+ * and an anchor element with the `download` attribute. Revokes the URL after a
+ * short delay so mobile browsers (Safari/iOS, Chrome) finish reading the Blob.
+ */
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(link);
+  if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 1500);
+  } else {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Triggers a browser download. A UTF-8 BOM makes Excel detect the encoding. */
+export function downloadCsv(filename: string, csv: string): void {
+  triggerBlobDownload(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), filename);
 }
