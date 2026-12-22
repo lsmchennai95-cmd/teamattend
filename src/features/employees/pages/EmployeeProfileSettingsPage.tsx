@@ -570,6 +570,8 @@ export default function EmployeeProfileSettingsPage() {
   );
 
   if (isMobile) {
+    const isActive = profile.accountStatus === 'active';
+    const roleLine = profile.department?.trim() || roleSubtitle;
     const activityLoading = monthAttendance.loading || leave.loading;
     const activityError = monthAttendance.error ?? leave.error;
     const asOfDateLabel = formatShortDisplayDate(ten.today);
@@ -578,8 +580,8 @@ export default function EmployeeProfileSettingsPage() {
       ten.kind === 'active' && ten.daysLeftToNextMonth !== null
         ? Math.max(1, ten.days + ten.daysLeftToNextMonth)
         : 30;
-    const ringSize = 68;
-    const ringStroke = 5;
+    const ringSize = 52;
+    const ringStroke = 4;
     const ringR = (ringSize - ringStroke) / 2;
     const ringCirc = 2 * Math.PI * ringR;
     const uploadPct = uploadProgress ?? 0;
@@ -587,21 +589,11 @@ export default function EmployeeProfileSettingsPage() {
 
     return (
       <div className="ta-pf-page" data-testid="employee-profile-page">
-        {/* Top photo card (M19N_ProfilePhotoWorking) */}
-        <section className="ta-pf-photo-card" aria-label="Profile card" data-testid="profile-photo-card">
-          <div className="ta-pf-photo-stage">
-            {photoUrl ? (
-              <img
-                src={photoUrl}
-                alt={`${profile.name} profile photo`}
-                className="ta-pf-photo-full"
-              />
-            ) : (
-              <div className="ta-pf-photo-placeholder" aria-hidden="true">
-                <span className="ta-pf-photo-initial">{getInitial(profile.name)}</span>
-              </div>
-            )}
+        {/* Top verified profile card (M22A_ProfileVerifiedCard) */}
+        <section className="ta-pf-verified-card" aria-label="Profile card" data-testid="profile-verified-card">
+          <span className="ta-pf-verified-glow" aria-hidden="true" />
 
+          <div className="ta-pf-verified-top-bar">
             <button
               type="button"
               className="ta-pf-change-photo-btn"
@@ -610,42 +602,85 @@ export default function EmployeeProfileSettingsPage() {
               aria-label={hasPhoto ? 'Change photo' : 'Add photo'}
               data-testid="profile-change-photo-btn"
             >
-              <Camera size={15} aria-hidden="true" />
+              <Camera size={14} aria-hidden="true" />
               <span>Change photo</span>
             </button>
+          </div>
 
-            {uploadProgress !== null && (
-              <div
-                className="ta-pf-upload-overlay"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(uploadPct)}
-                aria-label="Uploading profile photo"
-                data-testid="profile-upload-progress"
-              >
-                <svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`} aria-hidden="true">
-                  <circle className="ta-pf-upload-track" cx={ringSize / 2} cy={ringSize / 2} r={ringR} strokeWidth={ringStroke} />
-                  <circle
-                    className="ta-pf-upload-arc"
-                    cx={ringSize / 2}
-                    cy={ringSize / 2}
-                    r={ringR}
-                    strokeWidth={ringStroke}
-                    strokeDasharray={ringCirc}
-                    strokeDashoffset={uploadOffset}
+          <div className="ta-pf-verified-body">
+            <div className="ta-pf-verified-avatar-wrap">
+              <div className="ta-pf-verified-avatar">
+                {photoUrl ? (
+                  <img
+                    src={photoUrl}
+                    alt={`${profile.name} profile photo`}
+                    className="ta-pf-verified-avatar-img"
+                    width={92}
+                    height={92}
+                  />
+                ) : (
+                  <div className="ta-pf-verified-avatar-placeholder" aria-hidden="true">
+                    <span className="ta-pf-verified-initial">{getInitial(profile.name)}</span>
+                  </div>
+                )}
+
+                {uploadProgress !== null && (
+                  <div
+                    className="ta-pf-upload-overlay"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(uploadPct)}
+                    aria-label="Uploading profile photo"
+                    data-testid="profile-upload-progress"
+                  >
+                    <svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`} aria-hidden="true">
+                      <circle className="ta-pf-upload-track" cx={ringSize / 2} cy={ringSize / 2} r={ringR} strokeWidth={ringStroke} />
+                      <circle
+                        className="ta-pf-upload-arc"
+                        cx={ringSize / 2}
+                        cy={ringSize / 2}
+                        r={ringR}
+                        strokeWidth={ringStroke}
+                        strokeDasharray={ringCirc}
+                        strokeDashoffset={uploadOffset}
+                      />
+                    </svg>
+                    <span className="ta-pf-upload-label">{Math.round(uploadPct)}%</span>
+                  </div>
+                )}
+              </div>
+
+              <span
+                className={`ta-pf-verified-status-dot${isActive ? ' is-active' : ' is-inactive'}`}
+                aria-hidden="true"
+                data-testid="profile-avatar-status-dot"
+              />
+            </div>
+
+            <div className="ta-pf-verified-identity">
+              <div className="ta-pf-verified-name-row">
+                <strong className="ta-pf-verified-name">{profile.name}</strong>
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className="ta-pf-verified-tick"
+                  aria-hidden="true"
+                  data-testid="profile-verified-tick"
+                >
+                  <circle cx="12" cy="12" r="10" fill="#2563EB" />
+                  <path
+                    d="M8 12.4l2.7 2.7L16.3 9.5"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                   />
                 </svg>
-                <span className="ta-pf-upload-label">{Math.round(uploadPct)}%</span>
               </div>
-            )}
-
-            <div className="ta-pf-photo-scrim">
-              <div className="ta-pf-photo-meta">
-                <strong className="ta-pf-photo-name">{profile.name}</strong>
-                <span className="ta-pf-photo-role">{roleSubtitle}</span>
-              </div>
-              <span className="ta-pf-yellow-chip">{profile.employmentType}</span>
+              <span className="ta-pf-verified-role">{roleLine}</span>
             </div>
           </div>
 
@@ -659,8 +694,11 @@ export default function EmployeeProfileSettingsPage() {
               <strong>{profile.employmentType}</strong>
             </div>
             <div className="ta-pf-id-col" role="listitem">
-              <span>DEPARTMENT</span>
-              <strong>{deptLabel}</strong>
+              <span>STATUS</span>
+              <strong className={`ta-pf-status-val${isActive ? ' is-active' : ' is-inactive'}`}>
+                <span className="ta-pf-status-inline-dot" aria-hidden="true" />
+                <span>{isActive ? 'Active' : 'Inactive'}</span>
+              </strong>
             </div>
           </div>
         </section>

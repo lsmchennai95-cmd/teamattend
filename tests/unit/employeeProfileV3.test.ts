@@ -32,14 +32,24 @@ describe('Employee Profile M19N_ProfilePhotoWorking — layout & hidden invarian
   );
   const cssSrc = readFileSync(resolve(process.cwd(), 'src/styles/mobile.css'), 'utf8');
 
-  it('renders 250px photo card, ID row, underline tabs, single Experience card, and no removed stat cards', () => {
-    expect(pageSrc).toContain('ta-pf-photo-card');
-    expect(cssSrc).toContain('height: 250px;');
+  it('renders M22A verified card (92x92 photo, blue tick, no chips, ID/TYPE/STATUS row), underline tabs, single Experience card, and no removed stat cards', () => {
+    expect(pageSrc).toContain('ta-pf-verified-card');
+    expect(cssSrc).toContain('border: 1px solid #ece9fa;');
+    expect(cssSrc).toContain('background: #f1edff;');
+    expect(cssSrc).toContain('color: #5b3fd6;');
+    expect(cssSrc).toContain('width: 92px;');
+    expect(cssSrc).toContain('height: 92px;');
+    expect(cssSrc).toContain('border-radius: 24px;');
     expect(pageSrc).toContain('Change photo');
-    expect(pageSrc).toContain('ta-pf-yellow-chip');
+    expect(pageSrc).toContain('profile-verified-tick');
+    expect(pageSrc).toContain('profile-avatar-status-dot');
+    expect(pageSrc).toContain("profile.accountStatus === 'active'");
     expect(pageSrc).toContain('EMPLOYEE ID');
     expect(pageSrc).toContain('TYPE');
-    expect(pageSrc).toContain('DEPARTMENT');
+    expect(pageSrc).toContain('STATUS');
+    expect(pageSrc).not.toContain('ta-pf-yellow-chip');
+    expect(pageSrc).not.toContain('<span>DEPARTMENT</span>');
+
     expect(pageSrc).toContain('ta-pf-underline-tabs');
     expect(pageSrc).toContain('Experience with us');
     expect(pageSrc).toContain('How it is calculated');
