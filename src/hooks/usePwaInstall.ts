@@ -73,12 +73,21 @@ export function usePwaInstall() {
     }
   }, []);
 
-  const canPromptInstall = !standalone && !dismissed && deferredPrompt !== null;
+  const isIos =
+    typeof window !== 'undefined' &&
+    (/iPad|iPhone|iPod/.test(window.navigator.userAgent) ||
+      (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1));
+  const hasDeferredPrompt = deferredPrompt !== null;
+  const canPromptInstall = !standalone && !dismissed && hasDeferredPrompt;
   const showIosHint = !standalone && !dismissed && !canPromptInstall && isIosSafari;
 
   return {
     canPromptInstall,
     showIosHint,
+    isInstalled: standalone,
+    isIos,
+    isIosSafari,
+    hasDeferredPrompt,
     promptInstall,
     dismiss,
   };
