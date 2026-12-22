@@ -1,5 +1,4 @@
 import { Download, Share, X } from 'lucide-react';
-import { AppLogo } from '@/components/brand/AppLogo';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
 
 export function InstallPromptBanner() {
@@ -10,7 +9,7 @@ export function InstallPromptBanner() {
   return (
     <aside className="m-install-banner" aria-label="Install TeamAttend">
       <div className="m-install-logo">
-        <AppLogo variant="mark" size={30} />
+        <img src="/brand/christmas-icon-v2-64.png" alt="TeamAttend" width={30} height={30} decoding="async" />
       </div>
       <div className="m-install-copy">
         <strong>Install TeamAttend</strong>

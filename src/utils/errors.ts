@@ -26,6 +26,14 @@ const INTERNAL_SQL_ERROR_PATTERNS = [
   /column .+ does not exist/i,
 ];
 
+const OFFLINE_ERROR_PATTERNS = [
+  /failed to fetch/i,
+  /\bload failed\b/i,
+  /networkerror/i,
+  /network request failed/i,
+  /err_internet_disconnected/i,
+];
+
 interface CodedErrorLike {
   code?: string;
   message?: string;
@@ -34,10 +42,16 @@ interface CodedErrorLike {
 /** Centralised conversion of any thrown value to a user-facing message. */
 export function toErrorMessage(error: unknown, fallback = 'Something went wrong. Try again.'): string {
   if (error instanceof SupabaseNotConfiguredError) return error.message;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'You appear to be offline. An internet connection is required to complete this action.';
+  }
   if (error && typeof error === 'object') {
     const coded = error as CodedErrorLike;
     if (coded.code && FRIENDLY_MESSAGES[coded.code]) return FRIENDLY_MESSAGES[coded.code];
     if (coded.message === 'Invalid login credentials') return 'Incorrect email or password.';
+    if (coded.message && OFFLINE_ERROR_PATTERNS.some((re) => re.test(coded.message ?? ''))) {
+      return 'You appear to be offline. An internet connection is required to complete this action.';
+    }
     if (coded.message && INTERNAL_SQL_ERROR_PATTERNS.some((re) => re.test(coded.message ?? ''))) {
       return 'A server configuration issue occurred while processing your request. Please contact your administrator.';
     }

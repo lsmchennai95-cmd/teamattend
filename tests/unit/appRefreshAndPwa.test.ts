@@ -149,7 +149,8 @@ describe('Mobile Manual Refresh, Service Worker Update & Accessibility', () => {
     expect(more).toContain('<AppUpdateCard />');
     expect(more).not.toContain('m-app-version-row');
     expect(viteCfg).toContain('__APP_BUILD_TIME__');
-    expect(viteCfg).toContain('cleanupOutdatedCaches: true');
+    const swSrc = readFileSync(path.resolve('src/sw.ts'), 'utf8');
+    expect(swSrc).toContain('cleanupOutdatedCaches()');
 
     expect(css).toContain('overscroll-behavior-y: contain');
     expect(css).toContain('#5b3fd6');

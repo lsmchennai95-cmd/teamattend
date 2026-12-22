@@ -19,6 +19,11 @@ if (import.meta.env.PROD) {
     onRegisteredSW(_swUrl, registration) {
       bindServiceWorkerRegistration({ registration, updateSW });
     },
+    onRegisterError(err) {
+      if (import.meta.env.DEV) {
+        console.warn('[pwa] Service worker registration skipped:', err);
+      }
+    },
   });
   bindServiceWorkerRegistration({ updateSW });
 } else if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

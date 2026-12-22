@@ -19,18 +19,13 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       registerType: 'prompt',
       devOptions: {
         enabled: false,
       },
-      includeAssets: [
-        'brand/favicon-32.png',
-        'brand/favicon-64.png',
-        'brand/apple-touch-icon.png',
-        'brand/teamattend-mark.png',
-        'brand/teamattend-logo-full.png',
-        'offline.html',
-      ],
       manifest: {
         id: '/',
         name: 'TeamAttend',
@@ -43,50 +38,53 @@ export default defineConfig({
         background_color: '#F6F4FD',
         icons: [
           {
-            src: '/brand/icon-192.png',
+            src: '/brand/christmas-icon-v2-192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/brand/icon-512.png',
+            src: '/brand/christmas-icon-v2-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/brand/icon-maskable-512.png',
+            src: '/brand/christmas-icon-v2-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
           },
         ],
       },
-      workbox: {
-        // Cache static app shell assets only; never cache Supabase auth or API traffic.
-        cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [
-          /^\/auth\/v1\//,
-          /^\/rest\/v1\//,
-          /^\/functions\/v1\//,
-          /^\/storage\/v1\//,
-          /^\/realtime\/v1\//,
-          /^\/manifest\.webmanifest$/,
-          /^\/sw\.js$/,
-          /^\/workbox-.*\.js$/,
-          /^\/brand\//,
-        ],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: 'NetworkOnly',
-          },
-          {
-            urlPattern: /^https?:\/\/(127\.0\.0\.1|localhost):54321\/.*/i,
-            handler: 'NetworkOnly',
-          },
+      injectManifest: {
+        // Precache essential app shell assets only (avoid trapping old unversioned icons
+        // or duplicating manifest.webmanifest). Never cache Supabase auth or API responses.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2}'],
+        globIgnores: [
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'apple-touch-icon.png',
+          'brand/apple-touch-icon.png',
+          'brand/icon-192.png',
+          'brand/icon-512.png',
+          'brand/icon-maskable-512.png',
+          'brand/favicon-32.png',
+          'brand/favicon-64.png',
+          // Root fallbacks, the full-size artwork master and the standard (non-seasonal) icon set
+          // stay deployed but are not referenced, so they must not be downloaded into the precache.
+          'favicon.ico',
+          'favicon.svg',
+          'favicon-32x32.png',
+          'favicon-64x64.png',
+          'brand/chris_icon.png',
+          'brand/apple-touch-icon-v2.png',
+          'brand/favicon-32-v2.png',
+          'brand/favicon-64-v2.png',
+          'brand/icon-192-v2.png',
+          'brand/icon-512-v2.png',
+          'brand/icon-maskable-512-v2.png',
         ],
       },
     }),

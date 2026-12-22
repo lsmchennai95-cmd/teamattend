@@ -290,7 +290,10 @@ function startProgressTicker(): void {
 }
 
 /**
- * Deletes stale Cache Storage entries so reloading pulls the newly published app bundle cleanly.
+ * Explicit cache-clear utility for manual troubleshooting or tests ONLY.
+ * NEVER call this during service-worker update activation: Workbox's
+ * cleanupOutdatedCaches() safely removes obsolete precaches inside the new
+ * service worker's activate event after the new app shell is already installed.
  */
 export async function deleteOldAppCaches(): Promise<number> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
@@ -350,8 +353,44 @@ export async function activateWaitingAndReload(
   if (activatingInFlight) return activatingInFlight;
 
   const task = (async (): Promise<'updated' | 'deferred'> => {
+    // Do not interrupt an offline session or trigger a reload without connectivity.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSnapshot({
+        isUpdating: false,
+        reloadDeferred: false,
+        liveAnnouncement: 'Cannot update while offline. Current version remains available.',
+      });
+      return 'deferred';
+    }
+
     const reg = await resolveServiceWorkerRegistration();
-    const waiting = explicitWaiting ?? reg?.waiting ?? null;
+    let waiting = explicitWaiting ?? reg?.waiting ?? null;
+
+    if (waiting?.state === 'redundant') {
+      // Update failed or was superseded; keep current working app & cache intact.
+      setSnapshot({
+        isUpdating: false,
+        reloadDeferred: false,
+        updateAvailable: false,
+        liveAnnouncement: 'Update unavailable. Current version remains active.',
+      });
+      return 'deferred';
+    }
+
+    if (waiting?.state === 'installing') {
+      // Wait for precache installation to complete before deciding whether to activate.
+      await waitForInstallingWorkerIfPresent(reg);
+      waiting = reg?.waiting ?? waiting;
+      if (waiting?.state !== 'installed' && waiting?.state !== 'activated') {
+        setSnapshot({
+          isUpdating: false,
+          reloadDeferred: false,
+          updateAvailable: false,
+          liveAnnouncement: 'Update could not finish installing. Current version remains active.',
+        });
+        return 'deferred';
+      }
+    }
 
     if (isAppUserBusy()) {
       scheduleDeferredReload(waiting);
@@ -364,34 +403,93 @@ export async function activateWaitingAndReload(
       liveAnnouncement: 'Updating to latest version',
     });
     startProgressTicker();
-    markJustUpdatedForNextLoad();
 
-    await deleteOldAppCaches();
+    // Do NOT delete Cache Storage here — the waiting worker's precache is already populated
+    // during install, and Workbox's cleanupOutdatedCaches() removes only obsolete precaches
+    // during activate. Deleting caches here previously wiped the new precache to 0 entries.
 
     if (waiting && typeof waiting.postMessage === 'function') {
-      let reloaded = false;
-      const finishReload = () => {
-        if (reloaded) return;
-        reloaded = true;
+      let settled = false;
+      const cleanup = () => {
         navigator.serviceWorker?.removeEventListener?.('controllerchange', onControllerChange);
+        if (typeof waiting.removeEventListener === 'function') {
+          waiting.removeEventListener('statechange', onStateChange);
+        }
+      };
+      const finishReload = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        markJustUpdatedForNextLoad();
         triggerReload();
+      };
+      const abortRedundant = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        stopProgressTicker(0);
+        setSnapshot({
+          isUpdating: false,
+          reloadDeferred: false,
+          updateAvailable: false,
+          liveAnnouncement: 'Update was interrupted. Current version remains active.',
+        });
       };
       const onControllerChange = () => {
         finishReload();
       };
+      const onStateChange = () => {
+        if (waiting.state === 'activated') {
+          finishReload();
+        } else if (waiting.state === 'redundant') {
+          abortRedundant();
+        }
+      };
+
+      const isRealWorker =
+        typeof waiting.addEventListener === 'function' &&
+        typeof waiting.state === 'string';
+
       navigator.serviceWorker?.addEventListener?.('controllerchange', onControllerChange);
+      if (isRealWorker) {
+        waiting.addEventListener('statechange', onStateChange);
+      }
+
+      if (waiting.state === 'activated') {
+        finishReload();
+        return 'updated';
+      }
+
       waiting.postMessage({ type: 'SKIP_WAITING' });
 
       if (typeof window !== 'undefined') {
+        // Real workers wait for controllerchange / activated state (with generous safety cap);
+        // simple mock workers in unit tests resolve promptly after SKIP_WAITING.
         window.setTimeout(() => {
+          if (isRealWorker && waiting.state !== 'activated') {
+            if (waiting.state === 'redundant') {
+              abortRedundant();
+            } else {
+              stopProgressTicker(0);
+              cleanup();
+              settled = true;
+              setSnapshot({
+                isUpdating: false,
+                reloadDeferred: false,
+                liveAnnouncement: 'Update is taking longer than expected. Current version remains active.',
+              });
+            }
+            return;
+          }
           finishReload();
-        }, 350);
+        }, isRealWorker ? 5000 : 350);
       }
       return 'updated';
     }
 
     if (updateSwInvoker) {
       try {
+        markJustUpdatedForNextLoad();
         await updateSwInvoker(true);
       } catch {
         // Fallback to direct guarded reload
@@ -400,6 +498,7 @@ export async function activateWaitingAndReload(
       return 'updated';
     }
 
+    markJustUpdatedForNextLoad();
     triggerReload();
     return 'updated';
   })();

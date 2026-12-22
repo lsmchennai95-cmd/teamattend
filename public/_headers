@@ -14,3 +14,35 @@
 
 /
   Cache-Control: no-cache, no-store, must-revalidate
+
+# Versioned icons are immutable; bump filename (-v3, -v4, ...) on future logo updates
+/brand/*-v2.png
+  Cache-Control: public, max-age=31536000, immutable
+
+/brand/christmas-icon-v2-*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Legacy unversioned icon paths revalidate quickly so stale icons are never trapped
+/apple-touch-icon.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/pwa-*.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/favicon.ico
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/favicon-*.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/brand/apple-touch-icon.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/brand/icon-192.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/brand/icon-512.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/brand/icon-maskable-512.png
+  Cache-Control: public, max-age=3600, must-revalidate

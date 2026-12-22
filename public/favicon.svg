@@ -1,1 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#4a40cc"/><path d="M9 16.5l4.5 4.5L23 11.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="TeamAttend">
+  <defs>
+    <linearGradient id="bar" x1="16" y1="50" x2="240" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8b4dff"/>
+      <stop offset=".55" stop-color="#4a28c8"/>
+      <stop offset="1" stop-color="#1e1090"/>
+    </linearGradient>
+    <linearGradient id="stem" x1="140" y1="95" x2="100" y2="234" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#23149a"/>
+      <stop offset="1" stop-color="#7540f5"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="90" y1="110" x2="236" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c9a6ff"/>
+      <stop offset=".45" stop-color="#8558f2"/>
+      <stop offset="1" stop-color="#4a28d0"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="160" y1="142" x2="210" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8543f0"/>
+      <stop offset="1" stop-color="#3a10b8"/>
+    </linearGradient>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff"/>
+      <circle cx="185" cy="176" r="46" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#gap)">
+    <path fill="url(#stem)" d="M83 93H161V180C161 210 138 234 108 234Q83 234 83 205Z"/>
+    <path fill="url(#bar)" d="M72 22H224Q240 22 240 38C240 70 215 93 185 93H36Q16 93 16 74C16 45 40 22 72 22Z"/>
+    <path fill="url(#fold)" d="M240 43H175C118 43 83 85 83 138C96 109 124 93 165 93H185C214 93 238 71 240 43Z"/>
+  </g>
+  <circle cx="185" cy="176" r="38" fill="url(#badge)"/>
+  <path fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" d="M167 177L180 189L204 163"/>
+</svg>

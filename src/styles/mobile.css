@@ -17,6 +17,29 @@
   flex-direction: column;
 }
 
+@media (max-width: 767px) {
+  html,
+  body,
+  .m-shell,
+  .m-main,
+  .m-sheet-body,
+  .main {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .m-shell::-webkit-scrollbar,
+  .m-main::-webkit-scrollbar,
+  .m-sheet-body::-webkit-scrollbar,
+  .main::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
 .m-main {
   flex: 1 1 auto;
   width: 100%;
@@ -1366,20 +1389,26 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  background: var(--ta-m-bg);
+  padding: 24px;
+  background: linear-gradient(180deg, #f6f4fd, #ffffff);
   color: var(--ta-m-text);
   font-family: var(--ta-font);
+}
+
+.m-offline-screen.is-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
 }
 
 .m-offline-card {
   width: 100%;
   max-width: 380px;
-  background: var(--ta-m-card);
-  border: 1px solid var(--ta-m-border);
-  border-radius: var(--ta-m-radius);
-  box-shadow: var(--ta-m-shadow);
-  padding: 28px 22px;
+  background: #ffffff;
+  border: 1px solid #ece8f8;
+  border-radius: 20px;
+  box-shadow: 0 8px 28px rgba(91, 63, 214, 0.09);
+  padding: 32px 24px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1387,27 +1416,66 @@
   gap: 12px;
 }
 
+.m-offline-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
 .m-offline-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: var(--ta-m-chip-bg);
-  color: var(--ta-m-accent);
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: #f3eeff;
+  color: #5b3fd6;
   display: grid;
   place-items: center;
 }
 
 .m-offline-card h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
 }
 
 .m-offline-card p {
   margin: 0;
   font-size: 14px;
-  line-height: 1.5;
-  color: var(--ta-m-muted);
+  line-height: 1.55;
+  color: #5b6579;
+}
+
+.m-offline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0;
+  border-radius: 9999px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.m-offline-status.is-checking {
+  background: #f3eeff;
+  color: #5b3fd6;
+}
+
+.m-offline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+.m-offline-retry {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 4px;
 }
 
 /* ---------- Redesigned Mobile Employee Home ---------- */
