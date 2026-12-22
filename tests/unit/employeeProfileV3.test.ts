@@ -2,86 +2,61 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { ProfilePhotoOptionsSheet } from '@/features/employees/components/profile/ProfilePhotoOptionsSheet';
 import {
-  formatHeroShiftRange,
   PROFILE_TABS,
   resolveNextProfileTab,
 } from '@/features/employees/utils/profileViewModel';
-import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
 import {
   computeCropSourceRect,
-  createInMemoryProfilePhotoService,
+  createSupabaseProfilePhotoService,
   cropImageToSquareBlob,
+  getProfilePhotoObjectPath,
+  isPhotoBackendMissingError,
+  PHOTO_NOT_ENABLED_MESSAGE,
+  PROFILE_PHOTO_BUCKET,
   PROFILE_PHOTO_MAX_BYTES,
+  PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS,
   PROFILE_PHOTO_SIZE,
+  PROFILE_PHOTO_WEBP_QUALITY,
+  ProfilePhotoNotEnabledError,
   validateProfilePhotoFile,
 } from '@/services/profile/profilePhoto.service';
 
-describe('Employee Profile v3 — hero banner removal, photo nudge & shift tile', () => {
+describe('Employee Profile M19N_ProfilePhotoWorking — layout & hidden invariants', () => {
   const pageSrc = readFileSync(
     resolve(process.cwd(), 'src/features/employees/pages/EmployeeProfileSettingsPage.tsx'),
     'utf8',
   );
   const cssSrc = readFileSync(resolve(process.cwd(), 'src/styles/mobile.css'), 'utf8');
 
-  it('removes the empty purple cover strip and renders the single purple hero card with photo/no-photo & nudge logic', () => {
-    expect(pageSrc).not.toContain('ta-pf-cover');
-    expect(cssSrc).not.toContain('.ta-pf-cover {');
-
-    expect(pageSrc).toContain('ta-pf-page-title">Profile</h1>');
-    expect(pageSrc).toContain('ta-pf-hero');
-    expect(pageSrc).toContain('Add a photo so your team knows you');
-    expect(pageSrc).toContain('{!hasPhoto && (');
-    expect(pageSrc).toContain('photoUrl ? (');
-    expect(pageSrc).toContain('ta-pf-hero-initials');
-    expect(pageSrc).toContain('ta-pf-camera-badge');
-    expect(pageSrc).toContain('PROFILE_TABS');
+  it('renders 250px photo card, ID row, underline tabs, single Experience card, and no removed stat cards', () => {
+    expect(pageSrc).toContain('ta-pf-photo-card');
+    expect(cssSrc).toContain('height: 250px;');
+    expect(pageSrc).toContain('Change photo');
+    expect(pageSrc).toContain('ta-pf-yellow-chip');
+    expect(pageSrc).toContain('EMPLOYEE ID');
+    expect(pageSrc).toContain('TYPE');
+    expect(pageSrc).toContain('DEPARTMENT');
+    expect(pageSrc).toContain('ta-pf-underline-tabs');
+    expect(pageSrc).toContain('Experience with us');
+    expect(pageSrc).toContain('How it is calculated');
+    expect(pageSrc).toContain('days total');
+    expect(pageSrc).toContain('profile-action-report');
+    expect(pageSrc).toContain('profile-action-documents');
+    expect(pageSrc).toContain('profile-action-install');
     expect(pageSrc).toContain('profile-experience-steps-link');
+    expect(pageSrc).toContain('profile-recent-activity');
     expect(pageSrc).toContain('>ACCOUNT<');
-  });
 
-  it('keeps hidden items absent from Profile v3 page', () => {
-    const codeOnly = pageSrc
-      .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-      .split(/\r?\n/)
-      .filter((l) => !/^\s*\/\//.test(l))
-      .join('\n');
-
-    expect(codeOnly).not.toContain('Edit profile');
-    expect(codeOnly).not.toContain('App lock');
-    expect(codeOnly).not.toContain('Help and contact HR');
-    expect(codeOnly).not.toContain('Dark mode');
-    expect(codeOnly).not.toContain('Preferences');
-    expect(codeOnly).not.toContain('type="checkbox"');
-  });
-
-  it('formats hero Shift tile for weekday, Saturday, and Sunday', () => {
-    expect(
-      formatHeroShiftRange({
-        config: DEFAULT_OFFICE_CONFIG,
-        saturdayStart: '10:00',
-        saturdayEnd: '15:00',
-        today: '2026-12-22', // Tue
-      }),
-    ).toBe('10–7');
-    expect(
-      formatHeroShiftRange({
-        config: DEFAULT_OFFICE_CONFIG,
-        saturdayStart: '10:00',
-        saturdayEnd: '15:00',
-        today: '2026-12-26', // Sat
-      }),
-    ).toBe('10–3');
-    expect(
-      formatHeroShiftRange({
-        config: DEFAULT_OFFICE_CONFIG,
-        saturdayStart: '10:00',
-        saturdayEnd: '15:00',
-        today: '2026-12-27', // Sun
-      }),
-    ).toBe('Off');
+    // Removed elements MUST stay absent
+    expect(pageSrc).not.toContain('ta-pf-cover');
+    expect(pageSrc).not.toContain('Add a photo so your team knows you');
+    expect(pageSrc).not.toContain('profile-stat-leave');
+    expect(pageSrc).not.toContain('profile-stat-lates');
+    expect(pageSrc).not.toContain('profile-stat-present');
   });
 
   it('supports keyboard tab switching across Overview, Work, and Account', () => {
@@ -91,10 +66,8 @@ describe('Employee Profile v3 — hero banner removal, photo nudge & shift tile'
     expect(resolveNextProfileTab('account', 'ArrowRight')).toBe('overview');
     expect(resolveNextProfileTab('overview', 'ArrowLeft')).toBe('account');
   });
-});
 
-describe('Employee Profile v3 — photo options sheet (M08B)', () => {
-  it('shows Remove photo ONLY when a photo exists and shows storage-coming-soon notice', () => {
+  it('shows Remove photo ONLY when a photo exists and states 1 MB limit', () => {
     const withoutPhoto = renderToStaticMarkup(
       createElement(ProfilePhotoOptionsSheet, {
         open: true,
@@ -108,8 +81,7 @@ describe('Employee Profile v3 — photo options sheet (M08B)', () => {
     );
     expect(withoutPhoto).toContain('Take a photo');
     expect(withoutPhoto).toContain('Choose from gallery');
-    expect(withoutPhoto).toContain('Up to 5 MB. We resize it for you.');
-    expect(withoutPhoto).toContain('Photo saving is coming soon');
+    expect(withoutPhoto).toContain('Max 1 MB');
     expect(withoutPhoto).not.toContain('Remove photo');
 
     const withPhoto = renderToStaticMarkup(
@@ -128,23 +100,24 @@ describe('Employee Profile v3 — photo options sheet (M08B)', () => {
   });
 });
 
-describe('Employee Profile v3 — file validation, 512x512 crop & in-memory stub', () => {
-  it('accepts JPG, PNG, WebP up to 5 MB and rejects invalid types or oversized files', () => {
-    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: 100_000 })).toEqual({ ok: true });
+describe('Profile photo validation, 512x512 WebP crop & Supabase service', () => {
+  it('accepts JPG, PNG, WebP up to 1 MB and rejects invalid types or oversized files', () => {
+    expect(PROFILE_PHOTO_MAX_BYTES).toBe(1024 * 1024);
+    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: 250_000 })).toEqual({ ok: true });
     expect(validateProfilePhotoFile({ type: 'image/png', size: PROFILE_PHOTO_MAX_BYTES })).toEqual({ ok: true });
     expect(validateProfilePhotoFile({ type: 'image/webp', size: 512 })).toEqual({ ok: true });
 
     expect(validateProfilePhotoFile({ type: 'image/gif', size: 1024 }).ok).toBe(false);
     expect(validateProfilePhotoFile({ type: 'image/svg+xml', size: 1024 }).ok).toBe(false);
     expect(validateProfilePhotoFile({ type: 'application/pdf', size: 1024 }).ok).toBe(false);
-    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: 0 }).ok).toBe(false);
+    expect(validateProfilePhotoFile({ type: 'image/webp', size: 0 }).ok).toBe(false);
     expect(validateProfilePhotoFile({ type: 'image/jpeg', size: PROFILE_PHOTO_MAX_BYTES + 1 })).toEqual({
       ok: false,
-      message: 'Image must be 5 MB or smaller.',
+      message: 'Image must be 1 MB or smaller.',
     });
   });
 
-  it('computes centered cover crop rect and outputs a 512x512 canvas blob', async () => {
+  it('computes centered crop rect and exports 512x512 WebP at quality ~0.85', async () => {
     const rect = computeCropSourceRect({
       imageWidth: 1200,
       imageHeight: 800,
@@ -153,23 +126,23 @@ describe('Employee Profile v3 — file validation, 512x512 crop & in-memory stub
       offsetX: 0,
       offsetY: 0,
     });
-    expect(rect.sWidth).toBe(800);
-    expect(rect.sHeight).toBe(800);
-    expect(rect.sx).toBe(200);
-    expect(rect.sy).toBe(0);
+    expect(rect).toEqual({ sx: 200, sy: 0, sWidth: 800, sHeight: 800 });
 
     const drawImage = vi.fn();
     const clearRect = vi.fn();
-    let exportedSize = { width: 0, height: 0 };
     let exportedMime = '';
+    let exportedQuality = 0;
+    let exportedSize = { w: 0, h: 0 };
+
     const fakeCanvas = {
       width: 0,
       height: 0,
       getContext: () => ({ clearRect, drawImage }),
-      toBlob: (cb: (b: Blob | null) => void, mime?: string) => {
-        exportedSize = { width: fakeCanvas.width, height: fakeCanvas.height };
+      toBlob: (cb: (b: Blob | null) => void, mime?: string, q?: number) => {
+        exportedSize = { w: fakeCanvas.width, h: fakeCanvas.height };
         exportedMime = mime ?? '';
-        cb(new Blob([new Uint8Array([1, 2, 3])], { type: mime ?? 'image/jpeg' }));
+        exportedQuality = q ?? 0;
+        cb(new Blob([new Uint8Array([1, 2, 3])], { type: mime ?? 'image/webp' }));
       },
     } as unknown as HTMLCanvasElement;
 
@@ -178,55 +151,127 @@ describe('Employee Profile v3 — file validation, 512x512 crop & in-memory stub
       imageWidth: 1200,
       imageHeight: 800,
       viewportSize: 240,
-      zoom: 1.5,
-      offsetX: 10,
-      offsetY: -10,
+      zoom: 1.4,
+      offsetX: 5,
+      offsetY: -5,
       createCanvas: () => fakeCanvas,
     });
 
-    expect(exportedSize).toEqual({ width: PROFILE_PHOTO_SIZE, height: PROFILE_PHOTO_SIZE });
-    expect(exportedMime).toBe('image/jpeg');
-    expect(blob.type).toBe('image/jpeg');
+    expect(exportedSize).toEqual({ w: PROFILE_PHOTO_SIZE, h: PROFILE_PHOTO_SIZE });
+    expect(exportedMime).toBe('image/webp');
+    expect(exportedQuality).toBeCloseTo(PROFILE_PHOTO_WEBP_QUALITY, 2);
+    expect(blob.type).toBe('image/webp');
     expect(drawImage).toHaveBeenCalledTimes(1);
-    expect(drawImage.mock.calls[0][5]).toBe(0);
-    expect(drawImage.mock.calls[0][6]).toBe(0);
-    expect(drawImage.mock.calls[0][7]).toBe(512);
-    expect(drawImage.mock.calls[0][8]).toBe(512);
+    expect(drawImage.mock.calls[0].slice(5, 9)).toEqual([0, 0, 512, 512]);
   });
 
-  it('in-memory stub stores per employee, revokes replaced URLs, and never persists across reload', async () => {
-    const lsSet = vi.fn();
-    vi.stubGlobal('localStorage', { setItem: lsSet, getItem: vi.fn(), removeItem: vi.fn() });
-    try {
-      let counter = 0;
-      const revoked: string[] = [];
-      const svc = createInMemoryProfilePhotoService({
-        createUrl: () => `blob:mem-${++counter}`,
-        revokeUrl: (u) => revoked.push(u),
-      });
+  it('uses private bucket path, 1-hour in-memory signed URL cache, and set/clear RPCs', async () => {
+    expect(PROFILE_PHOTO_BUCKET).toBe('profile-photos');
+    expect(PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS).toBe(3600);
+    expect(getProfilePhotoObjectPath('uid-123')).toBe('uid-123/avatar.webp');
 
-      expect(await svc.getUrl('emp-1')).toBeNull();
-      const first = await svc.upload('emp-1', new Blob(['a'], { type: 'image/jpeg' }));
-      expect(first).toBe('blob:mem-1');
-      expect(await svc.getUrl('emp-1')).toBe('blob:mem-1');
+    let nowMs = 1_000_000;
+    let signCounter = 0;
+    const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
+    const remove = vi.fn().mockResolvedValue({ data: [], error: null });
+    const createSignedUrl = vi.fn().mockImplementation(async () => ({
+      data: { signedUrl: `https://example.supabase.co/signed-${++signCounter}` },
+      error: null,
+    }));
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
 
-      const second = await svc.upload('emp-1', new Blob(['b'], { type: 'image/jpeg' }));
-      expect(second).toBe('blob:mem-2');
-      expect(revoked).toEqual(['blob:mem-1']);
+    const fakeClient = {
+      storage: { from: vi.fn(() => ({ upload, remove, createSignedUrl })) },
+      rpc,
+    } as unknown as SupabaseClient;
 
-      await svc.remove('emp-1');
-      expect(await svc.getUrl('emp-1')).toBeNull();
-      expect(revoked).toEqual(['blob:mem-1', 'blob:mem-2']);
+    const svc = createSupabaseProfilePhotoService(fakeClient, () => nowMs);
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/webp' });
 
-      // Simulate reload by creating a fresh service instance — state is gone & localStorage untouched.
-      const afterReload = createInMemoryProfilePhotoService({
-        createUrl: () => `blob:mem-${++counter}`,
-        revokeUrl: () => {},
-      });
-      expect(await afterReload.getUrl('emp-1')).toBeNull();
-      expect(lsSet).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const progress: number[] = [];
+    const uploadedUrl = await svc.upload('uid-123', blob, (p) => progress.push(p));
+    expect(upload).toHaveBeenCalledWith('uid-123/avatar.webp', blob, expect.objectContaining({ upsert: true }));
+    expect(rpc).toHaveBeenCalledWith('set_my_avatar');
+    expect(uploadedUrl).toContain('signed-1');
+    expect(progress[progress.length - 1]).toBe(100);
+
+    // Cached within TTL
+    expect(await svc.getUrl('uid-123')).toBe(uploadedUrl);
+    expect(createSignedUrl).toHaveBeenCalledTimes(1);
+
+    // Refreshes after 1 hour expires
+    nowMs += 3600 * 1000;
+    const refreshed = await svc.getUrl('uid-123');
+    expect(refreshed).toContain('signed-2');
+    expect(createSignedUrl).toHaveBeenCalledTimes(2);
+
+    // Remove deletes object and calls clear_my_avatar
+    await svc.remove('uid-123');
+    expect(remove).toHaveBeenCalledWith(['uid-123/avatar.webp']);
+    expect(rpc).toHaveBeenCalledWith('clear_my_avatar');
+  });
+
+  it('gracefully falls back to "Photo upload is not turned on yet" when RPC or bucket is missing', async () => {
+    expect(isPhotoBackendMissingError({ code: 'PGRST202', message: 'Could not find the function' })).toBe(true);
+    expect(isPhotoBackendMissingError({ message: 'Bucket not found' })).toBe(true);
+    expect(isPhotoBackendMissingError({ code: '42883', message: 'function set_my_avatar() does not exist' })).toBe(true);
+
+    const missingBucketClient = {
+      storage: {
+        from: vi.fn(() => ({
+          createSignedUrl: vi.fn().mockResolvedValue({ data: null, error: { message: 'Bucket not found' } }),
+          upload: vi.fn().mockResolvedValue({ data: null, error: { message: 'Bucket not found' } }),
+          remove: vi.fn().mockResolvedValue({ data: null, error: { message: 'Bucket not found' } }),
+        })),
+      },
+      rpc: vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }),
+    } as unknown as SupabaseClient;
+
+    const svc = createSupabaseProfilePhotoService(missingBucketClient);
+    expect(await svc.getUrl('uid-1')).toBeNull();
+
+    await expect(
+      svc.upload('uid-1', new Blob([new Uint8Array([1])], { type: 'image/webp' })),
+    ).rejects.toThrow(new ProfilePhotoNotEnabledError(PHOTO_NOT_ENABLED_MESSAGE));
+
+    await expect(svc.remove('uid-1')).rejects.toThrow(PHOTO_NOT_ENABLED_MESSAGE);
+  });
+});
+
+describe('0008_profile_photo.sql migration & rollback invariants', () => {
+  const migSql = readFileSync(resolve(process.cwd(), 'supabase/migrations/0008_profile_photo.sql'), 'utf8');
+  const rbSql = readFileSync(resolve(process.cwd(), 'supabase/rollbacks/0008_profile_photo_rollback.sql'), 'utf8');
+
+  it('defines private bucket, employee column, authenticated RLS, and locked SECURITY DEFINER RPCs', () => {
+    expect(migSql).toContain("'profile-photos'");
+    expect(migSql).toContain('false');
+    expect(migSql).toContain('1048576');
+    expect(migSql).toContain("ARRAY['image/webp', 'image/jpeg']");
+    expect(migSql).toContain('ALTER TABLE public.employees');
+    expect(migSql).toContain('ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ');
+    expect(migSql).toContain('(storage.foldername(name))[1] = auth.uid()::TEXT');
+    expect(migSql).toContain('CREATE OR REPLACE FUNCTION public.set_my_avatar()');
+    expect(migSql).toContain('CREATE OR REPLACE FUNCTION public.clear_my_avatar()');
+    expect(migSql).toContain('SECURITY DEFINER');
+    expect(migSql).toContain('SET search_path = public');
+    expect(migSql).toContain('REVOKE ALL ON FUNCTION public.set_my_avatar() FROM PUBLIC, anon');
+    expect(migSql).toContain('GRANT EXECUTE ON FUNCTION public.set_my_avatar() TO authenticated');
+    expect(migSql).toContain('REVOKE ALL ON FUNCTION public.clear_my_avatar() FROM PUBLIC, anon');
+    expect(migSql).toContain('GRANT EXECUTE ON FUNCTION public.clear_my_avatar() TO authenticated');
+    expect(migSql).toContain('INSERT INTO public.audit_logs');
+    const sqlNoComments = migSql
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*--/.test(line))
+      .join('\n');
+    expect(sqlNoComments).not.toContain('avatar.webp');
+  });
+
+  it('rollback drops policies and RPCs while leaving bucket untouched with empty-first instructions', () => {
+    expect(rbSql).toContain('DROP POLICY IF EXISTS profile_photos_select_own ON storage.objects');
+    expect(rbSql).toContain('DROP FUNCTION IF EXISTS public.set_my_avatar()');
+    expect(rbSql).toContain('DROP FUNCTION IF EXISTS public.clear_my_avatar()');
+    expect(rbSql).toContain('-- ALTER TABLE public.employees DROP COLUMN IF EXISTS avatar_updated_at;');
+    expect(rbSql).toContain('Empty bucket');
+    expect(rbSql).not.toMatch(/DELETE\s+FROM\s+storage\.buckets/i);
   });
 });

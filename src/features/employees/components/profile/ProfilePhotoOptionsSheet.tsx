@@ -1,11 +1,8 @@
 import { useRef } from 'react';
-import { Camera, ImagePlus, Info, Trash2 } from 'lucide-react';
+import { Camera, ImagePlus, Trash2 } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet } from '@/components/mobile';
-import {
-  isProfilePhotoStorageConnected,
-  validateProfilePhotoFile,
-} from '@/services/profile/profilePhoto.service';
+import { validateProfilePhotoFile } from '@/services/profile/profilePhoto.service';
 
 export interface ProfilePhotoOptionsSheetProps {
   open: boolean;
@@ -43,7 +40,7 @@ export function ProfilePhotoOptionsSheet({
     <BottomSheet
       open={open}
       title="Profile photo"
-      subtitle="Add a clear headshot for your team"
+      subtitle="Choose a photo for your profile card"
       onClose={onClose}
       footer={
         <button type="button" className="m-pill-btn ta-pf-full-btn" onClick={onClose}>
@@ -52,13 +49,6 @@ export function ProfilePhotoOptionsSheet({
       }
     >
       <div className="ta-pf-photo-options" data-testid="profile-photo-options-sheet">
-        {!isProfilePhotoStorageConnected && (
-          <div className="ta-pf-storage-notice" role="note" data-testid="profile-photo-storage-notice">
-            <Info size={15} aria-hidden="true" />
-            <span>Photo saving is coming soon</span>
-          </div>
-        )}
-
         <input
           ref={cameraInputRef}
           type="file"
@@ -129,7 +119,7 @@ export function ProfilePhotoOptionsSheet({
 
         {error && <Alert tone="error">{error}</Alert>}
 
-        <p className="ta-pf-photo-note">Up to 5 MB. We resize it for you.</p>
+        <p className="ta-pf-photo-note">JPG, PNG, or WebP · Max 1 MB · Resized to 512×512.</p>
       </div>
     </BottomSheet>
   );

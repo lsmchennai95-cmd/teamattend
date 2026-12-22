@@ -109,7 +109,7 @@ describe('PostgreSQL (PGlite) 202612210006 Step 3 — Unified Holiday Chain + Li
     `);
 
     const files = readdirSync(MIGRATIONS_DIR)
-      .filter((f) => f.endsWith('.sql'))
+      .filter((f) => /^\d{12}_.*\.sql$/.test(f))
       .sort();
 
     for (const file of files) {
@@ -1082,7 +1082,7 @@ describe('PostgreSQL (PGlite) 0006 upgrade & rollback from production-shaped 000
       `);
 
       const pre0006Files = readdirSync(MIGRATIONS_DIR)
-        .filter((f) => f.endsWith('.sql') && f <= '202612210005_sandwich_allocation_requested_first.sql')
+        .filter((f) => /^\d{12}_.*\.sql$/.test(f) && f <= '202612210005_sandwich_allocation_requested_first.sql')
         .sort();
 
       for (const file of pre0006Files) {

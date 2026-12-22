@@ -4,8 +4,8 @@ import { Alert } from '@/components/feedback/Alert';
 import { BottomSheet } from '@/components/mobile';
 import {
   cropImageToSquareBlob,
-  isProfilePhotoStorageConnected,
   PROFILE_PHOTO_SIZE,
+  PROFILE_PHOTO_WEBP_QUALITY,
 } from '@/services/profile/profilePhoto.service';
 
 export interface ProfilePhotoCropSheetProps {
@@ -137,8 +137,8 @@ export function ProfilePhotoCropSheet({
         offsetX: offset.x,
         offsetY: offset.y,
         outputSize: PROFILE_PHOTO_SIZE,
-        mimeType: 'image/jpeg',
-        quality: 0.9,
+        mimeType: 'image/webp',
+        quality: PROFILE_PHOTO_WEBP_QUALITY,
       });
       await onSaveCropped(blob);
     } catch {
@@ -159,7 +159,7 @@ export function ProfilePhotoCropSheet({
     <BottomSheet
       open={open}
       title="Move and zoom"
-      subtitle="Drag or pinch to fit your face inside the circle"
+      subtitle="Drag or pinch to center inside the circle"
       onClose={onClose}
       footer={
         <>
@@ -180,18 +180,12 @@ export function ProfilePhotoCropSheet({
             onClick={() => void handleSave()}
             data-testid="photo-crop-save"
           >
-            <span>{saving ? 'Saving…' : 'Save photo'}</span>
+            <span>{saving ? 'Saving…' : 'Save'}</span>
           </button>
         </>
       }
     >
       <div className="ta-pf-crop-stack" data-testid="profile-photo-crop-sheet">
-        {!isProfilePhotoStorageConnected && (
-          <div className="ta-pf-storage-notice" role="note">
-            <span>Photo saving is coming soon — preview only for this session.</span>
-          </div>
-        )}
-
         <div
           className="ta-pf-crop-stage"
           role="application"
@@ -246,7 +240,7 @@ export function ProfilePhotoCropSheet({
 
         {error && <Alert tone="error">{error}</Alert>}
 
-        <p className="ta-pf-photo-note">Saved as 512×512 with location data removed.</p>
+        <p className="ta-pf-photo-note">Saved as 512×512 WebP with location data removed.</p>
       </div>
     </BottomSheet>
   );

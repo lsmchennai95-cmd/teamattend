@@ -1,33 +1,54 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabase } from '@/services/supabase/client';
+
 /**
- * Profile photo service abstraction (in-memory stub for Profile v3).
+ * Profile photo service backed by private Supabase Storage bucket `profile-photos`
+ * and RPCs `set_my_avatar()` / `clear_my_avatar()`.
  *
- * NO Supabase Storage bucket, table column, or localStorage persistence is used yet.
- * When storage is connected later, replace the default stub export with an adapter
- * implementing the exact same `ProfilePhotoService` interface:
- *   - getUrl(employeeKey: string): Promise<string | null>
- *   - upload(employeeKey: string, blob: Blob): Promise<string>
- *   - remove(employeeKey: string): Promise<void>
+ * Security & privacy rules:
+ *  - Bucket is PRIVATE (`public = false`). Object path is `<auth.uid()>/avatar.webp`.
+ *  - Images are cropped & re-encoded on a 512x512 canvas to WebP (quality ~0.85), stripping EXIF.
+ *  - Signed URLs (1-hour TTL) are cached strictly in memory (never localStorage/sessionStorage).
+ *  - Never logs file names, signed URLs, or auth tokens.
+ *  - If the bucket or RPC is not yet deployed, throws `ProfilePhotoNotEnabledError` with the
+ *    user-facing message "Photo upload is not turned on yet" without crashing.
  */
 
-export const PROFILE_PHOTO_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+export const PROFILE_PHOTO_BUCKET = 'profile-photos';
+export const PROFILE_PHOTO_MAX_BYTES = 1024 * 1024; // 1 MB
 export const PROFILE_PHOTO_SIZE = 512;
+export const PROFILE_PHOTO_WEBP_QUALITY = 0.85;
+export const PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS = 3600; // 1 hour
+const SIGNED_URL_REFRESH_BUFFER_MS = 60 * 1000; // Refresh 1 min before expiry
+
 export const PROFILE_PHOTO_ALLOWED_TYPES = [
   'image/jpeg',
   'image/png',
   'image/webp',
 ] as const;
 
-export interface ProfilePhotoService {
-  /** Returns the current display URL for the employee's photo, or null if none exists. */
-  getUrl(employeeKey: string): Promise<string | null>;
-  /** Uploads a cropped 512x512 JPEG/WebP blob and returns its display URL. */
-  upload(employeeKey: string, blob: Blob): Promise<string>;
-  /** Removes the employee's current profile photo. */
-  remove(employeeKey: string): Promise<void>;
+export const PHOTO_NOT_ENABLED_MESSAGE = 'Photo upload is not turned on yet';
+
+export class ProfilePhotoNotEnabledError extends Error {
+  constructor(message = PHOTO_NOT_ENABLED_MESSAGE) {
+    super(message);
+    this.name = 'ProfilePhotoNotEnabledError';
+  }
 }
 
-/** True only when a real persistent storage backend is plugged in. */
-export const isProfilePhotoStorageConnected = false;
+export interface ProfilePhotoService {
+  /** Returns a 1-hour signed display URL for `<authUid>/avatar.webp`, or null if none exists. */
+  getUrl(authUid: string): Promise<string | null>;
+  /** Uploads a cropped 512x512 WebP blob with upsert, calls `set_my_avatar()`, returns signed URL. */
+  upload(authUid: string, blob: Blob, onProgress?: (percent: number) => void): Promise<string>;
+  /** Deletes `<authUid>/avatar.webp` and calls `clear_my_avatar()`. */
+  remove(authUid: string): Promise<void>;
+}
+
+/** Deterministic private object path for the signed-in user. */
+export function getProfilePhotoObjectPath(authUid: string): string {
+  return `${authUid}/avatar.webp`;
+}
 
 export type FileValidationResult =
   | { ok: true }
@@ -35,10 +56,7 @@ export type FileValidationResult =
 
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
 
-/**
- * Validates that a chosen file is JPG, PNG, or WebP and at most 5 MB.
- * Never reads or logs file names with personal paths or EXIF contents.
- */
+/** Validates JPG, PNG, or WebP files up to 1 MB. */
 export function validateProfilePhotoFile(file: {
   type: string;
   size: number;
@@ -65,11 +83,39 @@ export function validateProfilePhotoFile(file: {
   if (file.size > PROFILE_PHOTO_MAX_BYTES) {
     return {
       ok: false,
-      message: 'Image must be 5 MB or smaller.',
+      message: 'Image must be 1 MB or smaller.',
     };
   }
 
   return { ok: true };
+}
+
+/** Detects errors caused by the migration / bucket / RPC not being applied yet. */
+export function isPhotoBackendMissingError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as { code?: unknown; statusCode?: unknown; status?: unknown; message?: unknown };
+  const code = typeof rec.code === 'string' ? rec.code.toUpperCase() : '';
+  const status = Number(rec.statusCode ?? rec.status ?? 0);
+  const msg = typeof rec.message === 'string' ? rec.message.toLowerCase() : '';
+
+  if (code === 'PGRST202' || code === '42883' || code === '42P01') return true;
+  if (msg.includes('bucket not found')) return true;
+  if (msg.includes('could not find the function')) return true;
+  if (msg.includes('set_my_avatar') && msg.includes('does not exist')) return true;
+  if (msg.includes('clear_my_avatar') && msg.includes('does not exist')) return true;
+  if (status === 404 && (msg.includes('bucket') || msg.includes('function') || msg.includes('rpc'))) {
+    return true;
+  }
+  return false;
+}
+
+function isObjectMissingError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as { statusCode?: unknown; status?: unknown; message?: unknown };
+  const status = Number(rec.statusCode ?? rec.status ?? 0);
+  const msg = typeof rec.message === 'string' ? rec.message.toLowerCase() : '';
+  if (msg.includes('bucket not found')) return false;
+  return status === 404 || msg.includes('object not found') || msg.includes('not found');
 }
 
 export interface CropSourceRect {
@@ -79,10 +125,7 @@ export interface CropSourceRect {
   sHeight: number;
 }
 
-/**
- * Computes the square source crop rectangle in natural image pixels that maps
- * cleanly to the round crop viewport for a given zoom (`>= 1`) and drag offset.
- */
+/** Computes the square source crop rectangle in natural image pixels. */
 export function computeCropSourceRect(params: {
   imageWidth: number;
   imageHeight: number;
@@ -96,7 +139,6 @@ export function computeCropSourceRect(params: {
   const vp = Math.max(1, params.viewportSize);
   const zoom = Math.max(1, params.zoom);
 
-  // Base scale covers the square viewport completely ("object-fit: cover").
   const coverScale = Math.max(vp / imgW, vp / imgH);
   const effectiveScale = coverScale * zoom;
 
@@ -123,9 +165,8 @@ export function computeCropSourceRect(params: {
 }
 
 /**
- * Draws the cropped region onto a fresh 512x512 canvas and re-encodes as JPEG
- * (or WebP fallback), which strips all EXIF / GPS location metadata and avoids
- * keeping the original image bytes.
+ * Draws the cropped region onto a fresh 512x512 canvas and exports WebP (~0.85),
+ * stripping EXIF / GPS location metadata and discarding the original image.
  */
 export async function cropImageToSquareBlob(params: {
   image: CanvasImageSource;
@@ -136,13 +177,13 @@ export async function cropImageToSquareBlob(params: {
   offsetX: number;
   offsetY: number;
   outputSize?: number;
-  mimeType?: 'image/jpeg' | 'image/webp';
+  mimeType?: 'image/webp' | 'image/jpeg';
   quality?: number;
   createCanvas?: (size: number) => HTMLCanvasElement;
 }): Promise<Blob> {
   const size = params.outputSize ?? PROFILE_PHOTO_SIZE;
-  const mimeType = params.mimeType ?? 'image/jpeg';
-  const quality = params.quality ?? 0.9;
+  const mimeType = params.mimeType ?? 'image/webp';
+  const quality = params.quality ?? PROFILE_PHOTO_WEBP_QUALITY;
 
   const canvas = params.createCanvas
     ? params.createCanvas(size)
@@ -198,58 +239,179 @@ export async function cropImageToSquareBlob(params: {
   });
 }
 
-function defaultCreateObjectUrl(blob: Blob): string {
-  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    return URL.createObjectURL(blob);
-  }
-  return '';
-}
-
-function defaultRevokeObjectUrl(url: string): void {
-  if (
-    url.startsWith('blob:') &&
-    typeof URL !== 'undefined' &&
-    typeof URL.revokeObjectURL === 'function'
-  ) {
-    URL.revokeObjectURL(url);
-  }
+interface SignedCacheEntry {
+  url: string;
+  expiresAtMs: number;
 }
 
 /**
- * In-memory-only stub. Never touches localStorage, sessionStorage, IndexedDB,
- * cookies, or network storage. Photos reset cleanly when the page reloads.
+ * Supabase Storage + RPC adapter with 1-hour in-memory signed URL cache.
+ * Never persists signed URLs or images in localStorage/sessionStorage.
+ */
+export function createSupabaseProfilePhotoService(
+  client: SupabaseClient | null,
+  nowFn: () => number = () => Date.now(),
+): ProfilePhotoService {
+  const signedCache = new Map<string, SignedCacheEntry>();
+
+  const requireClient = (): SupabaseClient => {
+    if (!client) throw new ProfilePhotoNotEnabledError();
+    return client;
+  };
+
+  return {
+    async getUrl(authUid: string): Promise<string | null> {
+      if (!client || !authUid) return null;
+
+      const cached = signedCache.get(authUid);
+      if (cached && cached.expiresAtMs - SIGNED_URL_REFRESH_BUFFER_MS > nowFn()) {
+        return cached.url;
+      }
+
+      const objectPath = getProfilePhotoObjectPath(authUid);
+      const { data, error } = await client.storage
+        .from(PROFILE_PHOTO_BUCKET)
+        .createSignedUrl(objectPath, PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS);
+
+      if (error) {
+        if (isPhotoBackendMissingError(error) || isObjectMissingError(error)) {
+          signedCache.delete(authUid);
+          return null;
+        }
+        throw new Error('Could not load profile photo.');
+      }
+
+      if (!data?.signedUrl) return null;
+
+      signedCache.set(authUid, {
+        url: data.signedUrl,
+        expiresAtMs: nowFn() + PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS * 1000,
+      });
+      return data.signedUrl;
+    },
+
+    async upload(
+      authUid: string,
+      blob: Blob,
+      onProgress?: (percent: number) => void,
+    ): Promise<string> {
+      const sb = requireClient();
+      if (blob.size > PROFILE_PHOTO_MAX_BYTES) {
+        throw new Error('Image must be 1 MB or smaller.');
+      }
+
+      onProgress?.(20);
+      const objectPath = getProfilePhotoObjectPath(authUid);
+      const contentType = blob.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+
+      const uploadRes = await sb.storage
+        .from(PROFILE_PHOTO_BUCKET)
+        .upload(objectPath, blob, {
+          upsert: true,
+          contentType,
+          cacheControl: '3600',
+        });
+
+      if (uploadRes.error) {
+        if (isPhotoBackendMissingError(uploadRes.error)) {
+          throw new ProfilePhotoNotEnabledError();
+        }
+        throw new Error('Photo not saved');
+      }
+
+      onProgress?.(70);
+      const rpcRes = await sb.rpc('set_my_avatar');
+      if (rpcRes.error) {
+        if (isPhotoBackendMissingError(rpcRes.error)) {
+          throw new ProfilePhotoNotEnabledError();
+        }
+        throw new Error('Photo not saved');
+      }
+
+      onProgress?.(90);
+      const signedRes = await sb.storage
+        .from(PROFILE_PHOTO_BUCKET)
+        .createSignedUrl(objectPath, PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS);
+
+      if (signedRes.error || !signedRes.data?.signedUrl) {
+        if (signedRes.error && isPhotoBackendMissingError(signedRes.error)) {
+          throw new ProfilePhotoNotEnabledError();
+        }
+        throw new Error('Photo not saved');
+      }
+
+      signedCache.set(authUid, {
+        url: signedRes.data.signedUrl,
+        expiresAtMs: nowFn() + PROFILE_PHOTO_SIGNED_URL_TTL_SECONDS * 1000,
+      });
+      onProgress?.(100);
+      return signedRes.data.signedUrl;
+    },
+
+    async remove(authUid: string): Promise<void> {
+      const sb = requireClient();
+      const objectPath = getProfilePhotoObjectPath(authUid);
+
+      const delRes = await sb.storage.from(PROFILE_PHOTO_BUCKET).remove([objectPath]);
+      if (delRes.error) {
+        if (isPhotoBackendMissingError(delRes.error)) {
+          throw new ProfilePhotoNotEnabledError();
+        }
+        throw new Error('Could not remove photo.');
+      }
+
+      const rpcRes = await sb.rpc('clear_my_avatar');
+      if (rpcRes.error) {
+        if (isPhotoBackendMissingError(rpcRes.error)) {
+          throw new ProfilePhotoNotEnabledError();
+        }
+        throw new Error('Could not remove photo.');
+      }
+
+      signedCache.delete(authUid);
+    },
+  };
+}
+
+/**
+ * In-memory-only helper retained for unit tests / previews.
  */
 export function createInMemoryProfilePhotoService(opts?: {
   createUrl?: (blob: Blob) => string;
   revokeUrl?: (url: string) => void;
 }): ProfilePhotoService {
   const store = new Map<string, { url: string; blob: Blob }>();
-  const createUrl = opts?.createUrl ?? defaultCreateObjectUrl;
-  const revokeUrl = opts?.revokeUrl ?? defaultRevokeObjectUrl;
+  const createUrl = opts?.createUrl ?? ((blob: Blob) =>
+    typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(blob)
+      : '');
+  const revokeUrl = opts?.revokeUrl ?? ((url: string) => {
+    if (url.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  });
 
   return {
-    async getUrl(employeeKey: string): Promise<string | null> {
-      return store.get(employeeKey)?.url ?? null;
+    async getUrl(authUid: string): Promise<string | null> {
+      return store.get(authUid)?.url ?? null;
     },
-
-    async upload(employeeKey: string, blob: Blob): Promise<string> {
-      const prev = store.get(employeeKey);
+    async upload(authUid: string, blob: Blob, onProgress?: (percent: number) => void): Promise<string> {
+      onProgress?.(35);
+      const prev = store.get(authUid);
       const nextUrl = createUrl(blob);
-      if (prev && prev.url !== nextUrl) {
-        revokeUrl(prev.url);
-      }
-      store.set(employeeKey, { url: nextUrl, blob });
+      if (prev && prev.url !== nextUrl) revokeUrl(prev.url);
+      store.set(authUid, { url: nextUrl, blob });
+      onProgress?.(100);
       return nextUrl;
     },
-
-    async remove(employeeKey: string): Promise<void> {
-      const prev = store.get(employeeKey);
+    async remove(authUid: string): Promise<void> {
+      const prev = store.get(authUid);
       if (prev) {
         revokeUrl(prev.url);
-        store.delete(employeeKey);
+        store.delete(authUid);
       }
     },
   };
 }
 
-export const profilePhotoService: ProfilePhotoService = createInMemoryProfilePhotoService();
+export const profilePhotoService: ProfilePhotoService = createSupabaseProfilePhotoService(supabase);

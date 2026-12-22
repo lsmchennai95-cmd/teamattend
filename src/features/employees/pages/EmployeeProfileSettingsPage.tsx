@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   AlarmClock,
+  AlertCircle,
   Bell,
-  CalendarCheck2,
   Camera,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock3,
   Download,
@@ -27,7 +28,6 @@ import { Card } from '@/components/ui/Card';
 import { useToast } from '@/contexts/toastContext';
 import { useEmployeeAttendance } from '@/features/attendance/hooks/useAttendance';
 import { invalidateCalendarCache } from '@/features/attendance/utils/calendarCacheBus';
-import { computeMonthlyAttendanceSummary } from '@/features/attendance/utils/mobileCalendarMap';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { roleLabel } from '@/features/auth/roleHome';
 import { useMyLeave } from '@/features/leave/hooks/useLeave';
@@ -40,8 +40,12 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
 import { monthFirst, monthLast, monthOfKey } from '@/lib/time';
-import { tenure } from '@/lib/traineeLeave';
-import { profilePhotoService } from '@/services/profile/profilePhoto.service';
+import { formatShortDisplayDate, tenure } from '@/lib/traineeLeave';
+import {
+  PHOTO_NOT_ENABLED_MESSAGE,
+  ProfilePhotoNotEnabledError,
+  profilePhotoService,
+} from '@/services/profile/profilePhoto.service';
 import { signOut, updatePassword } from '@/services/supabase/auth.service';
 import { clearHolidayYearCache, clearTamilCalendarCache } from '@/services/supabase/office-settings.service';
 import { toErrorMessage } from '@/utils/errors';
@@ -55,9 +59,6 @@ import {
   buildRecentActivity,
   buildWorkWeekDays,
   computeJourneyProgress,
-  formatFreeLates,
-  formatHeroShiftRange,
-  formatMonthLabel,
   PROFILE_TABS,
   resolveNextProfileTab,
   type ProfileTabId,
@@ -69,11 +70,52 @@ const fmtDays = (n: number): string => {
   return Number.isInteger(clean) ? String(clean) : String(clean);
 };
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'U';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+function getInitial(name: string): string {
+  const ch = name.trim().charAt(0);
+  return ch ? ch.toUpperCase() : 'U';
+}
+
+function CircularGauge({
+  value,
+  max,
+  label,
+  sublabel,
+  tone = 'purple',
+}: {
+  value: number;
+  max: number;
+  label: string;
+  sublabel: string;
+  tone?: 'purple' | 'blue' | 'amber';
+}) {
+  const size = 64;
+  const stroke = 6;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  const dashOffset = circ * (1 - ratio);
+
+  return (
+    <div className="ta-pf-gauge" aria-label={`${label}: ${value} ${sublabel}`}>
+      <div className="ta-pf-gauge-ring-wrap">
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className={`ta-pf-gauge-svg is-${tone}`} aria-hidden="true">
+          <circle className="ta-pf-gauge-track" cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} />
+          <circle
+            className="ta-pf-gauge-arc"
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            strokeWidth={stroke}
+            strokeDasharray={circ}
+            strokeDashoffset={dashOffset}
+          />
+        </svg>
+        <strong className="ta-pf-gauge-value">{value}</strong>
+      </div>
+      <span className="ta-pf-gauge-label">{label}</span>
+      <span className="ta-pf-gauge-sub">{sublabel}</span>
+    </div>
+  );
 }
 
 export default function EmployeeProfileSettingsPage() {
@@ -81,9 +123,6 @@ export default function EmployeeProfileSettingsPage() {
   const { profile } = useSession();
   const {
     config,
-    holidays,
-    holidayRows,
-    loading: configLoading,
     error: configError,
     retry: retryConfig,
   } = useOfficeConfig();
@@ -100,21 +139,32 @@ export default function EmployeeProfileSettingsPage() {
   const leave = useMyLeave(profile?.uid);
   const install = usePwaInstall();
 
-  // Remembers the active tab in memory only (default: Overview).
+  // Tab remembered in memory only (default: Overview).
   const [activeTab, setActiveTab] = useState<ProfileTabId>('overview');
   const tabRefs = useRef<Partial<Record<ProfileTabId, HTMLButtonElement | null>>>({});
 
-  // Photo state (strictly in memory via profilePhotoService stub — never persisted to localStorage).
-  const employeeKey = profile?.uid ?? '';
+  // Expandable "How it is calculated" inside the Experience card.
+  const [calcExpanded, setCalcExpanded] = useState(false);
+
+  // Photo state (signed URL kept strictly in memory via profilePhotoService).
+  const authUid = profile?.uid ?? '';
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
-  const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
   const [photoOptionsOpen, setPhotoOptionsOpen] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
   const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
-  const [undoToast, setUndoToast] = useState<{ prevBlob: Blob | null } | null>(null);
-  const undoTimerRef = useRef<number | null>(null);
+
+  // Upload progress & toast states (M11C / M11D / M08D).
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [lastFailedBlob, setLastFailedBlob] = useState<Blob | null>(null);
+  const [saveToast, setSaveToast] = useState<
+    | { kind: 'success'; prevUrl: string | null; prevBlob: Blob | null }
+    | { kind: 'error'; message: string; canRetry: boolean }
+    | null
+  >(null);
+  const [lastSavedBlob, setLastSavedBlob] = useState<Blob | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [reportOpen, setReportOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
@@ -128,19 +178,23 @@ export default function EmployeeProfileSettingsPage() {
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
 
-  // Read current session photo URL from the service abstraction.
+  // Load 1-hour signed photo URL (returns null cleanly if not set or backend not deployed).
   useEffect(() => {
     let active = true;
-    if (!employeeKey) return undefined;
-    void profilePhotoService.getUrl(employeeKey).then((url) => {
-      if (active) setPhotoUrl(url);
-    });
+    if (!authUid) return undefined;
+    void profilePhotoService
+      .getUrl(authUid)
+      .then((url) => {
+        if (active) setPhotoUrl(url);
+      })
+      .catch(() => {
+        if (active) setPhotoUrl(null);
+      });
     return () => {
       active = false;
     };
-  }, [employeeKey]);
+  }, [authUid]);
 
-  // Clean up transient crop source object URL when replaced or unmounted (never keep original).
   const revokeCropSource = useCallback((url: string | null) => {
     if (url && url.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
       URL.revokeObjectURL(url);
@@ -149,8 +203,8 @@ export default function EmployeeProfileSettingsPage() {
 
   useEffect(() => {
     return () => {
-      if (undoTimerRef.current !== null && typeof window !== 'undefined') {
-        window.clearTimeout(undoTimerRef.current);
+      if (toastTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(toastTimerRef.current);
       }
     };
   }, []);
@@ -179,46 +233,6 @@ export default function EmployeeProfileSettingsPage() {
     balance.balance?.earned ??
     (balance.balance ? balance.balance.balance + balance.balance.used : null);
 
-  const monthSummary = useMemo(
-    () =>
-      computeMonthlyAttendanceSummary({
-        month: currentMonth,
-        today,
-        joiningDate: profile?.joiningDate,
-        attendanceRows: monthAttendance.data,
-        leaveRows: leave.data,
-        allLeaveRows: balance.leaveRequests,
-        derivedDays: balance.derivedDays,
-        earnedBalance,
-        nonCountingLeaveTypeIds: balance.nonCountingLeaveTypeIds,
-        holidayRows,
-        holidaysMap: holidays,
-        config,
-      }),
-    [
-      currentMonth,
-      today,
-      profile?.joiningDate,
-      monthAttendance.data,
-      leave.data,
-      balance.leaveRequests,
-      balance.derivedDays,
-      earnedBalance,
-      balance.nonCountingLeaveTypeIds,
-      holidayRows,
-      holidays,
-      config,
-    ],
-  );
-
-  const freeAllowance =
-    policy.resolved?.version.allowedLateCount ??
-    Math.max(0, cp.settings.late_penalty.starts_at - 1);
-  const freeLates = useMemo(
-    () => formatFreeLates(monthSummary.summary.late, freeAllowance),
-    [monthSummary.summary.late, freeAllowance],
-  );
-
   const recentActivity = useMemo(
     () =>
       buildRecentActivity({
@@ -240,17 +254,6 @@ export default function EmployeeProfileSettingsPage() {
     [config, cp.settings.saturday.start, cp.settings.saturday.end, today],
   );
 
-  const heroShiftLabel = useMemo(
-    () =>
-      formatHeroShiftRange({
-        config,
-        saturdayStart: cp.settings.saturday.start,
-        saturdayEnd: cp.settings.saturday.end,
-        today,
-      }),
-    [config, cp.settings.saturday.start, cp.settings.saturday.end, today],
-  );
-
   const companyRules = useMemo(
     () => buildCompanyRulesItems(cp.settings, cp.versionLabel),
     [cp.settings, cp.versionLabel],
@@ -259,9 +262,9 @@ export default function EmployeeProfileSettingsPage() {
   if (!profile) return <Navigate to="/employee/dashboard" replace />;
 
   const isTrainee = profile.employmentType === 'Trainee';
-  const typeChipLabel = isTrainee ? 'Trainee' : 'Employee';
-  const deptOrTitle = profile.department?.trim() || roleLabel(profile.role);
-  const empIdLabel = profile.employeeId?.trim() || 'TA-—';
+  const empIdLabel = profile.employeeId?.trim() || '—';
+  const deptLabel = profile.department?.trim() || '—';
+  const roleSubtitle = roleLabel(profile.role);
   const hasPhoto = Boolean(photoUrl);
 
   const policySummary = policy.resolved
@@ -289,15 +292,19 @@ export default function EmployeeProfileSettingsPage() {
     setInstallSheetOpen(true);
   };
 
-  const showUndoPhotoToast = (prevBlob: Blob | null) => {
-    if (undoTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(undoTimerRef.current);
+  const clearToastTimer = () => {
+    if (toastTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
     }
-    setUndoToast({ prevBlob });
+  };
+
+  const scheduleToastClear = (ms = 6500) => {
+    clearToastTimer();
     if (typeof window !== 'undefined') {
-      undoTimerRef.current = window.setTimeout(() => {
-        setUndoToast(null);
-      }, 6000);
+      toastTimerRef.current = window.setTimeout(() => {
+        setSaveToast(null);
+      }, ms);
     }
   };
 
@@ -327,40 +334,86 @@ export default function EmployeeProfileSettingsPage() {
     setPhotoOptionsOpen(true);
   };
 
-  const handleSaveCroppedPhoto = async (blob: Blob) => {
-    const prevBlob = photoBlob;
-    const nextUrl = await profilePhotoService.upload(employeeKey, blob);
-    setPhotoUrl(nextUrl);
-    setPhotoBlob(blob);
+  const runPhotoUpload = async (blob: Blob) => {
+    const prevUrl = photoUrl;
+    const prevBlob = lastSavedBlob;
     handleCloseCrop();
-    showUndoPhotoToast(prevBlob);
+    clearToastTimer();
+    setSaveToast(null);
+    setUploadProgress(15);
+
+    try {
+      const nextUrl = await profilePhotoService.upload(authUid, blob, (pct) => {
+        setUploadProgress(pct);
+      });
+      setPhotoUrl(nextUrl);
+      setLastSavedBlob(blob);
+      setLastFailedBlob(null);
+      setUploadProgress(null);
+      setSaveToast({ kind: 'success', prevUrl, prevBlob });
+      scheduleToastClear(6500);
+    } catch (err) {
+      setUploadProgress(null);
+      if (err instanceof ProfilePhotoNotEnabledError) {
+        setLastFailedBlob(null);
+        setSaveToast({ kind: 'error', message: PHOTO_NOT_ENABLED_MESSAGE, canRetry: false });
+        scheduleToastClear(7500);
+      } else {
+        setLastFailedBlob(blob);
+        setSaveToast({ kind: 'error', message: 'Photo not saved', canRetry: true });
+      }
+    }
   };
 
   const handleUndoPhoto = async () => {
-    if (!undoToast) return;
-    const { prevBlob } = undoToast;
-    setUndoToast(null);
-    if (undoTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(undoTimerRef.current);
-    }
-    if (prevBlob) {
-      const restoredUrl = await profilePhotoService.upload(employeeKey, prevBlob);
-      setPhotoUrl(restoredUrl);
-      setPhotoBlob(prevBlob);
-    } else {
-      await profilePhotoService.remove(employeeKey);
-      setPhotoUrl(null);
-      setPhotoBlob(null);
+    if (!saveToast || saveToast.kind !== 'success') return;
+    const { prevBlob } = saveToast;
+    clearToastTimer();
+    setSaveToast(null);
+    setUploadProgress(25);
+    try {
+      if (prevBlob) {
+        const restoredUrl = await profilePhotoService.upload(authUid, prevBlob, (pct) => {
+          setUploadProgress(pct);
+        });
+        setPhotoUrl(restoredUrl);
+        setLastSavedBlob(prevBlob);
+      } else {
+        await profilePhotoService.remove(authUid);
+        setPhotoUrl(null);
+        setLastSavedBlob(null);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof ProfilePhotoNotEnabledError ? PHOTO_NOT_ENABLED_MESSAGE : 'Could not undo change';
+      setSaveToast({ kind: 'error', message: msg, canRetry: false });
+      scheduleToastClear(6000);
+    } finally {
+      setUploadProgress(null);
     }
   };
 
+  const handleRetryPhotoUpload = async () => {
+    if (!lastFailedBlob) return;
+    await runPhotoUpload(lastFailedBlob);
+  };
+
   const handleConfirmRemovePhoto = async () => {
-    await profilePhotoService.remove(employeeKey);
-    setPhotoUrl(null);
-    setPhotoBlob(null);
     setRemoveConfirmOpen(false);
     setPhotoOptionsOpen(false);
-    setUndoToast(null);
+    clearToastTimer();
+    setSaveToast(null);
+    try {
+      await profilePhotoService.remove(authUid);
+      setPhotoUrl(null);
+      setLastSavedBlob(null);
+      notify('Photo removed.');
+    } catch (err) {
+      const msg =
+        err instanceof ProfilePhotoNotEnabledError ? PHOTO_NOT_ENABLED_MESSAGE : 'Could not remove photo.';
+      setSaveToast({ kind: 'error', message: msg, canRetry: false });
+      scheduleToastClear(6500);
+    }
   };
 
   const savePassword = async (e: FormEvent) => {
@@ -411,7 +464,7 @@ export default function EmployeeProfileSettingsPage() {
         sourceUrl={cropSourceUrl}
         onClose={handleCloseCrop}
         onChooseAnother={handleChooseAnotherFromCrop}
-        onSaveCropped={handleSaveCroppedPhoto}
+        onSaveCropped={runPhotoUpload}
       />
 
       <ConfirmModal
@@ -419,7 +472,7 @@ export default function EmployeeProfileSettingsPage() {
         onClose={() => setRemoveConfirmOpen(false)}
         onConfirm={handleConfirmRemovePhoto}
         title="Remove your photo?"
-        body="Your initials will be shown on your profile instead."
+        body="Your initial will be shown on your profile card instead."
         confirmLabel="Remove"
         cancelLabel="Keep photo"
         confirmTone="danger"
@@ -517,93 +570,104 @@ export default function EmployeeProfileSettingsPage() {
   );
 
   if (isMobile) {
-    const leaveAvailableText = balance.balance ? fmtDays(balance.balance.balance) : '—';
-    const leaveEarnedSub =
-      earnedBalance !== null ? `of ${fmtDays(earnedBalance)} earned` : 'Leave balance';
-
-    const presentLoading = monthAttendance.loading || configLoading;
-    const presentError = monthAttendance.error ?? configError;
-    const lateLoading = monthAttendance.loading || policy.loading || configLoading;
-    const lateError = monthAttendance.error ?? policy.error;
     const activityLoading = monthAttendance.loading || leave.loading;
     const activityError = monthAttendance.error ?? leave.error;
+    const asOfDateLabel = formatShortDisplayDate(ten.today);
+    const totalDaysLabel = ten.kind === 'active' ? `${ten.totalDays} days total` : '—';
+    const cycleMaxDays =
+      ten.kind === 'active' && ten.daysLeftToNextMonth !== null
+        ? Math.max(1, ten.days + ten.daysLeftToNextMonth)
+        : 30;
+    const ringSize = 68;
+    const ringStroke = 5;
+    const ringR = (ringSize - ringStroke) / 2;
+    const ringCirc = 2 * Math.PI * ringR;
+    const uploadPct = uploadProgress ?? 0;
+    const uploadOffset = ringCirc * (1 - Math.min(1, Math.max(0, uploadPct / 100)));
 
     return (
       <div className="ta-pf-page" data-testid="employee-profile-page">
-        {/* Normal heading — no empty cover banner */}
-        <h1 className="ta-pf-page-title">Profile</h1>
+        {/* Top photo card (M19N_ProfilePhotoWorking) */}
+        <section className="ta-pf-photo-card" aria-label="Profile card" data-testid="profile-photo-card">
+          <div className="ta-pf-photo-stage">
+            {photoUrl ? (
+              <img
+                src={photoUrl}
+                alt={`${profile.name} profile photo`}
+                className="ta-pf-photo-full"
+              />
+            ) : (
+              <div className="ta-pf-photo-placeholder" aria-hidden="true">
+                <span className="ta-pf-photo-initial">{getInitial(profile.name)}</span>
+              </div>
+            )}
 
-        {/* Profile v3 Purple Hero Card (M09A / M09D) */}
-        <section className="ta-pf-hero" aria-label="Profile summary" data-testid="profile-hero-card">
-          <span className="ta-pf-hero-glow" aria-hidden="true" />
-
-          <div className="ta-pf-hero-top">
             <button
               type="button"
-              className="ta-pf-hero-avatar-btn"
+              className="ta-pf-change-photo-btn"
               onClick={handleOpenPhotoOptions}
-              aria-label={hasPhoto ? 'Change profile photo' : 'Add profile photo'}
-              data-testid="profile-avatar-btn"
+              disabled={uploadProgress !== null}
+              aria-label={hasPhoto ? 'Change photo' : 'Add photo'}
+              data-testid="profile-change-photo-btn"
             >
-              <span className={`ta-pf-hero-avatar-ring${hasPhoto ? ' has-photo' : ''}`}>
-                {photoUrl ? (
-                  <img
-                    src={photoUrl}
-                    alt={`${profile.name} profile photo`}
-                    className="ta-pf-hero-avatar-img"
-                    width={76}
-                    height={76}
-                  />
-                ) : (
-                  <span className="ta-pf-hero-initials" aria-hidden="true">
-                    {getInitials(profile.name)}
-                  </span>
-                )}
-              </span>
-              <span className="ta-pf-camera-badge" aria-hidden="true">
-                <Camera size={13} strokeWidth={2.4} />
-              </span>
+              <Camera size={15} aria-hidden="true" />
+              <span>Change photo</span>
             </button>
 
-            <div className="ta-pf-hero-identity">
-              <strong className="ta-pf-hero-name">{profile.name}</strong>
-              <span className="ta-pf-hero-role">{deptOrTitle}</span>
-              {!hasPhoto && (
-                <button
-                  type="button"
-                  className="ta-pf-photo-nudge"
-                  onClick={handleOpenPhotoOptions}
-                  data-testid="profile-photo-nudge"
-                >
-                  Add a photo so your team knows you
-                </button>
-              )}
-              <div className="ta-pf-hero-chips">
-                <span className="ta-pf-glass-chip">{empIdLabel}</span>
-                <span className="ta-pf-glass-chip">{typeChipLabel}</span>
+            {uploadProgress !== null && (
+              <div
+                className="ta-pf-upload-overlay"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(uploadPct)}
+                aria-label="Uploading profile photo"
+                data-testid="profile-upload-progress"
+              >
+                <svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`} aria-hidden="true">
+                  <circle className="ta-pf-upload-track" cx={ringSize / 2} cy={ringSize / 2} r={ringR} strokeWidth={ringStroke} />
+                  <circle
+                    className="ta-pf-upload-arc"
+                    cx={ringSize / 2}
+                    cy={ringSize / 2}
+                    r={ringR}
+                    strokeWidth={ringStroke}
+                    strokeDasharray={ringCirc}
+                    strokeDashoffset={uploadOffset}
+                  />
+                </svg>
+                <span className="ta-pf-upload-label">{Math.round(uploadPct)}%</span>
               </div>
+            )}
+
+            <div className="ta-pf-photo-scrim">
+              <div className="ta-pf-photo-meta">
+                <strong className="ta-pf-photo-name">{profile.name}</strong>
+                <span className="ta-pf-photo-role">{roleSubtitle}</span>
+              </div>
+              <span className="ta-pf-yellow-chip">{profile.employmentType}</span>
             </div>
           </div>
 
-          <div className="ta-pf-hero-tiles">
-            <div className="ta-pf-glass-tile">
-              <span>Joined</span>
-              <strong>{journey.joinedLabel}</strong>
+          <div className="ta-pf-id-row" role="list" aria-label="Employee details">
+            <div className="ta-pf-id-col" role="listitem">
+              <span>EMPLOYEE ID</span>
+              <strong>{empIdLabel}</strong>
             </div>
-            <div className="ta-pf-glass-tile">
-              <span>With us</span>
-              <strong>{journey.todayLabel}</strong>
+            <div className="ta-pf-id-col" role="listitem">
+              <span>TYPE</span>
+              <strong>{profile.employmentType}</strong>
             </div>
-            <div className="ta-pf-glass-tile">
-              <span>Shift</span>
-              <strong>{configLoading ? '…' : heroShiftLabel}</strong>
+            <div className="ta-pf-id-col" role="listitem">
+              <span>DEPARTMENT</span>
+              <strong>{deptLabel}</strong>
             </div>
           </div>
         </section>
 
-        {/* Segmented tabs: Overview | Work | Account */}
+        {/* Underline segmented tabs */}
         <div
-          className="ta-pf-tablist"
+          className="ta-pf-underline-tabs"
           role="tablist"
           aria-label="Profile sections"
           data-testid="profile-tablist"
@@ -622,7 +686,7 @@ export default function EmployeeProfileSettingsPage() {
                 aria-selected={selected}
                 aria-controls={`profile-panel-${tab.id}`}
                 tabIndex={selected ? 0 : -1}
-                className={`ta-pf-tab${selected ? ' is-active' : ''}`}
+                className={`ta-pf-u-tab${selected ? ' is-active' : ''}`}
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={handleTabKeyDown}
                 data-testid={`profile-tab-${tab.id}`}
@@ -633,7 +697,7 @@ export default function EmployeeProfileSettingsPage() {
           })}
         </div>
 
-        {/* OVERVIEW TAB (M09A) */}
+        {/* OVERVIEW TAB: ONE Experience card + 3 quick tiles + Steps + Recent activity */}
         {activeTab === 'overview' && (
           <div
             id="profile-panel-overview"
@@ -642,7 +706,101 @@ export default function EmployeeProfileSettingsPage() {
             className="ta-pf-panel"
             data-testid="profile-panel-overview"
           >
-            {/* Quick actions (3 tiles) */}
+            <section className="ta-pf-card ta-pf-exp-card" aria-label="Experience with us" data-testid="profile-experience-card">
+              <div className="ta-pf-exp-head">
+                <div>
+                  <strong className="ta-pf-exp-title">Experience with us</strong>
+                  <span className="ta-pf-exp-asof">As of {asOfDateLabel} (IST)</span>
+                </div>
+                <span className="ta-pf-exp-total-chip">{totalDaysLabel}</span>
+              </div>
+
+              <div className="ta-pf-gauges-grid">
+                <CircularGauge
+                  value={ten.months}
+                  max={12}
+                  label="Months"
+                  sublabel="completed"
+                  tone="purple"
+                />
+                <CircularGauge
+                  value={ten.days}
+                  max={cycleMaxDays}
+                  label="Days"
+                  sublabel={`into month ${ten.months + 1}`}
+                  tone="blue"
+                />
+                <CircularGauge
+                  value={ten.daysLeftToNextMonth ?? 0}
+                  max={cycleMaxDays}
+                  label="Days left"
+                  sublabel="to next month"
+                  tone="amber"
+                />
+              </div>
+
+              <div className="ta-pf-exp-progress-wrap">
+                <div
+                  className="ta-pf-journey-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={journey.percent}
+                  aria-label="Progress from joined date to next month date"
+                >
+                  <span className="ta-pf-journey-fill" style={{ width: `${journey.percent}%` }} />
+                </div>
+                <div className="ta-pf-exp-dates">
+                  <span>{journey.joinedLabel}</span>
+                  <span>{journey.nextLabel}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="ta-pf-calc-toggle"
+                aria-expanded={calcExpanded}
+                aria-controls="ta-pf-calc-panel"
+                onClick={() => setCalcExpanded((prev) => !prev)}
+                data-testid="profile-exp-calc-toggle"
+              >
+                <span>How it is calculated</span>
+                <ChevronDown
+                  size={16}
+                  className={calcExpanded ? 'is-open' : undefined}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {calcExpanded && (
+                <div id="ta-pf-calc-panel" className="ta-pf-calc-details" data-testid="profile-exp-calc-panel">
+                  {ten.kind === 'active' ? (
+                    <>
+                      <div className="ta-pf-calc-row">
+                        <span>Full calendar months</span>
+                        <strong>{ten.months} {ten.months === 1 ? 'month' : 'months'}</strong>
+                      </div>
+                      <div className="ta-pf-calc-row">
+                        <span>{ten.anchorDate ? formatShortDisplayDate(ten.anchorDate) : '—'} → {asOfDateLabel}</span>
+                        <strong>{ten.days} {ten.days === 1 ? 'day' : 'days'}</strong>
+                      </div>
+                      <div className="ta-pf-calc-row is-total">
+                        <span>Total tenure</span>
+                        <strong>{ten.formatted}</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="ta-pf-empty-copy">
+                      {ten.kind === 'future'
+                        ? `Tenure starts on ${journey.joinedLabel}.`
+                        : 'Add a joining date to see the breakdown.'}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 3 quick tiles */}
             <section className="ta-pf-quick-grid" aria-label="Quick actions">
               <button
                 type="button"
@@ -689,92 +847,6 @@ export default function EmployeeProfileSettingsPage() {
               </button>
             </section>
 
-            {/* Stat cards: Leave left | Free lates | Present this month */}
-            <section className="ta-pf-stats-grid" aria-label="Monthly summary">
-              <article className="ta-pf-stat-card" data-testid="profile-stat-leave">
-                <div className="ta-pf-stat-head">
-                  <Leaf size={14} className="ta-pf-stat-ico is-purple" aria-hidden="true" />
-                  <span>Leave left</span>
-                </div>
-                {balance.error ? (
-                  <div className="ta-pf-stat-error">
-                    <span className="ta-pf-err-text">Could not load</span>
-                    <button type="button" className="ta-pf-retry-link" onClick={balance.retry}>
-                      Retry
-                    </button>
-                  </div>
-                ) : balance.loading ? (
-                  <div className="ta-pf-skel-block" aria-busy="true" aria-label="Loading leave balance" />
-                ) : (
-                  <>
-                    <strong className="ta-pf-stat-value">{leaveAvailableText}</strong>
-                    <span className="ta-pf-stat-sub">{leaveEarnedSub}</span>
-                  </>
-                )}
-              </article>
-
-              <article className="ta-pf-stat-card" data-testid="profile-stat-lates">
-                <div className="ta-pf-stat-head">
-                  <AlarmClock size={14} className="ta-pf-stat-ico is-amber" aria-hidden="true" />
-                  <span>Free lates</span>
-                </div>
-                {lateError ? (
-                  <div className="ta-pf-stat-error">
-                    <span className="ta-pf-err-text">Could not load</span>
-                    <button
-                      type="button"
-                      className="ta-pf-retry-link"
-                      onClick={() => {
-                        monthAttendance.retry();
-                        policy.retry();
-                      }}
-                    >
-                      Retry
-                    </button>
-                  </div>
-                ) : lateLoading ? (
-                  <div className="ta-pf-skel-block" aria-busy="true" aria-label="Loading free lates" />
-                ) : (
-                  <>
-                    <strong className="ta-pf-stat-value">{freeLates.valueText}</strong>
-                    <span className={`ta-pf-stat-pill is-${freeLates.tone}`}>{freeLates.statusText}</span>
-                  </>
-                )}
-              </article>
-
-              <article className="ta-pf-stat-card" data-testid="profile-stat-present">
-                <div className="ta-pf-stat-head">
-                  <CalendarCheck2 size={14} className="ta-pf-stat-ico is-green" aria-hidden="true" />
-                  <span>Present</span>
-                </div>
-                {presentError ? (
-                  <div className="ta-pf-stat-error">
-                    <span className="ta-pf-err-text">Could not load</span>
-                    <button
-                      type="button"
-                      className="ta-pf-retry-link"
-                      onClick={() => {
-                        monthAttendance.retry();
-                        retryConfig();
-                      }}
-                    >
-                      Retry
-                    </button>
-                  </div>
-                ) : presentLoading ? (
-                  <div className="ta-pf-skel-block" aria-busy="true" aria-label="Loading present count" />
-                ) : (
-                  <>
-                    <strong className="ta-pf-stat-value">{fmtDays(monthSummary.summary.present)}</strong>
-                    <span className="ta-pf-stat-sub">
-                      of {monthSummary.workingDays} · {formatMonthLabel(currentMonth)}
-                    </span>
-                  </>
-                )}
-              </article>
-            </section>
-
-            {/* Preserved Experience "Steps" link moved under the stats */}
             <Link
               to="/employee/experience"
               className="ta-pf-steps-link"
@@ -789,7 +861,6 @@ export default function EmployeeProfileSettingsPage() {
               <ChevronRight size={15} aria-hidden="true" />
             </Link>
 
-            {/* Recent activity (last 3) */}
             <section className="ta-pf-card" aria-label="Recent activity" data-testid="profile-recent-activity">
               <div className="ta-pf-card-head">
                 <strong>Recent activity</strong>
@@ -843,7 +914,7 @@ export default function EmployeeProfileSettingsPage() {
           </div>
         )}
 
-        {/* WORK TAB (M09B) */}
+        {/* WORK TAB */}
         {activeTab === 'work' && (
           <div
             id="profile-panel-work"
@@ -858,9 +929,7 @@ export default function EmployeeProfileSettingsPage() {
                 <span className="ta-pf-card-sub">{config.timezone}</span>
               </div>
 
-              {configLoading ? (
-                <div className="ta-pf-skel-block" aria-busy="true" aria-label="Loading work week" />
-              ) : configError ? (
+              {configError ? (
                 <InlineError message="Could not load shift schedule." onRetry={retryConfig} />
               ) : (
                 <div className="ta-pf-week-strip">
@@ -880,8 +949,8 @@ export default function EmployeeProfileSettingsPage() {
 
             <section className="m-list-card" aria-label="Work details">
               <ListRow title="Leave policy" subtitle={policySummary} />
-              <ListRow title="Department" subtitle={profile.department || '—'} />
-              <ListRow title="Employee type" subtitle={profile.employmentType} />
+              <ListRow title="Department" subtitle={deptLabel} />
+              <ListRow title="Employee type" subtitle={isTrainee ? 'Trainee' : profile.employmentType} />
             </section>
 
             <section className="ta-pf-card" aria-label="Company rules" data-testid="profile-company-rules">
@@ -893,12 +962,7 @@ export default function EmployeeProfileSettingsPage() {
                 <StatusChip label={`v${cp.versionLabel}`} tone="indigo" />
               </div>
 
-              {companyPolicy.loading ? (
-                <div className="ta-pf-skel-list" aria-busy="true" aria-label="Loading company rules">
-                  <span className="ta-pf-skel-row" />
-                  <span className="ta-pf-skel-row" />
-                </div>
-              ) : companyPolicy.error ? (
+              {companyPolicy.error ? (
                 <InlineError message="Could not load company rules." />
               ) : (
                 <div className="ta-pf-rules-list">
@@ -914,7 +978,7 @@ export default function EmployeeProfileSettingsPage() {
           </div>
         )}
 
-        {/* ACCOUNT TAB (M09C) */}
+        {/* ACCOUNT TAB */}
         {activeTab === 'account' && (
           <div
             id="profile-panel-account"
@@ -954,21 +1018,49 @@ export default function EmployeeProfileSettingsPage() {
           </div>
         )}
 
-        {/* M08D saved toast with Undo */}
-        {undoToast && (
-          <div className="ta-pf-undo-toast" role="status" aria-live="polite" data-testid="profile-photo-toast">
+        {/* Photo success (Undo) or failure (Retry / Not turned on yet) toast */}
+        {saveToast && (
+          <div
+            className={`ta-pf-undo-toast${saveToast.kind === 'error' ? ' is-error' : ''}`}
+            role={saveToast.kind === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+            data-testid="profile-photo-toast"
+          >
             <span className="ta-pf-undo-msg">
-              <CheckCircle2 size={16} aria-hidden="true" />
-              <span>Profile photo updated</span>
+              {saveToast.kind === 'success' ? (
+                <CheckCircle2 size={16} aria-hidden="true" />
+              ) : (
+                <AlertCircle size={16} aria-hidden="true" />
+              )}
+              <span>{saveToast.kind === 'success' ? 'Photo updated' : saveToast.message}</span>
             </span>
-            <button
-              type="button"
-              className="ta-pf-undo-btn"
-              onClick={() => void handleUndoPhoto()}
-              data-testid="profile-photo-undo-btn"
-            >
-              Undo
-            </button>
+            {saveToast.kind === 'success' ? (
+              <button
+                type="button"
+                className="ta-pf-undo-btn"
+                onClick={() => void handleUndoPhoto()}
+                data-testid="profile-photo-undo-btn"
+              >
+                Undo
+              </button>
+            ) : saveToast.canRetry ? (
+              <button
+                type="button"
+                className="ta-pf-undo-btn"
+                onClick={() => void handleRetryPhotoUpload()}
+                data-testid="profile-photo-retry-btn"
+              >
+                Retry
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ta-pf-undo-btn"
+                onClick={() => setSaveToast(null)}
+              >
+                OK
+              </button>
+            )}
           </div>
         )}
 
@@ -983,7 +1075,7 @@ export default function EmployeeProfileSettingsPage() {
       <PageHeader
         eyebrow="ACCOUNT"
         title={profile.name}
-        description={`${roleLabel(profile.role)} · ${deptOrTitle} · ${empIdLabel}`}
+        description={`${roleSubtitle} · ${empIdLabel} · ${deptLabel}`}
         actions={
           <div className="action-row">
             <button type="button" className="btn ghost" onClick={() => setReportOpen(true)}>
@@ -995,13 +1087,13 @@ export default function EmployeeProfileSettingsPage() {
           </div>
         }
       />
-      <Card title="Your journey">
+      <Card title="Experience with us">
         <div className="kv-list">
           <div className="kv-row">
             <dt>Tenure</dt>
             <dd>
               <strong>{journey.todayLabel}</strong>
-              {ten.kind === 'active' ? ` (${ten.totalDays} days in total)` : ''}
+              {ten.kind === 'active' ? ` (${ten.totalDays} days total)` : ''}
             </dd>
           </div>
           <div className="kv-row">
@@ -1025,25 +1117,15 @@ export default function EmployeeProfileSettingsPage() {
         <dl className="kv-list">
           <div className="kv-row">
             <dt>Department</dt>
-            <dd>{profile.department || '—'}</dd>
+            <dd>{deptLabel}</dd>
           </div>
           <div className="kv-row">
             <dt>Employee type</dt>
             <dd>{profile.employmentType}</dd>
           </div>
           <div className="kv-row">
-            <dt>Shift</dt>
-            <dd>{heroShiftLabel}</dd>
-          </div>
-          <div className="kv-row">
             <dt>Leave policy</dt>
             <dd>{policySummary}</dd>
-          </div>
-          <div className="kv-row">
-            <dt>Free lates</dt>
-            <dd>
-              {freeLates.valueText} ({freeLates.statusText})
-            </dd>
           </div>
           <div className="kv-row">
             <dt>Company rules</dt>

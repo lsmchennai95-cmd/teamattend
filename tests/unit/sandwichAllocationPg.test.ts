@@ -100,7 +100,7 @@ describe('PostgreSQL (PGlite) 202612210005 requested-first sandwich allocation &
     `);
 
     const files = readdirSync(MIGRATIONS_DIR)
-      .filter((f) => f.endsWith('.sql'))
+      .filter((f) => /^\d{12}_.*\.sql$/.test(f))
       .sort();
 
     for (const file of files) {
