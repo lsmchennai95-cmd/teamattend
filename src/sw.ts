@@ -113,13 +113,40 @@ async function matchPrecachedHtml(urls: readonly string[]): Promise<Response | n
   return null;
 }
 
+const STATIC_ASSET_EXT_RE = /\.(?:m?js|css|png|jpe?g|webp|svg|ico|woff2?)$/i;
+
+function isHtmlMimeMismatch(request: Request | undefined, response: Response | undefined): boolean {
+  if (!request || !response) return false;
+  try {
+    const pathname = new URL(request.url).pathname;
+    if (!STATIC_ASSET_EXT_RE.test(pathname)) return false;
+  } catch {
+    return false;
+  }
+  const ct = (response.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('text/html');
+}
+
 /**
- * Prevents redirected responses (e.g. CDN rewriting /index.html -> / or /offline.html -> /offline)
- * from ever entering the Workbox precache.
+ * Prevents:
+ *  1. Redirected responses (e.g. CDN rewriting /index.html -> /) from entering precache.
+ *  2. Cloudflare Pages SPA fallback HTML (`200 text/html`) from ever being cached or
+ *     executed under a missing hashed `.js` / `.mjs` / `.css` chunk URL.
  */
 const stripRedirectsPlugin: WorkboxPlugin = {
-  cacheWillUpdate: async ({ response }) => {
+  fetchDidSucceed: async ({ request, response }) => {
+    if (isHtmlMimeMismatch(request, response)) {
+      return new Response('', {
+        status: 404,
+        statusText: 'Asset not found',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+    }
+    return response;
+  },
+  cacheWillUpdate: async ({ request, response }) => {
     if (!response || response.status !== 200) return null;
+    if (isHtmlMimeMismatch(request, response)) return null;
     if (response.redirected) {
       return await ensureNonRedirectedResponse(response);
     }
@@ -186,6 +213,24 @@ registerRoute(
 // reject offline navigations instead of reaching the branded fallback above.
 // Precache the essential static app shell (HTML, local JS, CSS, icons, manifest, offline.html).
 precacheAndRoute(self.__WB_MANIFEST);
+
+// Guard un-precached /assets/* requests (e.g. an already-open tab from a previous deployment
+// requesting a deleted hashed chunk). Turns Cloudflare Pages' SPA `200 text/html` fallback
+// into a clean 404 so browsers reject the dynamic import cleanly without MIME/cache poisoning.
+registerRoute(
+  ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/') && STATIC_ASSET_EXT_RE.test(url.pathname),
+  async ({ request }) => {
+    const response = await fetch(request);
+    if (isHtmlMimeMismatch(request, response)) {
+      return new Response('', {
+        status: 404,
+        statusText: 'Asset not found',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+    }
+    return response;
+  },
+);
 
 // NOTE: Intentionally NO NetworkOnly / fetch route registered for Supabase (*.supabase.co),
 // localhost:54321, or other external API origins. Letting them bypass FetchEvent.respondWith()

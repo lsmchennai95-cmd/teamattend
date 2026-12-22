@@ -5,9 +5,22 @@ import {
   clearReloadLoopGuard,
   syncWaitingWorker,
 } from '@/services/pwa/appUpdateStore';
+import {
+  attemptChunkRecovery,
+  clearChunkReloadGuardIfHealthy,
+} from '@/services/pwa/chunkRecovery';
 import App from './App';
 import '@/styles/global.css';
 import '@/styles/mobile.css';
+
+if (typeof window !== 'undefined') {
+  // Handle Vite dynamic import / CSS preload failures safely (e.g. stale HTML after deploy).
+  window.addEventListener('vite:preloadError', (event) => {
+    const payload = (event as Event & { payload?: unknown }).payload ?? new Error('Failed to fetch dynamically imported module');
+    event.preventDefault();
+    void attemptChunkRecovery(payload);
+  });
+}
 
 if (import.meta.env.PROD) {
   let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
@@ -44,10 +57,7 @@ createRoot(root).render(<App />);
 if (typeof window !== 'undefined') {
   window.setTimeout(() => {
     clearReloadLoopGuard();
-    try {
-      window.sessionStorage?.removeItem('ta.chunkReloaded');
-    } catch {
-      // Ignore storage error
-    }
+    // Only clear the chunk-reload guard when this boot completed without a chunk error.
+    clearChunkReloadGuardIfHealthy();
   }, 5000);
 }
