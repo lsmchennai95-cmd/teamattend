@@ -264,6 +264,21 @@ export function buildWorkWeekDays(params: {
   });
 }
 
+/**
+ * Formats today's shift start–end time cleanly for the Profile v3 hero card tile
+ * (e.g. "10–7" on weekdays, "10–3" on Saturday, "Off" on Sunday).
+ */
+export function formatHeroShiftRange(params: {
+  config: OfficeConfig;
+  saturdayStart?: string;
+  saturdayEnd?: string;
+  today: string;
+}): string {
+  const week = buildWorkWeekDays(params);
+  const current = week.find((d) => d.isToday);
+  return current ? current.hoursLabel : '—';
+}
+
 export interface CompanyRuleItem {
   key: string;
   title: string;
