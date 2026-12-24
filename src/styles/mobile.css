@@ -12256,3 +12256,972 @@
   font-weight: 600;
   color: var(--ta-m-muted);
 }
+
+/* =========================================================================
+   Employee Salary Page — Dark "Pay Card" Redesign (scoped to /employee/salary)
+   ========================================================================= */
+.m-shell:has(.ta-sal-dark) {
+  background: #0e0a2b;
+  color: #ffffff;
+}
+
+.m-shell:has(.ta-sal-dark) .m-main {
+  padding: 0;
+  gap: 0;
+}
+
+.ta-sal-dark {
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  background:
+    radial-gradient(circle at 88% 0%, rgba(139, 108, 255, 0.22) 0%, rgba(14, 10, 43, 0) 44%),
+    radial-gradient(circle at 12% 32%, rgba(16, 185, 129, 0.08) 0%, rgba(14, 10, 43, 0) 40%),
+    #0e0a2b;
+  color: #ffffff;
+  font-family: var(--ta-font);
+  overflow-x: clip;
+}
+
+.ta-sal-dark-inner {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: max(14px, env(safe-area-inset-top, 0px)) 16px calc(108px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ta-sd-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 1) Header */
+.ta-sd-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.ta-sd-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+  flex: 1;
+  min-width: 0;
+}
+
+.ta-sd-back {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  flex-shrink: 0;
+  backdrop-filter: blur(8px);
+}
+
+.ta-sd-back:focus-visible,
+.ta-sd-month-btn:focus-visible,
+.ta-sd-btn-edit:focus-visible,
+.ta-sd-btn-primary:focus-visible,
+.ta-sd-ded-row.is-link:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+.ta-sd-month-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+}
+
+.ta-sd-month-btn {
+  width: 36px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 9999px;
+}
+
+.ta-sd-month-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.ta-sd-month-text {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* Shared dark card */
+.ta-sd-card {
+  padding: 16px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ta-sd-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ta-sd-card-head strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ta-sd-card-sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* 2) Pay Card Hero */
+.ta-sd-paycard {
+  position: relative;
+  min-height: 212px;
+  padding: 20px;
+  border-radius: 26px;
+  background: linear-gradient(135deg, #8b6cff 0%, #5b3fd6 52%, #2a1a8c 100%);
+  box-shadow:
+    0 18px 42px rgba(91, 63, 214, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  color: #ffffff;
+}
+
+.ta-sd-pc-circle {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+.ta-sd-pc-circle.is-one {
+  width: 190px;
+  height: 190px;
+  top: -70px;
+  right: -50px;
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.ta-sd-pc-circle.is-two {
+  width: 140px;
+  height: 140px;
+  bottom: -60px;
+  left: -40px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ta-sd-pc-streak {
+  position: absolute;
+  top: -20%;
+  left: 34%;
+  width: 68px;
+  height: 150%;
+  transform: rotate(24deg);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+
+.ta-sd-pc-top,
+.ta-sd-pc-chip,
+.ta-sd-pc-mid,
+.ta-sd-pc-bottom {
+  position: relative;
+  z-index: 1;
+}
+
+.ta-sd-pc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ta-sd-pc-brand {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.ta-sd-pc-type {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+}
+
+.ta-sd-pc-chip {
+  width: 38px;
+  height: 26px;
+  border-radius: 7px;
+  background:
+    linear-gradient(90deg, transparent 46%, rgba(120, 74, 0, 0.28) 46%, rgba(120, 74, 0, 0.28) 54%, transparent 54%),
+    linear-gradient(180deg, transparent 46%, rgba(120, 74, 0, 0.28) 46%, rgba(120, 74, 0, 0.28) 54%, transparent 54%),
+    linear-gradient(135deg, #fde68a 0%, #f59e0b 55%, #b45309 100%);
+  border: 1px solid rgba(255, 251, 235, 0.55);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.ta-sd-pc-mid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ta-sd-pc-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.ta-sd-pc-net {
+  font-size: 38px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta-sd-pc-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ta-sd-pc-holder,
+.ta-sd-pc-gross {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ta-sd-pc-holder strong {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ta-sd-pc-holder span {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.ta-sd-pc-gross {
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.ta-sd-pc-gross span {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.ta-sd-pc-gross strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3) Earning live card */
+.ta-sd-live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ta-sd-live-head strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.ta-sd-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #34d399;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.ta-sd-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  animation: ta-sd-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes ta-sd-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.82); }
+}
+
+.ta-sd-live-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ta-sd-live-figure strong {
+  font-size: 28px;
+  font-weight: 800;
+  color: #34d399;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta-sd-live-figure span {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.ta-sd-live-track {
+  position: relative;
+  height: 14px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: visible;
+}
+
+.ta-sd-live-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.5);
+  transition: width 600ms ease-out;
+}
+
+.ta-sd-live-coin {
+  position: absolute;
+  top: 50%;
+  right: -2px;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #fde68a 0%, #f59e0b 100%);
+  color: #451a03;
+  font-size: 11px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  border: 2px solid #0e0a2b;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.65);
+}
+
+.ta-sd-live-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* 4) Three tiles */
+.ta-sd-tiles-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ta-sd-tile {
+  padding: 12px 10px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ta-sd-tile.is-amber {
+  border-color: rgba(251, 191, 36, 0.28);
+  background: rgba(245, 158, 11, 0.09);
+}
+
+.ta-sd-tile-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.ta-sd-tile.is-amber .ta-sd-tile-label {
+  color: #fbbf24;
+}
+
+.ta-sd-tile-value {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ta-sd-tile-value.is-sm {
+  font-size: 16px;
+}
+
+.ta-sd-tile.is-amber .ta-sd-tile-value {
+  color: #fbbf24;
+}
+
+.ta-sd-tile-sub {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.ta-sd-tile-sub.is-green { color: #34d399; }
+.ta-sd-tile-sub.is-red { color: #fca5a5; }
+
+/* 5) Where every ₹100 goes waffle grid */
+.ta-sd-waffle {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ta-sd-sq {
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  display: block;
+}
+
+.ta-sd-sq.is-net {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.28);
+}
+
+.ta-sd-sq.is-ded {
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
+}
+
+.ta-sd-sq.is-lop {
+  background: linear-gradient(135deg, #fca5a5 0%, #ef4444 100%);
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.35);
+}
+
+.ta-sd-waffle-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.ta-sd-waffle-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ta-sd-waffle-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  display: inline-block;
+}
+
+.ta-sd-waffle-legend i.is-net { background: #34d399; }
+.ta-sd-waffle-legend i.is-ded { background: #fbbf24; }
+.ta-sd-waffle-legend i.is-lop { background: #ef4444; }
+
+/* 6) Deductions card */
+.ta-sd-ded-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  color: #ffffff;
+}
+
+.ta-sd-ded-head .is-red { color: #fca5a5; }
+.ta-sd-ded-head .is-muted { color: rgba(255, 255, 255, 0.62); }
+
+.ta-sd-ded-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ta-sd-ded-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  min-height: 54px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: inherit;
+  text-decoration: none;
+}
+
+.ta-sd-ded-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ta-sd-ded-ico.is-red {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+.ta-sd-ded-ico.is-amber {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.ta-sd-ded-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ta-sd-ded-copy strong {
+  font-size: 13.5px;
+  color: #ffffff;
+}
+
+.ta-sd-ded-copy span {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.ta-sd-ded-val {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ta-sd-ded-val.is-red { color: #fca5a5; }
+.ta-sd-ded-val.is-amber { color: #fbbf24; }
+
+/* 7) Tip card (amber tint) */
+.ta-sd-tip-card {
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ta-sd-tip-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ta-sd-tip-card > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ta-sd-tip-card strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.ta-sd-tip-card span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.4;
+}
+
+/* 8) Payslip cream receipt with zig-zag bottom edge */
+.ta-sd-slip-wrap {
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.35));
+}
+
+.ta-sd-slip {
+  position: relative;
+  padding: 20px 18px 18px;
+  border-radius: 20px 20px 0 0;
+  background: #fffbf0;
+  color: #1f2438;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.ta-sd-slip-stamp {
+  position: absolute;
+  top: 18px;
+  right: 16px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 2px solid #d97706;
+  color: #b45309;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  transform: rotate(10deg);
+  background: rgba(255, 251, 235, 0.75);
+}
+
+.ta-sd-slip-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 84px;
+}
+
+.ta-sd-slip-head strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #111827;
+}
+
+.ta-sd-slip-head span {
+  font-size: 11px;
+  color: #5b6478;
+  letter-spacing: 0.03em;
+}
+
+.ta-sd-slip-rule {
+  border-top: 1.5px dashed #d6cfbd;
+}
+
+.ta-sd-slip-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-sd-slip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #374151;
+}
+
+.ta-sd-slip-row.is-bold {
+  font-weight: 800;
+  color: #111827;
+}
+
+.ta-sd-slip-row .is-slip-red {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.ta-sd-slip-net {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ta-sd-slip-net span {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #111827;
+}
+
+.ta-sd-slip-net strong {
+  font-size: 22px;
+  font-weight: 900;
+  color: #059669;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta-sd-slip-zigzag {
+  height: 12px;
+  width: 100%;
+  background:
+    linear-gradient(-45deg, transparent 8px, #fffbf0 0) 0 0 / 16px 12px repeat-x,
+    linear-gradient(45deg, transparent 8px, #fffbf0 0) 0 0 / 16px 12px repeat-x;
+}
+
+/* 9) How it is calculated */
+.ta-sd-calc-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ta-sd-calc-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.ta-sd-calc-lines div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ta-sd-calc-lines div span:first-child {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.ta-sd-calc-lines div span:last-child {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-weight: 600;
+}
+
+.ta-sd-calc-lines div.is-net {
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  color: #34d399;
+  font-weight: 800;
+}
+
+.ta-sd-calc-lines div.is-net span:first-child {
+  color: #34d399;
+}
+
+.ta-sd-calc-note {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+/* 10) Buttons & privacy note */
+.ta-sd-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ta-sd-btn-edit,
+.ta-sd-btn-soon,
+.ta-sd-btn-primary {
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.ta-sd-btn-edit {
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  background: rgba(139, 108, 255, 0.22);
+  color: #ffffff;
+}
+
+.ta-sd-btn-soon {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.48);
+  cursor: not-allowed;
+}
+
+.ta-sd-btn-primary {
+  border: none;
+  background: linear-gradient(135deg, #8b6cff 0%, #5b3fd6 100%);
+  color: #ffffff;
+  width: 100%;
+  max-width: 240px;
+}
+
+.ta-sd-privacy-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.ta-sd-privacy-note svg {
+  flex-shrink: 0;
+}
+
+/* Empty / Error / Skeleton states */
+.ta-sd-empty-card {
+  padding: 32px 20px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.ta-sd-empty-card h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ta-sd-empty-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.68);
+  max-width: 300px;
+}
+
+.ta-sd-empty-ico {
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: rgba(139, 108, 255, 0.18);
+  color: #c4b5fd;
+  display: grid;
+  place-items: center;
+}
+
+.ta-sd-empty-ico.is-green {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+.ta-sd-empty-ico.is-red {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.ta-sd-skel {
+  border-radius: 22px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 25%, rgba(255, 255, 255, 0.11) 50%, rgba(255, 255, 255, 0.05) 75%);
+  background-size: 200% 100%;
+  animation: ta-sd-shimmer 1.4s ease-in-out infinite;
+}
+
+.ta-sd-skel-hero { height: 212px; border-radius: 26px; }
+.ta-sd-skel-live { height: 126px; }
+.ta-sd-skel-tile { height: 92px; border-radius: 18px; }
+.ta-sd-skel-card { height: 200px; }
+
+@keyframes ta-sd-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (max-width: 370px) {
+  .ta-sal-dark-inner {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .ta-sd-pc-net {
+    font-size: 34px;
+  }
+  .ta-sd-tile-value {
+    font-size: 18px;
+  }
+  .ta-sd-tile-value.is-sm {
+    font-size: 14px;
+  }
+  .ta-sd-waffle {
+    gap: 4px;
+  }
+  .ta-sd-month-text {
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ta-sd-live-dot,
+  .ta-sd-skel {
+    animation: none;
+  }
+  .ta-sd-live-fill {
+    transition: none;
+  }
+}

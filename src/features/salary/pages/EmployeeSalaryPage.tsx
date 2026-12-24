@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown,
+  CalendarX2,
   ChevronLeft,
   ChevronRight,
   Download,
+  Flame,
+  Lightbulb,
   Lock,
   Pencil,
+  Percent,
   Wallet,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { InlineError } from '@/components/feedback/InlineError';
-import { SkeletonRows } from '@/components/feedback/Skeleton';
-import { StatusChip } from '@/components/mobile';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { useOfficeToday } from '@/hooks/useOfficeToday';
 import {
@@ -31,11 +31,58 @@ import {
   type SalaryReportResponse,
 } from '@/services/supabase/salary.service';
 import { AddSalarySheet } from '../components/AddSalarySheet';
+import {
+  computeEarningLive,
+  computeLopDayCost,
+  computeWaffleCounts,
+  fetchNoLopStreak,
+  formatShortMonthYear,
+  type StreakMonthStatus,
+} from '../utils/salaryDisplayHelpers';
 
 const fmtDays = (n: number): string => {
   const clean = Math.round(n * 100) / 100;
   return Number.isInteger(clean) ? String(clean) : String(clean);
 };
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Animates a numeric display value over 600ms ease-out unless reduced motion is enabled. */
+function useAnimatedNumber(target: number, animKey: string): number {
+  const [display, setDisplay] = useState(target);
+  const reduced = prefersReducedMotion();
+
+  useEffect(() => {
+    if (reduced || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      setDisplay(target);
+      return undefined;
+    }
+
+    const durationMs = 600;
+    const startTs = performance.now();
+    let rafId = 0;
+
+    const step = (nowTs: number) => {
+      const t = Math.min(1, Math.max(0, (nowTs - startTs) / durationMs));
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(target * eased));
+      if (t < 1) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    setDisplay(0);
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [target, animKey, reduced]);
+
+  return reduced ? target : display;
+}
 
 export default function EmployeeSalaryPage() {
   const { profile } = useSession();
@@ -48,8 +95,11 @@ export default function EmployeeSalaryPage() {
   const [notEnabled, setNotEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [calcOpen, setCalcOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [streakCount, setStreakCount] = useState<number>(0);
+
+  // In-memory visit cache storing ONLY `{ hasSalary, lopDays }` (never salary amounts).
+  const streakCacheRef = useRef<Map<string, StreakMonthStatus | null>>(new Map());
 
   const hasEmployeeRow = Boolean(profile?.employeeRecordId);
 
@@ -65,7 +115,7 @@ export default function EmployeeSalaryPage() {
         setNotEnabled(true);
         setReport(null);
       } else {
-        setError(err instanceof Error ? err.message : 'Could not load salary report.');
+        setError('Could not load your salary report right now. Please try again.');
         setReport(null);
       }
     } finally {
@@ -81,368 +131,564 @@ export default function EmployeeSalaryPage() {
     void loadReport(monthKey);
   }, [hasEmployeeRow, monthKey, reloadTick, loadReport]);
 
-  const monthLabel = formatSalaryMonthLabel(monthKey);
+  // Fetch previous consecutive months with 0 LOP for the Streak tile (read-only, max 6).
+  useEffect(() => {
+    if (!hasEmployeeRow || !report?.hasSalary) {
+      setStreakCount(0);
+      return undefined;
+    }
+    let active = true;
+    void fetchNoLopStreak(
+      monthKey,
+      async (m) => {
+        const res = await salaryService.getMySalaryReport(m);
+        return { hasSalary: res.hasSalary, lopDays: res.lopDays };
+      },
+      streakCacheRef.current,
+    ).then((count) => {
+      if (active) setStreakCount(count);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hasEmployeeRow, monthKey, report?.hasSalary, reloadTick]);
+
+  const shortMonth = formatShortMonthYear(monthKey);
+  const shortMonthUpper = shortMonth.toUpperCase();
+  const isCurrentMonth = monthKey === currentMonth;
   const isCurrentOrFuture = monthKey >= currentMonth;
 
   const employmentType = report?.employmentType ?? profile?.employmentType ?? 'Trainee';
-  const tdsRatePct =
-    report?.deductionType === 'TDS' ? report.rate : DEFAULT_TDS_RATE_PCT;
-  const pfRatePct =
-    report?.deductionType === 'PF' ? report.rate : DEFAULT_PF_RATE_PCT;
+  const isTrainee = employmentType === 'Trainee';
+  const tdsRatePct = report?.deductionType === 'TDS' ? report.rate : DEFAULT_TDS_RATE_PCT;
+  const pfRatePct = report?.deductionType === 'PF' ? report.rate : DEFAULT_PF_RATE_PCT;
+  const dedRate = report?.rate ?? (isTrainee ? DEFAULT_TDS_RATE_PCT : DEFAULT_PF_RATE_PCT);
 
-  const splitWidths = useMemo(() => {
-    if (!report || !report.salary || report.salary <= 0) {
-      return { netPct: 100, dedPct: 0, lopPct: 0 };
-    }
-    const base = report.salary;
-    const netPct = Math.max(0, Math.min(100, Math.round((report.net / base) * 100)));
-    const lopPct = Math.max(0, Math.min(100, Math.round((report.lopAmount / base) * 100)));
-    const dedPct = Math.max(0, 100 - netPct - lopPct);
-    return { netPct, dedPct, lopPct };
-  }, [report]);
+  const payDaysBasis = report?.payDaysBasis ?? PAY_DAYS_BASIS;
+  const lopDays = report?.lopDays ?? 0;
+  const paidDays = report?.paidDays ?? Math.max(0, payDaysBasis - Math.min(payDaysBasis, lopDays));
+  const salaryAmount = report?.salary ?? 0;
+  const totalDeductions = (report?.lopAmount ?? 0) + (report?.deductionAmount ?? 0);
+
+  const earningLive = useMemo(() => {
+    if (!report?.hasSalary || !isCurrentMonth) return null;
+    return computeEarningLive({
+      today,
+      dayRate: report.dayRate,
+      lopDays: report.lopDays,
+      earned: report.earned,
+      payDaysBasis,
+    });
+  }, [report, isCurrentMonth, today, payDaysBasis]);
+
+  const waffle = useMemo(
+    () =>
+      computeWaffleCounts({
+        salary: salaryAmount,
+        deductionAmount: report?.deductionAmount ?? 0,
+        lopAmount: report?.lopAmount ?? 0,
+      }),
+    [salaryAmount, report?.deductionAmount, report?.lopAmount],
+  );
+
+  const lopDayCost = useMemo(() => {
+    if (!report?.hasSalary || salaryAmount <= 0) return 0;
+    return computeLopDayCost({
+      salary: salaryAmount,
+      employmentType: report.employmentType,
+      tdsRatePct,
+      pfRatePct,
+    });
+  }, [report?.hasSalary, report?.employmentType, salaryAmount, tdsRatePct, pfRatePct]);
+
+  const waffleSquares = useMemo(() => {
+    const arr: Array<'net' | 'ded' | 'lop'> = [];
+    for (let i = 0; i < waffle.netSquares; i += 1) arr.push('net');
+    for (let i = 0; i < waffle.dedSquares; i += 1) arr.push('ded');
+    for (let i = 0; i < waffle.lopSquares; i += 1) arr.push('lop');
+    return arr;
+  }, [waffle]);
+
+  const animatedNet = useAnimatedNumber(
+    report?.hasSalary ? report.net : 0,
+    `${monthKey}-${report?.net ?? 0}`,
+  );
+  const animatedBarPct = useAnimatedNumber(
+    earningLive ? Math.round(earningLive.percent) : 0,
+    `bar-${monthKey}-${earningLive ? Math.round(earningLive.percent) : 0}`,
+  );
 
   if (!profile || !hasEmployeeRow) {
     return (
-      <div className="ta-sal-page" data-testid="salary-no-employee">
-        <div className="ta-sal-topbar">
-          <Link to="/employee/profile" className="ta-sal-back" aria-label="Back to Profile">
-            <ChevronLeft size={20} aria-hidden="true" />
-          </Link>
-          <h1>Salary</h1>
+      <div className="ta-sal-dark" data-testid="salary-no-employee">
+        <div className="ta-sal-dark-inner">
+          <header className="ta-sd-header">
+            <Link to="/employee/profile" className="ta-sd-back" aria-label="Back to Profile">
+              <ChevronLeft size={20} aria-hidden="true" />
+            </Link>
+            <h1>Salary</h1>
+          </header>
+          <section className="ta-sd-empty-card">
+            <span className="ta-sd-empty-ico" aria-hidden="true">
+              <Wallet size={28} />
+            </span>
+            <h2>Salary unavailable</h2>
+            <p>Salary is only available for accounts linked to an employee record.</p>
+          </section>
         </div>
-        <section className="ta-sal-empty-card">
-          <span className="ta-sal-empty-ico" aria-hidden="true">
-            <Wallet size={28} />
-          </span>
-          <h2>Salary unavailable</h2>
-          <p>Salary is only available for accounts linked to an employee record.</p>
-        </section>
       </div>
     );
   }
 
-  const payDaysBasis = report?.payDaysBasis ?? PAY_DAYS_BASIS;
-  const paidDays = report
-    ? Math.max(
-        0,
-        Math.round((payDaysBasis - Math.min(payDaysBasis, Math.max(0, report.lopDays))) * 100) / 100,
-      )
-    : payDaysBasis;
-  const isTrainee = employmentType === 'Trainee';
-  const dedRate = report?.rate ?? (isTrainee ? DEFAULT_TDS_RATE_PCT : DEFAULT_PF_RATE_PCT);
+  const displayName = (report?.employeeName || profile.name || '').trim();
+  const displayCode = (report?.employeeCode || profile.employeeId || '').trim().toUpperCase();
+  const typePillText = report?.employmentType === 'Permanent' ? 'PERMANENT' : 'TRAINEE';
+  const dedLabel = report?.deductionType ?? (isTrainee ? 'TDS' : 'PF');
+  const dedWord = report?.deductionType ?? 'Deduction';
+  const hasNameOrCode = Boolean(displayName || displayCode);
 
   return (
-    <div className="ta-sal-page" data-testid="employee-salary-page">
-      <header className="ta-sal-topbar">
-        <Link to="/employee/profile" className="ta-sal-back" aria-label="Back to Profile">
-          <ChevronLeft size={20} aria-hidden="true" />
-        </Link>
-        <h1>Salary</h1>
-        {report?.hasSalary ? (
-          <button
-            type="button"
-            className="ta-sal-edit-btn"
-            onClick={() => setSheetOpen(true)}
-            data-testid="salary-edit-btn"
-          >
-            <Pencil size={13} aria-hidden="true" />
-            <span>Edit salary</span>
-          </button>
-        ) : (
-          <span className="ta-sal-topbar-spacer" aria-hidden="true" />
-        )}
-      </header>
-
-      {/* Month picker (cannot move into future months) */}
-      <div className="ta-sal-month-bar" role="group" aria-label="Select salary month">
-        <button
-          type="button"
-          className="ta-sal-month-arrow"
-          aria-label="Previous month"
-          onClick={() => setMonthKey((m) => addMonths(m, -1))}
-          data-testid="salary-prev-month"
-        >
-          <ChevronLeft size={18} aria-hidden="true" />
-        </button>
-        <div className="ta-sal-month-label">
-          <strong>{monthLabel}</strong>
-          {report && (
-            <StatusChip
-              label={report.isEstimate ? 'Estimate' : 'Closed'}
-              tone={report.isEstimate ? 'amber' : 'green'}
-            />
-          )}
-        </div>
-        <button
-          type="button"
-          className="ta-sal-month-arrow"
-          aria-label="Next month"
-          disabled={isCurrentOrFuture}
-          onClick={() => setMonthKey((m) => (m < currentMonth ? addMonths(m, 1) : m))}
-          data-testid="salary-next-month"
-        >
-          <ChevronRight size={18} aria-hidden="true" />
-        </button>
-      </div>
-
-      {loading ? (
-        <section className="ta-sal-card" aria-busy="true" aria-label="Loading salary report">
-          <SkeletonRows rows={4} />
-        </section>
-      ) : notEnabled ? (
-        <section className="ta-sal-empty-card" data-testid="salary-not-enabled">
-          <span className="ta-sal-empty-ico" aria-hidden="true">
-            <Lock size={26} />
-          </span>
-          <h2>{SALARY_NOT_ENABLED_MESSAGE}</h2>
-          <p>The salary module will be ready once the administrator finishes setup.</p>
-        </section>
-      ) : error ? (
-        <section className="ta-sal-card">
-          <InlineError message={error} onRetry={() => setReloadTick((n) => n + 1)} />
-        </section>
-      ) : !report || !report.hasSalary ? (
-        report?.isBeforeFirstSalary ? (
-          <section className="ta-sal-empty-card" data-testid="salary-before-first">
-            <span className="ta-sal-empty-ico" aria-hidden="true">
-              <Wallet size={28} />
-            </span>
-            <h2>No salary for this month</h2>
-            <p>
-              {report.firstEffectiveFrom
-                ? `Your salary starts from ${formatSalaryMonthLabel(report.firstEffectiveFrom.slice(0, 7))}.`
-                : 'Add a salary for this month to view its estimate.'}
-            </p>
+    <div className="ta-sal-dark" data-testid="employee-salary-page">
+      <div className="ta-sal-dark-inner">
+        {/* 1) HEADER */}
+        <header className="ta-sd-header">
+          <Link to="/employee/profile" className="ta-sd-back" aria-label="Back to Profile">
+            <ChevronLeft size={20} aria-hidden="true" />
+          </Link>
+          <h1>Salary</h1>
+          <div className="ta-sd-month-pill" role="group" aria-label="Select salary month">
             <button
               type="button"
-              className="m-pill-btn primary ta-sal-cta"
-              onClick={() => setSheetOpen(true)}
-              data-testid="salary-add-btn"
+              className="ta-sd-month-btn"
+              aria-label="Previous month"
+              onClick={() => setMonthKey((m) => addMonths(m, -1))}
+              data-testid="salary-prev-month"
             >
-              Add salary
+              <ChevronLeft size={16} aria-hidden="true" />
             </button>
-          </section>
-        ) : (
-          <section className="ta-sal-empty-card" data-testid="salary-empty-state">
-            <span className="ta-sal-empty-ico is-green" aria-hidden="true">
-              <Wallet size={30} />
-            </span>
-            <h2>Add your monthly salary</h2>
-            <p>
-              See your live net pay estimate, Loss of Pay deductions, and{' '}
-              {isTrainee ? `TDS (${dedRate}%)` : `PF (${dedRate}%)`} breakdown for every month.
-            </p>
+            <span className="ta-sd-month-text">{shortMonth}</span>
             <button
               type="button"
-              className="m-pill-btn primary ta-sal-cta"
-              onClick={() => setSheetOpen(true)}
-              data-testid="salary-add-btn"
+              className="ta-sd-month-btn"
+              aria-label="Next month"
+              disabled={isCurrentOrFuture}
+              onClick={() => setMonthKey((m) => (m < currentMonth ? addMonths(m, 1) : m))}
+              data-testid="salary-next-month"
             >
-              Add salary
+              <ChevronRight size={16} aria-hidden="true" />
             </button>
-            <div className="ta-sal-privacy-note">
-              <Lock size={13} aria-hidden="true" />
-              <span>Only you can edit your salary. Admins have view-only access.</span>
+          </div>
+        </header>
+
+        {/* STATES */}
+        {loading ? (
+          <div className="ta-sd-stack" aria-busy="true" aria-label="Loading salary report" data-testid="salary-loading-skeleton">
+            <div className="ta-sd-skel ta-sd-skel-hero" />
+            <div className="ta-sd-skel ta-sd-skel-live" />
+            <div className="ta-sd-tiles-row">
+              <div className="ta-sd-skel ta-sd-skel-tile" />
+              <div className="ta-sd-skel ta-sd-skel-tile" />
+              <div className="ta-sd-skel ta-sd-skel-tile" />
             </div>
+            <div className="ta-sd-skel ta-sd-skel-card" />
+          </div>
+        ) : notEnabled ? (
+          <section className="ta-sd-empty-card" data-testid="salary-not-enabled">
+            <span className="ta-sd-empty-ico" aria-hidden="true">
+              <Lock size={26} />
+            </span>
+            <h2>{SALARY_NOT_ENABLED_MESSAGE}</h2>
+            <p>The salary module will be ready once the administrator finishes setup.</p>
           </section>
-        )
-      ) : (
-        <div className="ta-sal-stack" data-testid="salary-report-view">
-          {/* Net pay hero card with split bar and legend */}
-          <section className="ta-sal-hero-card" aria-label="Net pay summary">
-            <div className="ta-sal-hero-top">
-              <span className="ta-sal-hero-eyebrow">
-                {report.isEstimate ? 'Estimated net pay' : 'Net pay'}
-              </span>
-              <span className={`ta-sal-type-pill ${report.deductionType === 'TDS' ? 'is-tds' : 'is-pf'}`}>
-                {report.employmentType === 'Trainee' ? 'Trainee · TDS' : 'Employee · PF'}
-              </span>
-            </div>
-
-            <div className="ta-sal-hero-amount" data-testid="salary-net-amount">
-              {formatInr(report.net)}
-            </div>
-            <div className="ta-sal-hero-sub">
-              out of {formatInr(report.salary ?? 0)} monthly salary
-            </div>
-
-            <div className="ta-sal-split-bar" aria-label="Salary split bar">
-              <span className="is-net" style={{ width: `${splitWidths.netPct}%` }} />
-              {splitWidths.dedPct > 0 && (
-                <span className="is-ded" style={{ width: `${splitWidths.dedPct}%` }} />
-              )}
-              {splitWidths.lopPct > 0 && (
-                <span className="is-lop" style={{ width: `${splitWidths.lopPct}%` }} />
-              )}
-            </div>
-
-            <div className="ta-sal-legend">
-              <span>
-                <i className="is-net" aria-hidden="true" />
-                Net {formatInr(report.net)}
-              </span>
-              <span>
-                <i className="is-ded" aria-hidden="true" />
-                {report.deductionType} {formatInr(report.deductionAmount)}
-              </span>
-              <span>
-                <i className="is-lop" aria-hidden="true" />
-                LOP {formatInr(report.lopAmount)}
-              </span>
-            </div>
+        ) : error ? (
+          <section className="ta-sd-empty-card ta-sd-error-card" role="alert" data-testid="salary-error-state">
+            <span className="ta-sd-empty-ico is-red" aria-hidden="true">
+              <CalendarX2 size={26} />
+            </span>
+            <h2>Could not load salary</h2>
+            <p>{error}</p>
+            <button
+              type="button"
+              className="ta-sd-btn-primary"
+              onClick={() => setReloadTick((n) => n + 1)}
+              data-testid="salary-retry-btn"
+            >
+              Retry
+            </button>
           </section>
-
-          {/* 3 day tiles */}
-          <section className="ta-sal-days-grid" aria-label="Month day summary">
-            <div className="ta-sal-day-tile">
-              <span>Pay days</span>
-              <strong>{payDaysBasis}</strong>
-              <small>days</small>
-            </div>
-            <div className="ta-sal-day-tile is-paid">
-              <span>Paid days</span>
-              <strong>{fmtDays(paidDays)}</strong>
-              <small>days</small>
-            </div>
-            <div className={`ta-sal-day-tile${report.lopDays > 0 ? ' is-lop' : ''}`}>
-              <span>LOP days</span>
-              <strong>{fmtDays(report.lopDays)}</strong>
-              <small>days</small>
-            </div>
-          </section>
-
-          {/* Deductions section */}
-          <div className="m-section-label">DEDUCTIONS</div>
-          <section className="ta-sal-stack-tight" aria-label="Deductions">
-            <div className="ta-sal-ded-card" data-testid="salary-lop-card">
-              <div className="ta-sal-ded-head">
-                <div>
-                  <strong>Loss of pay (LOP)</strong>
-                  <span>
-                    {formatInr(report.salary ?? 0)} ÷ {payDaysBasis} days = {formatInrDecimal(report.dayRate)}/day
-                  </span>
-                  <span>
-                    {fmtDays(report.lopDays)} {report.lopDays === 1 ? 'day' : 'days'} × {formatInrDecimal(report.dayRate)}/day
-                  </span>
-                </div>
-                <strong className="ta-sal-ded-amt is-lop">{formatDeductionInr(report.lopAmount)}</strong>
-              </div>
-              <p className="ta-sal-calc-note">
-                Full month present = full salary. Sundays and holidays are paid.
+        ) : !report || !report.hasSalary ? (
+          report?.isBeforeFirstSalary ? (
+            <section className="ta-sd-empty-card" data-testid="salary-before-first">
+              <span className="ta-sd-empty-ico" aria-hidden="true">
+                <Wallet size={28} />
+              </span>
+              <h2>No salary for this month</h2>
+              <p>
+                {report.firstEffectiveFrom
+                  ? `Your salary starts from ${formatSalaryMonthLabel(report.firstEffectiveFrom.slice(0, 7))}.`
+                  : 'Add a salary for this month to view your pay card.'}
               </p>
-              <Link
-                to={`/employee/attendance?month=${monthKey}`}
-                className="ta-sal-day-link"
-                data-testid="salary-see-day-by-day"
+              <button
+                type="button"
+                className="ta-sd-btn-primary"
+                onClick={() => setSheetOpen(true)}
+                data-testid="salary-add-btn"
               >
-                <span>See day by day</span>
-                <ChevronRight size={15} aria-hidden="true" />
-              </Link>
-            </div>
+                Add salary
+              </button>
+              <p className="ta-sd-privacy-note">
+                <Lock size={13} aria-hidden="true" />
+                <span>Only you and your admin can see this page</span>
+              </p>
+            </section>
+          ) : (
+            <section className="ta-sd-empty-card" data-testid="salary-empty-state">
+              <span className="ta-sd-empty-ico is-green" aria-hidden="true">
+                <Wallet size={30} />
+              </span>
+              <h2>Add your monthly salary</h2>
+              <p>
+                See your live take-home pay card, Loss of Pay deductions, and{' '}
+                {isTrainee ? `TDS (${dedRate}%)` : `PF (${dedRate}%)`} breakdown for every month.
+              </p>
+              <button
+                type="button"
+                className="ta-sd-btn-primary"
+                onClick={() => setSheetOpen(true)}
+                data-testid="salary-add-btn"
+              >
+                Add salary
+              </button>
+              <p className="ta-sd-privacy-note">
+                <Lock size={13} aria-hidden="true" />
+                <span>Only you and your admin can see this page</span>
+              </p>
+            </section>
+          )
+        ) : (
+          <div className="ta-sd-stack" data-testid="salary-report-view">
+            {/* 2) PAY CARD (HERO) */}
+            <section className="ta-sd-paycard" aria-label="TeamAttend Pay Card">
+              <span className="ta-sd-pc-circle is-one" aria-hidden="true" />
+              <span className="ta-sd-pc-circle is-two" aria-hidden="true" />
+              <span className="ta-sd-pc-streak" aria-hidden="true" />
 
-            <div className="ta-sal-ded-card" data-testid="salary-tax-card">
-              <div className="ta-sal-ded-head">
-                <div>
-                  <span className="ta-sal-ded-title-row">
-                    <strong>{report.deductionType ?? 'No deduction'} {report.deductionType ? `(${report.rate}%)` : ''}</strong>
-                    {report.deductionType && (
-                      <span className={`ta-sal-mini-chip ${report.deductionType === 'TDS' ? 'is-tds' : 'is-pf'}`}>
-                        {report.employmentType === 'Trainee' ? 'Trainee' : 'Employee'}
-                      </span>
-                    )}
+              <div className="ta-sd-pc-top">
+                <span className="ta-sd-pc-brand">TEAMATTEND PAY</span>
+                <span className="ta-sd-pc-type">{typePillText}</span>
+              </div>
+
+              <div className="ta-sd-pc-chip" aria-hidden="true" />
+
+              <div className="ta-sd-pc-mid">
+                <span className="ta-sd-pc-label">TAKE-HOME · {shortMonthUpper}</span>
+                <strong className="ta-sd-pc-net" data-testid="salary-net-amount">
+                  {formatInr(animatedNet)}
+                </strong>
+              </div>
+
+              <div className="ta-sd-pc-bottom">
+                {hasNameOrCode ? (
+                  <div className="ta-sd-pc-holder">
+                    {displayName && <strong>{displayName.toUpperCase()}</strong>}
+                    {displayCode && <span>{displayCode}</span>}
+                  </div>
+                ) : (
+                  <span />
+                )}
+                {salaryAmount > 0 && (
+                  <div className="ta-sd-pc-gross">
+                    <span>SALARY</span>
+                    <strong>{formatInr(salaryAmount)}</strong>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* 3) EARNING LIVE CARD (current month only) */}
+            {earningLive && (
+              <section className="ta-sd-card ta-sd-live-card" aria-label="Earning live estimate" data-testid="salary-earning-live">
+                <div className="ta-sd-live-head">
+                  <strong>Earning live</strong>
+                  <span className="ta-sd-live-pill">
+                    <span className="ta-sd-live-dot" aria-hidden="true" />
+                    <span>LIVE</span>
                   </span>
+                </div>
+
+                <div className="ta-sd-live-figure">
+                  <strong>{formatInr(earningLive.earnedSoFar)}</strong>
+                  <span>earned so far</span>
+                </div>
+
+                <div
+                  className="ta-sd-live-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(earningLive.percent)}
+                  aria-label="Estimated earnings so far this month"
+                >
+                  <div
+                    className="ta-sd-live-fill"
+                    style={{ width: `${Math.max(4, Math.min(100, animatedBarPct))}%` }}
+                  >
+                    <span className="ta-sd-live-coin" aria-hidden="true">₹</span>
+                  </div>
+                </div>
+
+                <div className="ta-sd-live-foot">
+                  <span>{earningLive.elapsed} of {earningLive.payDaysBasis} pay days</span>
                   <span>
-                    {report.deductionType
-                      ? `Calculated on earned pay (${formatInr(report.earned)})`
-                      : 'No deduction applies to this employee type.'}
+                    {earningLive.daysRemaining} {earningLive.daysRemaining === 1 ? 'day' : 'days'} · {formatInr(earningLive.remaining)} to go
                   </span>
                 </div>
-                <strong className="ta-sal-ded-amt is-ded">{formatDeductionInr(report.deductionAmount)}</strong>
-              </div>
-            </div>
-          </section>
+              </section>
+            )}
 
-          {/* Where your pay goes ladder */}
-          <section className="ta-sal-card" aria-label="Where your pay goes" data-testid="salary-ladder">
-            <strong className="ta-sal-card-title">Where your pay goes</strong>
-            <div className="ta-sal-ladder">
-              <div className="ta-sal-ladder-row">
-                <span>Monthly salary</span>
-                <strong>{formatInr(report.salary ?? 0)}</strong>
+            {/* 4) THREE TILES */}
+            <section className="ta-sd-tiles-row" aria-label="Pay summary metrics">
+              <div className="ta-sd-tile">
+                <span className="ta-sd-tile-label">Paid days</span>
+                <strong className="ta-sd-tile-value">{fmtDays(paidDays)}</strong>
+                <span className={`ta-sd-tile-sub${lopDays > 0 ? ' is-red' : ' is-green'}`}>
+                  / {payDaysBasis} · {lopDays > 0 ? `${fmtDays(lopDays)} LOP ${lopDays === 1 ? 'day' : 'days'}` : 'no LOP'}
+                </span>
               </div>
-              <div className="ta-sal-ladder-row is-sub">
-                <span>Less: Loss of pay ({fmtDays(report.lopDays)}d)</span>
-                <strong className="is-lop">{formatDeductionInr(report.lopAmount)}</strong>
-              </div>
-              <div className="ta-sal-ladder-row is-subtotal">
-                <span>Earned pay</span>
-                <strong>{formatInr(report.earned)}</strong>
-              </div>
-              <div className="ta-sal-ladder-row is-sub">
-                <span>Less: {report.deductionType ?? 'Deduction'}{report.deductionType ? ` (${report.rate}%)` : ''}</span>
-                <strong className="is-ded">{formatDeductionInr(report.deductionAmount)}</strong>
-              </div>
-              <div className="ta-sal-ladder-row is-total">
-                <span>{report.isEstimate ? 'Estimated net pay' : 'Net pay'}</span>
-                <strong>{formatInr(report.net)}</strong>
-              </div>
-            </div>
-          </section>
 
-          {/* How it is calculated */}
-          <section className="ta-sal-card">
-            <button
-              type="button"
-              className="ta-pf-calc-toggle"
-              aria-expanded={calcOpen}
-              aria-controls="ta-sal-calc-panel"
-              onClick={() => setCalcOpen((v) => !v)}
-              data-testid="salary-calc-toggle"
-            >
-              <span>How it is calculated</span>
-              <ChevronDown size={16} className={calcOpen ? 'is-open' : undefined} aria-hidden="true" />
-            </button>
+              <div className="ta-sd-tile">
+                <span className="ta-sd-tile-label">Per day</span>
+                <strong className="ta-sd-tile-value is-sm">{formatInrDecimal(report.dayRate)}</strong>
+                <span className="ta-sd-tile-sub">salary ÷ {payDaysBasis}</span>
+              </div>
 
-            {calcOpen && (
-              <div id="ta-sal-calc-panel" className="ta-pf-calc-details">
-                <div className="ta-pf-calc-row">
-                  <span>One day pay</span>
-                  <strong>{formatInr(report.salary ?? 0)} ÷ {payDaysBasis} days</strong>
-                </div>
-                <div className="ta-pf-calc-row">
-                  <span>LOP deduction</span>
-                  <strong>round(day pay × {fmtDays(Math.min(payDaysBasis, report.lopDays))})</strong>
-                </div>
-                <div className="ta-pf-calc-row">
-                  <span>Earned pay</span>
-                  <strong>salary − LOP</strong>
-                </div>
-                <div className="ta-pf-calc-row">
-                  <span>{report.deductionType ?? 'Deduction'}</span>
-                  <strong>
-                    {report.deductionType ? `round(${report.rate}% × earned pay)` : formatInr(0)}
+              <div className={`ta-sd-tile${streakCount > 0 ? ' is-amber' : ''}`} data-testid="salary-streak-tile">
+                <span className="ta-sd-tile-label">
+                  {streakCount > 0 && <Flame size={12} aria-hidden="true" />}
+                  Streak
+                </span>
+                <strong className="ta-sd-tile-value">
+                  {streakCount > 0 ? `${streakCount} mo` : '0'}
+                </strong>
+                <span className="ta-sd-tile-sub">
+                  {streakCount > 0 ? 'no LOP, keep going' : 'start this month'}
+                </span>
+              </div>
+            </section>
+
+            {/* 5) WHERE EVERY ₹100 GOES */}
+            <section className="ta-sd-card" aria-label="Where every 100 rupees goes" data-testid="salary-waffle-card">
+              <div className="ta-sd-card-head">
+                <strong>Where every ₹100 goes</strong>
+                <span className="ta-sd-card-sub">Each square is ₹1 out of every ₹100 you earn</span>
+              </div>
+
+              <p className="sr-only">
+                Out of every 100 rupees earned: {waffle.netSquares} rupees go to you, {waffle.dedSquares} rupees go to {dedLabel}, and {waffle.lopSquares} rupees go to LOP.
+              </p>
+
+              <div className="ta-sd-waffle" aria-hidden="true">
+                {waffleSquares.map((kind, idx) => (
+                  <span key={idx} className={`ta-sd-sq is-${kind}`} />
+                ))}
+              </div>
+
+              <div className="ta-sd-waffle-legend">
+                <span>
+                  <i className="is-net" aria-hidden="true" />
+                  ₹{waffle.netSquares} to you
+                </span>
+                <span>
+                  <i className="is-ded" aria-hidden="true" />
+                  ₹{waffle.dedSquares} {dedLabel}
+                </span>
+                <span>
+                  <i className="is-lop" aria-hidden="true" />
+                  ₹{waffle.lopSquares} LOP
+                </span>
+              </div>
+            </section>
+
+            {/* 6) DEDUCTIONS */}
+            <section className="ta-sd-card" aria-label="Deductions" data-testid="salary-deductions-card">
+              <div className="ta-sd-ded-head">
+                <strong>Deductions</strong>
+                <strong className={totalDeductions > 0 ? 'is-red' : 'is-muted'}>
+                  {formatDeductionInr(totalDeductions)}
+                </strong>
+              </div>
+
+              <div className="ta-sd-ded-list">
+                <Link
+                  to={`/employee/attendance?month=${monthKey}`}
+                  className="ta-sd-ded-row is-link"
+                  data-testid="salary-see-day-by-day"
+                >
+                  <span className="ta-sd-ded-ico is-red" aria-hidden="true">
+                    <CalendarX2 size={16} />
+                  </span>
+                  <div className="ta-sd-ded-copy">
+                    <strong>Loss of pay</strong>
+                    <span>
+                      {fmtDays(lopDays)} {lopDays === 1 ? 'day' : 'days'} × {formatInrDecimal(report.dayRate)}
+                    </span>
+                  </div>
+                  <strong className={`ta-sd-ded-val${report.lopAmount > 0 ? ' is-red' : ''}`}>
+                    {formatDeductionInr(report.lopAmount)}
+                  </strong>
+                </Link>
+
+                <div className="ta-sd-ded-row" data-testid="salary-tax-row">
+                  <span className="ta-sd-ded-ico is-amber" aria-hidden="true">
+                    <Percent size={16} />
+                  </span>
+                  <div className="ta-sd-ded-copy">
+                    <strong>
+                      {report.deductionType ? `${report.deductionType} · ${report.rate}%` : 'No deduction'}
+                    </strong>
+                    <span>
+                      {report.deductionType
+                        ? `On earned pay ${formatInr(report.earned)}`
+                        : 'No deduction applies'}
+                    </span>
+                  </div>
+                  <strong className={`ta-sd-ded-val${report.deductionAmount > 0 ? ' is-amber' : ''}`}>
+                    {formatDeductionInr(report.deductionAmount)}
                   </strong>
                 </div>
-                <p className="ta-sal-calc-note">
-                  Full month present = full salary. Sundays and holidays are paid. Rounded to whole rupees (half up). Late penalties affect leave balance, not salary.
-                </p>
               </div>
-            )}
-          </section>
+            </section>
 
-          {/* Payslip button (disabled — no PDF generation) */}
-          <button
-            type="button"
-            className="m-pill-btn ta-sal-payslip-btn"
-            disabled
-            aria-disabled="true"
-            data-testid="salary-payslip-disabled"
-          >
-            <Download size={16} aria-hidden="true" />
-            <span>Payslip · Coming soon</span>
-          </button>
-        </div>
-      )}
+            {/* 7) TIP CARD */}
+            {salaryAmount > 0 && lopDayCost > 0 && (
+              <section className="ta-sd-tip-card" aria-label="Salary tip" data-testid="salary-tip-card">
+                <span className="ta-sd-tip-ico" aria-hidden="true">
+                  <Lightbulb size={18} />
+                </span>
+                <div>
+                  <strong>Every LOP day costs about {formatInr(lopDayCost)}</strong>
+                  <span>Use your leave balance first to stay fully paid.</span>
+                </div>
+              </section>
+            )}
+
+            {/* 8) PAYSLIP CARD (cream receipt with zig-zag bottom edge) */}
+            <section className="ta-sd-slip-wrap" aria-label={`Pay slip for ${shortMonth}`} data-testid="salary-payslip-card">
+              <div className="ta-sd-slip">
+                {report.isEstimate && (
+                  <span className="ta-sd-slip-stamp" data-testid="salary-estimate-stamp">
+                    ESTIMATE
+                  </span>
+                )}
+
+                <div className="ta-sd-slip-head">
+                  <strong>PAY SLIP · {shortMonthUpper}</strong>
+                  <span>
+                    {[displayName, displayCode, typePillText].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+
+                <div className="ta-sd-slip-rule" aria-hidden="true" />
+
+                <div className="ta-sd-slip-rows">
+                  <div className="ta-sd-slip-row">
+                    <span>Monthly salary</span>
+                    <span>{formatInr(salaryAmount)}</span>
+                  </div>
+                  <div className="ta-sd-slip-row">
+                    <span>Loss of pay ({fmtDays(lopDays)} d)</span>
+                    <span className={report.lopAmount > 0 ? 'is-slip-red' : undefined}>
+                      {formatDeductionInr(report.lopAmount)}
+                    </span>
+                  </div>
+                  <div className="ta-sd-slip-row is-bold">
+                    <span>Earned pay</span>
+                    <span>{formatInr(report.earned)}</span>
+                  </div>
+                  <div className="ta-sd-slip-row">
+                    <span>{report.deductionType ? `${report.deductionType} ${report.rate}%` : 'Deduction'}</span>
+                    <span className={report.deductionAmount > 0 ? 'is-slip-red' : undefined}>
+                      {formatDeductionInr(report.deductionAmount)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="ta-sd-slip-rule" aria-hidden="true" />
+
+                <div className="ta-sd-slip-net">
+                  <span>NET PAY</span>
+                  <strong>{formatInr(report.net)}</strong>
+                </div>
+              </div>
+              <div className="ta-sd-slip-zigzag" aria-hidden="true" />
+            </section>
+
+            {/* 9) HOW IT IS CALCULATED */}
+            <section className="ta-sd-card" aria-label="How it is calculated" data-testid="salary-how-calculated">
+              <strong className="ta-sd-calc-title">How it is calculated</strong>
+              <div className="ta-sd-calc-lines">
+                <div>
+                  <span>Per day</span>
+                  <span>{formatInr(salaryAmount)} ÷ {payDaysBasis} = {formatInrDecimal(report.dayRate)}</span>
+                </div>
+                <div>
+                  <span>LOP</span>
+                  <span>{fmtDays(lopDays)} × {formatInrDecimal(report.dayRate)} = {formatInr(report.lopAmount)}</span>
+                </div>
+                {report.lopAmount > 0 && (
+                  <div>
+                    <span>Earned</span>
+                    <span>{formatInr(salaryAmount)} − {formatInr(report.lopAmount)} = {formatInr(report.earned)}</span>
+                  </div>
+                )}
+                <div>
+                  <span>{dedWord}</span>
+                  <span>
+                    {report.deductionType
+                      ? `${report.rate}% of ${formatInr(report.earned)} = ${formatInr(report.deductionAmount)}`
+                      : formatInr(0)}
+                  </span>
+                </div>
+                <div className="is-net">
+                  <span>Net</span>
+                  <span>{formatInr(report.earned)} − {formatInr(report.deductionAmount)} = {formatInr(report.net)}</span>
+                </div>
+              </div>
+              <p className="ta-sd-calc-note">
+                Earning live is an estimate based on today&apos;s date. Sundays and holidays are paid.
+              </p>
+            </section>
+
+            {/* 10) BUTTONS */}
+            <div className="ta-sd-actions">
+              <button
+                type="button"
+                className="ta-sd-btn-edit"
+                onClick={() => setSheetOpen(true)}
+                data-testid="salary-edit-btn"
+              >
+                <Pencil size={15} aria-hidden="true" />
+                <span>Edit salary</span>
+              </button>
+              <button
+                type="button"
+                className="ta-sd-btn-soon"
+                disabled
+                aria-disabled="true"
+                data-testid="salary-payslip-disabled"
+              >
+                <Download size={15} aria-hidden="true" />
+                <span>Payslip · Soon</span>
+              </button>
+            </div>
+
+            <p className="ta-sd-privacy-note">
+              <Lock size={13} aria-hidden="true" />
+              <span>Only you and your admin can see this page</span>
+            </p>
+          </div>
+        )}
+      </div>
 
       <AddSalarySheet
         open={sheetOpen}
@@ -456,6 +702,7 @@ export default function EmployeeSalaryPage() {
         previewWorkingDays={PAY_DAYS_BASIS}
         onSaved={(savedMonth) => {
           setSheetOpen(false);
+          streakCacheRef.current.clear();
           if (savedMonth !== monthKey) {
             setMonthKey(savedMonth);
           } else {

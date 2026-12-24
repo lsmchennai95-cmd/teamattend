@@ -6,6 +6,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { AddSalarySheet } from '@/features/salary/components/AddSalarySheet';
 import {
+  computeEarningLive,
+  computeLopDayCost,
+  computeNoLopStreak,
+  computeWaffleCounts,
+  fetchNoLopStreak,
+  formatShortMonthYear,
+} from '@/features/salary/utils/salaryDisplayHelpers';
+import {
   computeSalaryBreakdown,
   filterAdminSalaryRows,
   formatDeductionInr,
@@ -393,7 +401,7 @@ describe('Salary UI — Add sheet, 30-day tiles, Profile tile & Admin view-only 
     expect(adminSrc).not.toContain('Edit salary');
   });
 
-  it('uses Pay days / Paid days / LOP days tiles and fixed 30-day note in EmployeeSalaryPage', () => {
+  it('renders dark pay-card UI, hides raw errors, and avoids storage/console logging in EmployeeSalaryPage', () => {
     const profileSrc = readFileSync(
       resolve(process.cwd(), 'src/features/employees/pages/EmployeeProfileSettingsPage.tsx'),
       'utf8',
@@ -407,12 +415,161 @@ describe('Salary UI — Add sheet, 30-day tiles, Profile tile & Admin view-only 
       resolve(process.cwd(), 'src/features/salary/pages/EmployeeSalaryPage.tsx'),
       'utf8',
     );
-    expect(empSalSrc).toContain('Pay days');
-    expect(empSalSrc).toContain('Paid days');
-    expect(empSalSrc).toContain('LOP days');
-    expect(empSalSrc).toContain('Full month present = full salary. Sundays and holidays are paid.');
-    expect(empSalSrc).toContain('formatDeductionInr(');
-    expect(empSalSrc).toContain('formatInrDecimal(');
-    expect(empSalSrc).toContain('salary-payslip-disabled');
+    const empSalCode = empSalSrc
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    expect(empSalCode).toContain('ta-sal-dark');
+    expect(empSalCode).toContain('TEAMATTEND PAY');
+    expect(empSalCode).toContain('Earning live');
+    expect(empSalCode).toContain('Where every ₹100 goes');
+    expect(empSalCode).toContain('salary-waffle-card');
+    expect(empSalCode).toContain('aria-hidden="true"');
+    expect(empSalCode).toContain('sr-only');
+    expect(empSalCode).toContain('Every LOP day costs about');
+    expect(empSalCode).toContain('PAY SLIP');
+    expect(empSalCode).toContain('report.isEstimate && (');
+    expect(empSalCode).toContain('ESTIMATE');
+    expect(empSalCode).toContain('How it is calculated');
+    expect(empSalCode).toContain("Earning live is an estimate based on today&apos;s date.");
+    expect(empSalCode).toContain('Only you and your admin can see this page');
+    expect(empSalCode).toContain('Payslip · Soon');
+    expect(empSalCode).toContain('formatDeductionInr(');
+    expect(empSalCode).toContain('formatInrDecimal(');
+    expect(empSalCode).toContain('salary-payslip-disabled');
+    expect(empSalCode).not.toContain('localStorage');
+    expect(empSalCode).not.toContain('sessionStorage');
+    expect(empSalCode).not.toContain('console.');
+    expect(empSalCode).not.toContain('err.message');
+  });
+});
+
+describe('Salary dark pay-card pure display helpers', () => {
+  it('formats short month labels', () => {
+    expect(formatShortMonthYear('2026-12')).toBe('Dec 2026');
+    expect(formatShortMonthYear('2027-01')).toBe('Jan 2027');
+  });
+
+  it('computes waffle counts that always sum to 100', () => {
+    expect(
+      computeWaffleCounts({ salary: 27500, deductionAmount: 550, lopAmount: 0 }),
+    ).toEqual({ netSquares: 98, dedSquares: 2, lopSquares: 0 });
+
+    const pfLop = computeWaffleCounts({ salary: 25000, deductionAmount: 2900, lopAmount: 833 });
+    expect(pfLop.netSquares + pfLop.dedSquares + pfLop.lopSquares).toBe(100);
+    expect(pfLop).toEqual({ netSquares: 85, dedSquares: 12, lopSquares: 3 });
+
+    const overflow = computeWaffleCounts({ salary: 1000, deductionAmount: 600, lopAmount: 600 });
+    expect(overflow.netSquares).toBeGreaterThanOrEqual(0);
+    expect(overflow.netSquares + overflow.dedSquares + overflow.lopSquares).toBe(100);
+
+    expect(
+      computeWaffleCounts({ salary: 0, deductionAmount: 0, lopAmount: 0 }),
+    ).toEqual({ netSquares: 100, dedSquares: 0, lopSquares: 0 });
+  });
+
+  it('computes Earning live for day 1, mid month, day 30, with LOP, and caps at earned', () => {
+    const day1 = computeEarningLive({
+      today: '2026-12-01',
+      dayRate: 916.67,
+      lopDays: 0,
+      earned: 27500,
+    });
+    expect(day1.elapsed).toBe(1);
+    expect(day1.daysRemaining).toBe(29);
+    expect(day1.earnedSoFar).toBe(917);
+    expect(day1.remaining).toBe(26583);
+
+    const mid = computeEarningLive({
+      today: '2026-12-24',
+      dayRate: 916.67,
+      lopDays: 0,
+      earned: 27500,
+    });
+    expect(mid.elapsed).toBe(24);
+    expect(mid.daysRemaining).toBe(6);
+    expect(mid.earnedSoFar).toBe(22000);
+    expect(mid.remaining).toBe(5500);
+    expect(Math.round(mid.percent)).toBe(80);
+
+    // Day 31 clamps elapsed to 30 and caps earnedSoFar at earned
+    const end = computeEarningLive({
+      today: '2026-12-31',
+      dayRate: 916.67,
+      lopDays: 0,
+      earned: 27500,
+    });
+    expect(end.elapsed).toBe(30);
+    expect(end.daysRemaining).toBe(0);
+    expect(end.earnedSoFar).toBe(27500);
+    expect(end.remaining).toBe(0);
+    expect(end.percent).toBe(100);
+
+    // With LOP > 0
+    const withLop = computeEarningLive({
+      today: '2026-12-15',
+      dayRate: 833.33,
+      lopDays: 2,
+      earned: 23333,
+    });
+    expect(withLop.elapsed).toBe(15);
+    expect(withLop.earnedSoFar).toBe(10833); // round(833.33 * 13)
+    expect(withLop.remaining).toBe(12500);
+
+    // LOP greater than elapsed never goes negative
+    const heavyLop = computeEarningLive({
+      today: '2026-12-02',
+      dayRate: 833.33,
+      lopDays: 5,
+      earned: 20833,
+    });
+    expect(heavyLop.earnedSoFar).toBe(0);
+    expect(heavyLop.remaining).toBe(20833);
+  });
+
+  it('computes 1 LOP day take-home cost for Trainee and Permanent', () => {
+    // 27,500 Trainee (TDS 2%): 26,950 - 26,051 = 899
+    expect(computeLopDayCost({ salary: 27500, employmentType: 'Trainee' })).toBe(899);
+    // 25,000 Permanent (PF 12%): 22,000 - 21,267 = 733
+    expect(computeLopDayCost({ salary: 25000, employmentType: 'Permanent' })).toBe(733);
+    expect(computeLopDayCost({ salary: 0, employmentType: 'Trainee' })).toBe(0);
+  });
+
+  it('counts consecutive 0-LOP months up to 6 and stops at missing, LOP > 0, or error', async () => {
+    expect(
+      computeNoLopStreak([
+        { hasSalary: true, lopDays: 0 },
+        { hasSalary: true, lopDays: 0 },
+        { hasSalary: false, lopDays: 0 },
+        { hasSalary: true, lopDays: 0 },
+      ]),
+    ).toBe(2);
+
+    expect(
+      computeNoLopStreak([
+        { hasSalary: true, lopDays: 0 },
+        { hasSalary: true, lopDays: 1 },
+        { hasSalary: true, lopDays: 0 },
+      ]),
+    ).toBe(1);
+
+    expect(
+      computeNoLopStreak(
+        Array.from({ length: 8 }, () => ({ hasSalary: true, lopDays: 0 })),
+      ),
+    ).toBe(6);
+
+    const cache = new Map<string, { hasSalary: boolean; lopDays: number } | null>();
+    const fetchMock = vi.fn(async (m: string) => {
+      if (m === '2026-10') return { hasSalary: false, lopDays: 0 };
+      if (m === '2026-09') throw new Error('network');
+      return { hasSalary: true, lopDays: 0 };
+    });
+
+    // For 2026-12: checks 11 (ok), 10 (missing -> stop!), 09 (err) => streak 1
+    expect(await fetchNoLopStreak('2026-12', fetchMock, cache)).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    // Second call hits in-memory cache
+    expect(await fetchNoLopStreak('2026-12', fetchMock, cache)).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 });
