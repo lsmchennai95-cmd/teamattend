@@ -134,16 +134,16 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
     expect(component).toContain('This Month Summary');
     expect(component).toContain('Total Working Days:');
     expect(component).toContain('Upcoming Holidays');
-    expect(component).toContain('Present + half day leave');
+    expect(component).toContain('Half day');
+    expect(component).toContain('Half LOP');
     expect(component).toContain('Late + half day leave');
-    expect(component).toContain('Half day present only');
+    expect(component).toContain('Needs review');
     expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
     expect(css).not.toContain('38bdf8');
     expect(component).toContain('LOP');
     expect(component).toContain('Holiday');
     expect(component).toContain('Sunday (off)');
     expect(component).toContain('Today (ring)');
-    expect(component).toContain('Absent (outlined)');
     expect(component).toContain("if (day.isToday) parts.push('Today');");
 
     expect(css).toContain('linear-gradient(180deg, #e3f8ec, #c7f0d8)');
@@ -177,9 +177,10 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
       { swatchClass: 'sq-present', label: 'Present' },
       { swatchClass: 'sq-late', label: 'Late' },
       { swatchClass: 'sq-leave', label: 'Leave' },
-      { swatchClass: 'sq-half-day', label: 'Present + half day leave' },
+      { swatchClass: 'sq-half-day', label: 'Half day' },
+      { swatchClass: 'sq-half-day-lop', label: 'Half LOP' },
       { swatchClass: 'sq-late-half-day', label: 'Late + half day leave' },
-      { swatchClass: 'sq-half-day-present', label: 'Half day present only' },
+      { swatchClass: 'sq-needs-review', label: 'Needs review' },
       { swatchClass: 'sq-lop', label: 'LOP' },
       { swatchClass: 'sq-holiday', label: 'Holiday' },
       { swatchClass: 'sq-sunday', label: 'Sunday (off)' },
@@ -188,7 +189,6 @@ describe('Mobile Attendance calendar redesign and calculations', () => {
       { swatchClass: 'sq-holiday-sandwich-leave', label: 'Holiday sandwich (leave)' },
       { swatchClass: 'sq-holiday-sandwich-lop', label: 'Holiday sandwich (LOP)' },
       { swatchClass: 'sq-today', label: 'Today (ring)' },
-      { swatchClass: 'sq-absent', label: 'Absent (outlined)' },
     ]);
 
     const collapsedHtml = renderToStaticMarkup(createElement(AttendanceCalendarLegend));

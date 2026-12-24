@@ -127,7 +127,7 @@ describe('late rule (start + grace, minute resolution)', () => {
 
 describe('hours (break rule)', () => {
   it('a 9 h span gives 8 h net', () =>
-    expect(workedTime(istInstant('2026-12-10', '10:00'), istInstant('2026-12-10', '19:00'), MON, CONFIG)).toEqual({
+    expect(workedTime(istInstant('2026-12-10', '10:00'), istInstant('2026-12-10', '19:00'), MON, CONFIG)).toMatchObject({
       spanMinutes: 540,
       breakMinutes: 60,
       netMinutes: 480,
@@ -164,7 +164,8 @@ describe('day type and status', () => {
     expect(ev('2026-12-14', rec('2026-12-14', '10:30', '19:00'), { leavePortion: 1 }).status).toBe('On Leave');
     expect(ev('2026-12-14', rec('2026-12-14', '10:00')).status).toBe('Incomplete');
     expect(ev('2026-12-16', rec('2026-12-16', '10:00')).status).toBe('In Progress');
-    expect(ev('2026-12-14', rec('2026-12-14', '10:30', '13:00')).status).toBe('Half Day');
+    expect(ev('2026-12-14', rec('2026-12-14', '10:30', '13:00')).status).toBe('Needs review');
+    expect(ev('2026-12-14', rec('2026-12-14', '10:00', '15:00')).status).toBe('Half Day');
     expect(ev('2026-12-14', rec('2026-12-14', '10:30', '19:00'))).toMatchObject({ status: 'Late', lateMinutes: 30 });
     expect(ev('2026-12-14', rec('2026-12-14', '10:05', '19:00'))).toMatchObject({
       status: 'Present',
@@ -173,12 +174,12 @@ describe('day type and status', () => {
     expect(ev('2026-12-14', null).status).toBe('Absent');
     expect(ev('2026-12-17', null).status).toBeNull();
   });
-  it('Half Day can be disabled; half-day leave suppresses lateness; before joining is not Absent', () => {
-    const noHalf = { ...CONFIG, halfDayMaxHours: null };
+  it('Half Day threshold is configurable; half-day leave suppresses lateness; before joining is not Absent', () => {
+    const laxThresholds = { ...CONFIG, earlyLeaveGraceMinutes: 480, weekdayHalfDayMinHours: 0, weekdayFullDayMinHours: 0 };
     expect(
       evaluateDay(
         { dateKey: '2026-12-14', today: '2026-12-16', record: rec('2026-12-14', '10:00', '12:00') },
-        noHalf,
+        laxThresholds,
         HOLIDAYS,
       ).status,
     ).toBe('Present');

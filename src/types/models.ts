@@ -43,7 +43,8 @@ export type AttendanceStatus =
   | 'On Leave'
   | 'Holiday'
   | 'Incomplete'
-  | 'In Progress';
+  | 'In Progress'
+  | 'Needs review';
 
 export interface AttendanceCorrection {
   at: TimestampValue;
@@ -139,7 +140,12 @@ export interface LeaveRecord {
   lastAuditId?: string;
 }
 
-export type DerivedChargeKind = 'sunday_sandwich' | 'holiday_sandwich' | 'late_penalty';
+export type DerivedChargeKind =
+  | 'sunday_sandwich'
+  | 'holiday_sandwich'
+  | 'late_penalty'
+  | 'auto_half_day'
+  | 'absent_leave';
 
 export interface DerivedLeaveDay {
   id: string;
@@ -326,14 +332,21 @@ export interface AuditLog {
   timestamp?: TimestampValue;
 }
 
+export type NotificationKind =
+  | 'leave_applied'
+  | 'leave_cancelled'
+  | 'auto_half_day'
+  | 'auto_absent_leave';
+
 export interface AppNotification {
   id: string;
   recipientUserId: string;
-  kind: 'leave_applied' | 'leave_cancelled';
+  kind: NotificationKind;
   title: string;
   body: string;
   leaveRequestId?: string | null;
   actorEmployeeId?: string | null;
+  derivedLeaveDayId?: string | null;
   isRead: boolean;
   readAt?: TimestampValue | null;
   createdAt: TimestampValue;

@@ -47,19 +47,77 @@ export interface WorkedTime {
   spanMinutes: number;
   breakMinutes: number;
   netMinutes: number;
+  rawSpanMinutes: number;
+  clampedStartMinute: number;
+  clampedEndMinute: number;
+  earlyCheckInMinutes: number;
+  postShiftMinutes: number;
+  isEarlyLeave: boolean;
 }
 
-/** Span minus the break; the break applies only to spans of at least `breakDeductAfterHours`. */
+/**
+ * Shift-clamped counted hours (matching DB compute_attendance_metrics):
+ *   clamped = [max(clockIn, shiftStart), min(clockOut, shiftEnd)]
+ *   break applies only when the clamped span is >= breakDeductAfterHours.
+ * Early check-in and post-shift time are never counted.
+ */
 export function workedTime(
   clockIn: Date,
   clockOut: Date,
   schedule: DaySchedule | null,
   config: OfficeConfig,
 ): WorkedTime {
-  const spanMinutes = Math.max(0, Math.floor((clockOut.getTime() - clockIn.getTime()) / 60_000));
-  const applies = schedule !== null && spanMinutes >= config.breakDeductAfterHours * 60;
+  const rawSpanMinutes = Math.max(0, Math.floor((clockOut.getTime() - clockIn.getTime()) / 60_000));
+  if (schedule === null) {
+    return {
+      spanMinutes: rawSpanMinutes,
+      breakMinutes: 0,
+      netMinutes: rawSpanMinutes,
+      rawSpanMinutes,
+      clampedStartMinute: istMinutesOfDay(clockIn),
+      clampedEndMinute: istMinutesOfDay(clockOut),
+      earlyCheckInMinutes: 0,
+      postShiftMinutes: 0,
+      isEarlyLeave: false,
+    };
+  }
+
+  const rawInMin = istMinutesOfDay(clockIn);
+  const rawOutMin = istMinutesOfDay(clockOut);
+  const shiftStartMin = parseHHmm(schedule.start);
+  const shiftEndMin = parseHHmm(schedule.end);
+  const earlyGrace = Math.max(0, config.earlyLeaveGraceMinutes ?? 0);
+
+  const clampedStartMinute = Math.max(rawInMin, shiftStartMin);
+  const clampedEndMinute = Math.min(rawOutMin, shiftEndMin);
+  // Use second-accurate difference when both times fall inside the same IST day
+  const shiftStartDeltaMin = rawInMin < shiftStartMin ? shiftStartMin - rawInMin : 0;
+  const shiftEndDeltaMin = rawOutMin > shiftEndMin ? rawOutMin - shiftEndMin : 0;
+  const clampedSpanFromClock = Math.max(
+    0,
+    Math.floor((clockOut.getTime() - clockIn.getTime()) / 60_000) - shiftStartDeltaMin - shiftEndDeltaMin,
+  );
+  // If raw minutes match cleanly on same day, use exact minute clamp when seconds cross boundary
+  const spanMinutes =
+    rawOutMin >= rawInMin
+      ? Math.max(0, clampedEndMinute - clampedStartMinute)
+      : clampedSpanFromClock;
+
+  const applies = spanMinutes >= Math.round(config.breakDeductAfterHours * 60);
   const breakMinutes = applies ? schedule.breakMinutes : 0;
-  return { spanMinutes, breakMinutes, netMinutes: Math.max(0, spanMinutes - breakMinutes) };
+  const netMinutes = Math.max(0, spanMinutes - breakMinutes);
+
+  return {
+    spanMinutes,
+    breakMinutes,
+    netMinutes,
+    rawSpanMinutes,
+    clampedStartMinute,
+    clampedEndMinute,
+    earlyCheckInMinutes: Math.max(0, shiftStartMin - rawInMin),
+    postShiftMinutes: Math.max(0, rawOutMin - shiftEndMin),
+    isEarlyLeave: rawOutMin < shiftEndMin - earlyGrace,
+  };
 }
 
 export interface AttendanceFacts {
@@ -87,11 +145,18 @@ export interface DayResult {
   lateMinutes: number;
   spanMinutes: number;
   workingMinutes: number;
+  breakMinutes?: number;
+  earlyCheckInMinutes?: number;
+  isEarlyLeave?: boolean;
+  clampedStartMinute?: number;
+  clampedEndMinute?: number;
 }
 
 /**
- * Status in priority order: Holiday, On Leave, Incomplete, In Progress, Half Day, Late, Present, Absent.
- * Attendance on a holiday shows Present, never Late. A half-day leave suppresses lateness that day.
+ * Status matching DB compute_attendance_metrics & attendance policy rules:
+ *   Holiday > Full Leave > Incomplete/In Progress > Approved Half Leave (complete) >
+ *   Needs review (< half-day min) > Half Day (early leave or < late-only full min) >
+ *   Late (late arrival, full shift) > Present > Absent.
  */
 export function evaluateDay(input: DayInput, config: OfficeConfig, holidays: HolidayMap): DayResult {
   const type = dayType(input.dateKey, config, holidays);
@@ -103,24 +168,54 @@ export function evaluateDay(input: DayInput, config: OfficeConfig, holidays: Hol
     lateMinutes: 0,
     spanMinutes: 0,
     workingMinutes: 0,
+    breakMinutes: 0,
+    earlyCheckInMinutes: 0,
+    isEarlyLeave: false,
   };
   const clockIn = input.record?.clockInAt ?? null;
   const clockOut = input.record?.clockOutAt ?? null;
   const schedule = type.kind === 'working' ? type.schedule : null;
   const worked = clockIn && clockOut ? workedTime(clockIn, clockOut, schedule, config) : null;
-  const withTime = worked ? { spanMinutes: worked.spanMinutes, workingMinutes: worked.netMinutes } : {};
+  const withTime = worked
+    ? {
+        spanMinutes: worked.spanMinutes,
+        workingMinutes: worked.netMinutes,
+        breakMinutes: worked.breakMinutes,
+        earlyCheckInMinutes: worked.earlyCheckInMinutes,
+        isEarlyLeave: worked.isEarlyLeave,
+        clampedStartMinute: worked.clampedStartMinute,
+        clampedEndMinute: worked.clampedEndMinute,
+      }
+    : {};
 
   if (type.kind === 'holiday') return { ...base, ...withTime, status: clockIn ? 'Present' : 'Holiday' };
   if ((input.leavePortion ?? 0) >= 1) return { ...base, status: 'On Leave' };
 
   if (clockIn && schedule) {
-    const late = (input.leavePortion ?? 0) > 0 ? { isLate: false, lateMinutes: 0 } : lateInfo(clockIn, schedule);
+    const hasApprovedHalfLeave = (input.leavePortion ?? 0) > 0;
+    const late = hasApprovedHalfLeave ? { isLate: false, lateMinutes: 0 } : lateInfo(clockIn, schedule);
     if (!clockOut) {
       const status: AttendanceStatus = input.dateKey < input.today ? 'Incomplete' : 'In Progress';
       return { ...base, ...late, status };
     }
-    const halfDay = config.halfDayMaxHours !== null && worked!.netMinutes < config.halfDayMaxHours * 60;
-    const status: AttendanceStatus = halfDay ? 'Half Day' : late.isLate ? 'Late' : 'Present';
+    if (hasApprovedHalfLeave) {
+      return { ...base, ...late, ...withTime, status: 'Present' };
+    }
+    const isSaturday = weekdayOfKey(input.dateKey) === 6;
+    const halfMin = Math.round(
+      (isSaturday ? (config.saturdayHalfDayMinHours ?? 2.5) : (config.weekdayHalfDayMinHours ?? 3.5)) * 60,
+    );
+    const fullMin = Math.round(
+      (isSaturday ? (config.saturdayFullDayMinHours ?? 4.5) : (config.weekdayFullDayMinHours ?? 7)) * 60,
+    );
+    const status: AttendanceStatus =
+      worked!.netMinutes < halfMin
+        ? 'Needs review'
+        : worked!.isEarlyLeave || worked!.netMinutes < fullMin
+          ? 'Half Day'
+          : late.isLate
+            ? 'Late'
+            : 'Present';
     return { ...base, ...late, ...withTime, status };
   }
 
@@ -155,7 +250,7 @@ export function summarizeDays(days: DayResult[]): DaySummary {
     workingMinutes: 0,
   };
   for (const d of days) {
-    if (d.status && ATTENDED.has(d.status)) s.present++;
+    if (d.status && ATTENDED.has(d.status)) s.present += d.status === 'Half Day' ? 0.5 : 1;
     if (d.isLate) s.late++;
     if (d.status === 'Absent') s.absent++;
     if (d.status === 'Half Day') s.halfDay++;

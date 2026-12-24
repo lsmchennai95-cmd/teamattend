@@ -95,8 +95,9 @@ describe('Mobile Attendance Month stat cards & unified IST counting rules', () =
     const model = buildMobileAttendanceMonthMap(sharedInput);
 
     expect(summaryResult.workingDays).toBe(26);
-    expect(summaryResult.summary).toEqual({ present: 14, late: 1, leave: 0, absent: 0 });
-    expect(summaryResult.attendancePct).toBe(Math.round((14 / 26) * 100)); // 54%
+    // 10:00-13:00 (3h < 3.5h) is Needs review and excluded from Present until admin reviews it
+    expect(summaryResult.summary).toEqual({ present: 13, late: 1, leave: 0, absent: 0, halfDay: 0 });
+    expect(summaryResult.attendancePct).toBe(Math.round((13 / 26) * 100)); // 50%
 
     expect(model.workingDays).toBe(summaryResult.workingDays);
     expect(model.summary).toEqual(summaryResult.summary);
@@ -231,7 +232,7 @@ describe('Mobile Attendance Month stat cards & unified IST counting rules', () =
     // Pending leave shows hollow ring on calendar, does not count in Leave, and Dec 2 is past working day with no attendance/approved leave -> Absent
     expect(model.byDate.get('2026-12-02')?.dotKind).toBe('pending_leave');
     expect(model.summary.leave).toBe(0.5);
-    expect(model.summary.present).toBe(2); // Dec 1 + Dec 3 (not Dec 4 imported absent)
+    expect(model.summary.present).toBe(1.5); // Dec 1 (1.0) + Dec 3 worked half day (0.5)
     expect(model.summary.absent).toBe(1); // Only Dec 2 (Dec 4 is today, Dec 5+ are future)
     expect(model.byDate.get('2026-12-10')?.dotKind).toBeNull();
   });
@@ -687,7 +688,7 @@ describe('Attendance summary cards, client LOP allocation, and full-colour calen
   });
 
   it('classifies worked half day without leave as half_day_present (display-only, no LOP) and follows half-day priority', () => {
-    const halfDayPresentOnly = makeWorkedDay('2026-12-07', '09:55', '13:00', false);
+    const halfDayPresentOnly = makeWorkedDay('2026-12-07', '09:55', '15:00', false);
     const model = buildMobileAttendanceMonthMap({
       month: '2026-12',
       today: '2026-12-10',
@@ -730,7 +731,7 @@ describe('Attendance summary cards, client LOP allocation, and full-colour calen
     const halfOnlyEntry = model.byDate.get('2026-12-07');
     expect(halfOnlyEntry?.cellTone).toBe('half_day_present');
     expect(halfOnlyEntry?.halfDayVisual).toBe('half_day_present');
-    expect(halfOnlyEntry?.summaryLabel).toBe('Half day present only');
+    expect(halfOnlyEntry?.summaryLabel).toBe('Half day');
     expect(halfOnlyEntry?.isLopDay).toBe(false);
 
     expect(model.byDate.get('2026-12-08')?.cellTone).toBe('late_half_day');
@@ -948,11 +949,11 @@ describe('Attendance summary cards, client LOP allocation, and full-colour calen
       config: DEFAULT_OFFICE_CONFIG,
     });
     const fullMonthAsOverview = computeWeeklyAttendanceOverview(mixedMonth.days);
-    expect({
+    expect(mixedMonth.summary).toMatchObject({
       present: fullMonthAsOverview.present,
       late: fullMonthAsOverview.late,
       leave: fullMonthAsOverview.leave,
       absent: fullMonthAsOverview.absent,
-    }).toEqual(mixedMonth.summary);
+    });
   });
 });

@@ -355,7 +355,11 @@ export function formatDerivedChargeSummaryLine(
       ? 'holiday sandwich'
       : d.chargeKind === 'late_penalty'
         ? 'late penalty'
-        : 'sandwich';
+        : d.chargeKind === 'auto_half_day'
+          ? 'auto half day'
+          : d.chargeKind === 'absent_leave'
+            ? 'absent as leave'
+            : 'sandwich';
   if (d.lopPortion > 0 && d.paidPortion > 0) {
     return `${dateLabel}: ${fmtDays(d.paidPortion)}d paid + ${fmtDays(d.lopPortion)}d LOP (${kindTag})`;
   }
@@ -1044,7 +1048,11 @@ export function buildTraineeCreditsPageModel(params: {
         ? 'Holiday sandwich'
         : d.chargeKind === 'late_penalty'
           ? 'Late penalty'
-          : 'Sunday sandwich';
+          : d.chargeKind === 'auto_half_day'
+            ? 'Auto half day'
+            : d.chargeKind === 'absent_leave'
+              ? 'Absent as leave'
+              : 'Sunday sandwich';
     allEvents.push({
       id: `debit-derived-${d.id}`,
       date: d.chargeDate,

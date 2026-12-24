@@ -523,7 +523,7 @@ export function subscribeSummaries(
         id: r.id,
         employeeUid: r.employee?.profile_id ?? r.employee_id,
         month: r.month_key,
-        present: r.present_days,
+        present: Number(r.present_days),
         late: r.late_days,
         absent: r.absent_days,
         halfDay: r.half_days,

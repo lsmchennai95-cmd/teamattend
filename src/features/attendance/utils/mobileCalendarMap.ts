@@ -77,11 +77,15 @@ export type CalendarCellTone =
   | 'sandwich_lop'
   | 'holiday_sandwich_leave'
   | 'holiday_sandwich_lop'
+  | 'absent_leave'
+  | 'absent_lop'
   | 'leave'
   | 'pending_leave'
   | 'late_half_day'
   | 'half_day'
+  | 'half_day_lop'
   | 'half_day_present'
+  | 'needs_review'
   | 'late'
   | 'present'
   | 'absent'
@@ -130,6 +134,13 @@ export interface MobileCalendarDayEntry {
   lateMinutes: number;
   shiftLabel: string;
   paidLeavePortion?: number;
+  breakMinutes?: number;
+  earlyCheckInMinutes?: number;
+  isEarlyLeave?: boolean;
+  clampedStartMinute?: number;
+  clampedEndMinute?: number;
+  needsReview?: boolean;
+  shiftTargetMinutes?: number;
 }
 
 export interface MobileCalendarOutsideCell {
@@ -185,9 +196,10 @@ export function getCalendarCellMarker(cell: MobileCalendarGridCell): 'Sun' | 'Ho
 export interface MonthlyAttendanceSummaryResult {
   monthKey: string;
   workingDays: number;
-  summary: { present: number; late: number; leave: number; absent: number };
+  summary: { present: number; late: number; leave: number; absent: number; halfDay: number };
   lopDays: number;
   attendancePct: number;
+  halfDayDates: string[];
 }
 
 export interface MobileMonthCalendarModel extends MonthlyAttendanceSummaryResult {
@@ -355,7 +367,8 @@ function computeMonthlySummaryFromMaps(params: {
   } = params;
 
   let workingDays = 0;
-  const summary = { present: 0, late: 0, leave: 0, absent: 0 };
+  const summary = { present: 0, late: 0, leave: 0, absent: 0, halfDay: 0 };
+  const halfDayDates: string[] = [];
 
   for (let i = 1; i <= daysInMonth; i += 1) {
     const dateKey = `${month}-${String(i).padStart(2, '0')}`;
@@ -395,6 +408,7 @@ function computeMonthlySummaryFromMaps(params: {
 
     const rawAtt = attendanceByDate.get(dateKey);
     const workedAtt = rawAtt && rawAtt.clockInAt ? rawAtt : undefined;
+    const derived = derivedByDate.get(dateKey);
 
     if (workedAtt) {
       const evaluated = evaluateDay(
@@ -408,7 +422,22 @@ function computeMonthlySummaryFromMaps(params: {
         config,
         holidaysMap,
       );
-      if (evaluated.status && ATTENDED_STATUSES.has(evaluated.status)) {
+      const isNeedsReview =
+        evaluated.status === 'Needs review' || workedAtt.status === 'Needs review';
+      if (isNeedsReview) {
+        // Needs review days are excluded from Present until admin reviews them.
+        continue;
+      }
+      const isHalfDay =
+        approvedLeavePortion > 0 ||
+        evaluated.status === 'Half Day' ||
+        workedAtt.status === 'Half Day' ||
+        (derived?.status === 'active' && derived.chargeKind === 'auto_half_day');
+      if (isHalfDay) {
+        summary.present += 0.5;
+        summary.halfDay += 1;
+        halfDayDates.push(dateKey);
+      } else if (evaluated.status && ATTENDED_STATUSES.has(evaluated.status)) {
         summary.present += 1;
         const isLateDay = approvedLeavePortion > 0 ? false : evaluated.isLate || Boolean(workedAtt.isLate);
         if (isLateDay) {
@@ -423,6 +452,7 @@ function computeMonthlySummaryFromMaps(params: {
     }
   }
 
+  summary.present = Math.round(summary.present * 100) / 100;
   summary.leave = Math.round(summary.leave * 100) / 100;
   const attendancePct = workingDays > 0 ? Math.min(100, Math.round((summary.present / workingDays) * 100)) : 0;
 
@@ -432,6 +462,7 @@ function computeMonthlySummaryFromMaps(params: {
     summary,
     lopDays,
     attendancePct,
+    halfDayDates,
   };
 }
 
@@ -791,11 +822,29 @@ function resolveCellTone(raw: RawMobileCalendarDayEntry, rawLopPortion: number):
       }
       return { cellTone: 'sandwich_leave', isLopDay: false, lopPortion: 0 };
     }
+    if (dc.chargeKind === 'absent_leave') {
+      if (dc.lopPortion > 0) {
+        return { cellTone: 'absent_lop', isLopDay: true, lopPortion: dc.lopPortion };
+      }
+      return { cellTone: 'absent_leave', isLopDay: false, lopPortion: 0 };
+    }
+    if (dc.chargeKind === 'auto_half_day') {
+      if (dc.lopPortion > 0) {
+        return { cellTone: 'half_day_lop', isLopDay: true, lopPortion: dc.lopPortion };
+      }
+      return { cellTone: 'half_day', isLopDay: false, lopPortion: 0 };
+    }
+  }
+  if (raw.needsReview || raw.attendance?.status === 'Needs review') {
+    return { cellTone: 'needs_review', isLopDay: false, lopPortion: 0 };
   }
   if (raw.holiday) {
     return { cellTone: 'holiday', isLopDay: false, lopPortion: 0 };
   }
   if (rawLopPortion > 0) {
+    if (raw.halfDayVisual === 'half_day_present' || raw.halfDayVisual === 'approved_half' || raw.halfDayVisual === 'late_and_half') {
+      return { cellTone: 'half_day_lop', isLopDay: true, lopPortion: rawLopPortion };
+    }
     return { cellTone: 'lop', isLopDay: true, lopPortion: rawLopPortion };
   }
   if (raw.kind === 'leave' && raw.leave && !raw.halfDayVisual) {
@@ -983,7 +1032,26 @@ function buildRawCalendarDayEntry(params: {
 
   // Display-only clock-in lateness check (never mutates attendance/payroll calculation)
   const daySched = config.schedule[weekdayOfKey(dateKey)];
+  const shiftTargetMinutes =
+    daySched && daySched.working
+      ? Math.max(
+          0,
+          Number(daySched.end.split(':')[0]) * 60 +
+            Number(daySched.end.split(':')[1]) -
+            (Number(daySched.start.split(':')[0]) * 60 + Number(daySched.start.split(':')[1])) -
+            daySched.breakMinutes,
+        )
+      : 0;
   const clockInDate = workedAtt?.clockInAt ? toJsDate(workedAtt.clockInAt) : null;
+  const workedMeta = {
+    breakMinutes: evaluated.breakMinutes ?? 0,
+    earlyCheckInMinutes: evaluated.earlyCheckInMinutes ?? 0,
+    isEarlyLeave: Boolean(evaluated.isEarlyLeave),
+    clampedStartMinute: evaluated.clampedStartMinute,
+    clampedEndMinute: evaluated.clampedEndMinute,
+    needsReview: Boolean(workedAtt && (evaluated.status === 'Needs review' || workedAtt.status === 'Needs review')),
+    shiftTargetMinutes,
+  };
   const rawLate =
     workedAtt && daySched?.working && clockInDate
       ? lateInfo(clockInDate, daySched)
@@ -1067,6 +1135,7 @@ function buildRawCalendarDayEntry(params: {
         isLate: true,
         lateMinutes: displayLateMinutes,
         shiftLabel,
+        ...workedMeta,
       };
     }
 
@@ -1091,14 +1160,42 @@ function buildRawCalendarDayEntry(params: {
       isLate: false,
       lateMinutes: 0,
       shiftLabel,
+      ...workedMeta,
     };
   }
 
   if (workedAtt) {
     const late = evaluated.isLate || workedAtt.isLate;
+    if (evaluated.status === 'Needs review' || workedAtt.status === 'Needs review') {
+      return {
+        dateKey,
+        dayNumber,
+        isToday,
+        isFuture,
+        isSunday,
+        kind: 'worked',
+        dotKind: isFuture ? null : 'present',
+        indicators,
+        tint: 'amber',
+        halfDayVisual: null,
+        summaryLabel: 'Needs review',
+        holiday,
+        leave,
+        derivedCharge,
+        relatedLeaves,
+        attendance: workedAtt,
+        workingMinutes: evaluated.workingMinutes || workedAtt.workingMinutes,
+        isLate: late,
+        lateMinutes: evaluated.lateMinutes || workedAtt.lateMinutes,
+        shiftLabel,
+        ...workedMeta,
+      };
+    }
     const isMarkedHalfDayPresentOnly =
       !leave &&
-      (workedAtt.status === 'Half Day' || (Boolean(workedAtt.clockOutAt) && evaluated.status === 'Half Day'));
+      (workedAtt.status === 'Half Day' ||
+        (Boolean(workedAtt.clockOutAt) && evaluated.status === 'Half Day') ||
+        (derivedCharge?.status === 'active' && derivedCharge.chargeKind === 'auto_half_day'));
     if (isMarkedHalfDayPresentOnly) {
       return {
         dateKey,
@@ -1111,14 +1208,22 @@ function buildRawCalendarDayEntry(params: {
         indicators,
         tint: holiday?.isOptional ? 'amber' : null,
         halfDayVisual: 'half_day_present',
-        summaryLabel: 'Half day present only',
+        summaryLabel:
+          derivedCharge?.status === 'active' && derivedCharge.chargeKind === 'auto_half_day'
+            ? derivedCharge.lopPortion > 0
+              ? 'Half day (LOP)'
+              : 'Half day (auto leave)'
+            : 'Half day',
         holiday,
         leave,
+        derivedCharge,
+        relatedLeaves,
         attendance: workedAtt,
         workingMinutes: evaluated.workingMinutes || workedAtt.workingMinutes,
         isLate: late,
         lateMinutes: evaluated.lateMinutes || workedAtt.lateMinutes,
         shiftLabel,
+        ...workedMeta,
       };
     }
     return {
@@ -1141,6 +1246,7 @@ function buildRawCalendarDayEntry(params: {
       isLate: late,
       lateMinutes: evaluated.lateMinutes || workedAtt.lateMinutes,
       shiftLabel,
+      ...workedMeta,
     };
   }
 
@@ -1199,7 +1305,16 @@ function buildRawCalendarDayEntry(params: {
     dotKind: derivedCharge ? 'approved_leave' : isAbsent ? 'absent' : null,
     indicators: derivedCharge ? ['approved_leave'] : indicators,
     tint: null,
-    summaryLabel: derivedCharge ? 'Derived leave charge' : isAbsent ? 'Absent' : 'No clock-in recorded',
+    summaryLabel:
+      derivedCharge?.chargeKind === 'absent_leave'
+        ? derivedCharge.lopPortion > 0
+          ? 'Absent · LOP'
+          : 'Absent · counted as leave'
+        : derivedCharge
+          ? 'Derived leave charge'
+          : isAbsent
+            ? 'Absent · counted as leave'
+            : 'No clock-in recorded',
     holiday,
     derivedCharge,
     relatedLeaves,

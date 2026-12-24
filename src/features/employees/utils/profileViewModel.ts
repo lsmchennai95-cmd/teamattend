@@ -657,7 +657,7 @@ function isRealReportDay(entry: MobileCalendarDayEntry): boolean {
   if (entry.derivedCharge?.status === 'active') return true;
   if (entry.holiday) return true;
   if (entry.isSunday) return true;
-  if (entry.summaryLabel === 'Absent') return true;
+  if (entry.summaryLabel === 'Absent' || entry.summaryLabel.startsWith('Absent ·')) return true;
   return false;
 }
 
@@ -705,7 +705,10 @@ export function buildAttendanceRangeReportData(params: {
     if (entry.kind === 'worked' && entry.attendance?.clockInAt) {
       totals.presentDays += 1;
       if (entry.isLate) totals.lateDays += 1;
-    } else if (entry.kind === 'absent' && entry.summaryLabel === 'Absent') {
+    } else if (
+      entry.kind === 'absent' &&
+      (entry.summaryLabel === 'Absent' || entry.summaryLabel.startsWith('Absent ·'))
+    ) {
       totals.absentDays += 1;
     }
 

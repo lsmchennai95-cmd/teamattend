@@ -27,6 +27,11 @@ interface OfficeSettingsRow {
   auto_checkout_weekday?: string | null;
   auto_checkout_saturday?: string | null;
   show_tamil_calendar?: boolean | null;
+  early_leave_grace_minutes?: number | null;
+  weekday_half_day_min_hours?: number | null;
+  weekday_full_day_min_hours?: number | null;
+  saturday_half_day_min_hours?: number | null;
+  saturday_full_day_min_hours?: number | null;
   updated_at: string;
 }
 
@@ -43,6 +48,11 @@ function mapSettingsRow(row: OfficeSettingsRow): WithId<OfficeSettings> {
     autoCheckoutWeekday: row.auto_checkout_weekday ?? undefined,
     autoCheckoutSaturday: row.auto_checkout_saturday ?? undefined,
     showTamilCalendar: row.show_tamil_calendar ?? true,
+    earlyLeaveGraceMinutes: row.early_leave_grace_minutes != null ? Number(row.early_leave_grace_minutes) : 0,
+    weekdayHalfDayMinHours: row.weekday_half_day_min_hours != null ? Number(row.weekday_half_day_min_hours) : 3.5,
+    weekdayFullDayMinHours: row.weekday_full_day_min_hours != null ? Number(row.weekday_full_day_min_hours) : 7,
+    saturdayHalfDayMinHours: row.saturday_half_day_min_hours != null ? Number(row.saturday_half_day_min_hours) : 2.5,
+    saturdayFullDayMinHours: row.saturday_full_day_min_hours != null ? Number(row.saturday_full_day_min_hours) : 4.5,
     updatedAt: row.updated_at,
   };
 }

@@ -10,6 +10,7 @@ const TONES: Partial<Record<AttendanceStatus, StatusTone>> = {
   Absent: 'danger',
   Incomplete: 'danger',
   'In Progress': 'blue',
+  'Needs review': 'orange',
 };
 
 export function AttendanceStatusBadge({ status }: { status: AttendanceStatus }) {

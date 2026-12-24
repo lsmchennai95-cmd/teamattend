@@ -213,7 +213,26 @@ export default function AdminOverviewMobile() {
                     {formatDateTime(n.createdAt)}
                   </div>
                 </div>
-                <StatusChip label={n.kind === 'leave_cancelled' ? 'Cancelled' : 'Applied'} tone={n.kind === 'leave_cancelled' ? 'grey' : 'green'} />
+                <StatusChip
+                  label={
+                    n.kind === 'leave_cancelled'
+                      ? 'Cancelled'
+                      : n.kind === 'auto_half_day'
+                        ? 'Half day'
+                        : n.kind === 'auto_absent_leave'
+                          ? 'Absent'
+                          : 'Applied'
+                  }
+                  tone={
+                    n.kind === 'leave_cancelled'
+                      ? 'grey'
+                      : n.kind === 'auto_half_day'
+                        ? 'amber'
+                        : n.kind === 'auto_absent_leave'
+                          ? 'red'
+                          : 'green'
+                  }
+                />
               </div>
             ))}
           </div>

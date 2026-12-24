@@ -38,6 +38,16 @@ export interface OfficeConfig {
   autoCheckoutSaturday: string;
   /** Display Tamil calendar month/day headings on mobile Attendance & sheets (default on). */
   showTamilCalendar: boolean;
+  /** Minutes before shift end still counted as full shift (0 = strict, default). */
+  earlyLeaveGraceMinutes: number;
+  /** Minimum net counted hours on Mon-Fri before marking Needs review (default 3.5h). */
+  weekdayHalfDayMinHours: number;
+  /** Minimum net counted hours on Mon-Fri for a late-only full day (default 7h). */
+  weekdayFullDayMinHours: number;
+  /** Minimum net counted hours on Saturday before marking Needs review (default 2.5h). */
+  saturdayHalfDayMinHours: number;
+  /** Minimum net counted hours on Saturday for a late-only full day (default 4.5h). */
+  saturdayFullDayMinHours: number;
 }
 
 const WEEKDAY: DaySchedule = { working: true, start: '10:00', end: '19:00', breakMinutes: 60, graceMinutes: 15 };
@@ -57,6 +67,11 @@ export const DEFAULT_OFFICE_CONFIG: OfficeConfig = Object.freeze({
   autoCheckoutWeekday: '19:10',
   autoCheckoutSaturday: '15:10',
   showTamilCalendar: true,
+  earlyLeaveGraceMinutes: 0,
+  weekdayHalfDayMinHours: 3.5,
+  weekdayFullDayMinHours: 7,
+  saturdayHalfDayMinHours: 2.5,
+  saturdayFullDayMinHours: 4.5,
 }) as OfficeConfig;
 
 type Raw = Record<string, unknown>;
@@ -107,6 +122,14 @@ export function normalizeOfficeSettings(raw: Raw | null | undefined): OfficeConf
       ? r.autoCheckoutSaturday
       : DEFAULT_OFFICE_CONFIG.autoCheckoutSaturday,
     showTamilCalendar: bool(r.showTamilCalendar, DEFAULT_OFFICE_CONFIG.showTamilCalendar),
+    earlyLeaveGraceMinutes: Math.max(
+      0,
+      Math.min(120, Math.round(num(r.earlyLeaveGraceMinutes, DEFAULT_OFFICE_CONFIG.earlyLeaveGraceMinutes))),
+    ),
+    weekdayHalfDayMinHours: num(r.weekdayHalfDayMinHours, DEFAULT_OFFICE_CONFIG.weekdayHalfDayMinHours),
+    weekdayFullDayMinHours: num(r.weekdayFullDayMinHours, DEFAULT_OFFICE_CONFIG.weekdayFullDayMinHours),
+    saturdayHalfDayMinHours: num(r.saturdayHalfDayMinHours, DEFAULT_OFFICE_CONFIG.saturdayHalfDayMinHours),
+    saturdayFullDayMinHours: num(r.saturdayFullDayMinHours, DEFAULT_OFFICE_CONFIG.saturdayFullDayMinHours),
   };
 }
 

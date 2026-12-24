@@ -44,14 +44,13 @@ const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export type AttendanceViewMode = 'month' | 'week' | 'day' | 'holidays';
-export type CalendarStatusFilter = 'all' | 'present' | 'late' | 'leave' | 'lop' | 'absent' | 'holiday';
+export type CalendarStatusFilter = 'all' | 'present' | 'late' | 'leave' | 'lop' | 'holiday';
 
 const FILTER_LABELS: Record<Exclude<CalendarStatusFilter, 'all'>, string> = {
   present: 'Present',
   late: 'Late',
   leave: 'Leave',
   lop: 'LOP',
-  absent: 'Absent',
   holiday: 'Holidays',
 };
 
@@ -72,6 +71,7 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
       day.cellTone === 'present' ||
       day.cellTone === 'late' ||
       day.cellTone === 'half_day' ||
+      day.cellTone === 'half_day_lop' ||
       day.cellTone === 'late_half_day' ||
       day.cellTone === 'half_day_present' ||
       day.dotKind === 'present' ||
@@ -84,6 +84,7 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
   if (filter === 'leave') {
     return (
       day.cellTone === 'leave' ||
+      day.cellTone === 'absent_leave' ||
       day.cellTone === 'sandwich_leave' ||
       day.cellTone === 'holiday_sandwich_leave' ||
       Boolean(day.derivedCharge && day.derivedCharge.paidPortion > 0) ||
@@ -98,13 +99,12 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
     return (
       day.isLopDay ||
       day.cellTone === 'lop' ||
+      day.cellTone === 'absent_lop' ||
+      day.cellTone === 'half_day_lop' ||
       day.cellTone === 'sandwich_lop' ||
       day.cellTone === 'holiday_sandwich_lop' ||
       Boolean(day.derivedCharge && day.derivedCharge.lopPortion > 0)
     );
-  }
-  if (filter === 'absent') {
-    return day.cellTone === 'absent' || day.dotKind === 'absent' || day.indicators.includes('absent');
   }
   if (filter === 'holiday') {
     return (
@@ -120,6 +120,8 @@ function matchesStatusFilter(day: MobileCalendarDayEntry, filter: CalendarStatus
 const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
   holiday: 'Holiday',
   lop: 'LOP',
+  absent_leave: 'Absent counted as leave',
+  absent_lop: 'Absent counted as LOP',
   sandwich_leave: 'Sandwich Sunday (leave)',
   sandwich_lop: 'Sandwich Sunday (LOP)',
   holiday_sandwich_leave: 'Holiday sandwich (leave)',
@@ -127,11 +129,13 @@ const CELL_TONE_ARIA: Record<CalendarCellTone, string> = {
   leave: 'Leave',
   pending_leave: 'Pending leave',
   late_half_day: 'Late + half day leave',
-  half_day: 'Present + half day leave',
-  half_day_present: 'Half day present only',
+  half_day: 'Half day',
+  half_day_lop: 'Half LOP',
+  half_day_present: 'Half day',
+  needs_review: 'Needs review',
   late: 'Late',
   present: 'Present',
-  absent: 'Absent',
+  absent: 'Absent counted as leave',
   sunday: 'Weekly off',
   future: 'Scheduled',
 };
@@ -169,9 +173,10 @@ export const ATTENDANCE_LEGEND_ITEMS: readonly AttendanceLegendItem[] = [
   { swatchClass: 'sq-present', label: 'Present' },
   { swatchClass: 'sq-late', label: 'Late' },
   { swatchClass: 'sq-leave', label: 'Leave' },
-  { swatchClass: 'sq-half-day', label: 'Present + half day leave' },
+  { swatchClass: 'sq-half-day', label: 'Half day' },
+  { swatchClass: 'sq-half-day-lop', label: 'Half LOP' },
   { swatchClass: 'sq-late-half-day', label: 'Late + half day leave' },
-  { swatchClass: 'sq-half-day-present', label: 'Half day present only' },
+  { swatchClass: 'sq-needs-review', label: 'Needs review' },
   { swatchClass: 'sq-lop', label: 'LOP' },
   { swatchClass: 'sq-holiday', label: 'Holiday' },
   { swatchClass: 'sq-sunday', label: 'Sunday (off)' },
@@ -180,7 +185,6 @@ export const ATTENDANCE_LEGEND_ITEMS: readonly AttendanceLegendItem[] = [
   { swatchClass: 'sq-holiday-sandwich-leave', label: 'Holiday sandwich (leave)' },
   { swatchClass: 'sq-holiday-sandwich-lop', label: 'Holiday sandwich (LOP)' },
   { swatchClass: 'sq-today', label: 'Today (ring)' },
-  { swatchClass: 'sq-absent', label: 'Absent (outlined)' },
 ] as const;
 
 export const ATTENDANCE_LEGEND_PRIMARY_COUNT = 2;
@@ -799,6 +803,11 @@ export function MobileAttendanceCalendar({
 
                   const isSelected = cell.dateKey === selectedDate;
                   const isDimmed = statusFilter !== 'all' && !matchesStatusFilter(cell, statusFilter);
+                  const isHalfCell =
+                    cell.cellTone === 'half_day' ||
+                    cell.cellTone === 'half_day_lop' ||
+                    cell.cellTone === 'late_half_day' ||
+                    cell.cellTone === 'half_day_present';
 
                   return (
                     <button
@@ -812,6 +821,7 @@ export function MobileAttendanceCalendar({
                         'm-att-day-cell',
                         pres.toneClass,
                         marker ? 'has-sun-marker' : '',
+                        isHalfCell ? 'has-half-marker' : '',
                         cell.isToday ? 'is-today' : '',
                         isSelected ? 'is-selected' : '',
                         isDimmed ? 'is-dimmed' : '',
@@ -820,6 +830,11 @@ export function MobileAttendanceCalendar({
                         .join(' ')}
                     >
                       <span className="m-att-day-num">{cell.dayNumber}</span>
+                      {isHalfCell && !marker && (
+                        <span className="m-att-half-marker" aria-hidden="true">
+                          ½
+                        </span>
+                      )}
                       {marker && (
                         <span className="m-att-sun-marker" aria-hidden="true">
                           {marker}
@@ -830,6 +845,20 @@ export function MobileAttendanceCalendar({
                 })}
               </div>
             </section>
+          )}
+
+          {!loading && model.halfDayDates && model.halfDayDates.length > 0 && (
+            <div className="m-att-half-note" role="note" data-testid="att-half-day-note">
+              <strong>
+                {model.halfDayDates.length}{' '}
+                {model.halfDayDates.length === 1 ? 'half day' : 'half days'} this month
+              </strong>
+              {' · '}
+              {model.halfDayDates
+                .map((d) => formatDate(d, 'D MMM'))
+                .join(model.halfDayDates.length === 2 ? ' and ' : ', ')}
+              {' · '}0.5 leave each from your leave balance
+            </div>
           )}
 
           <AttendanceCalendarLegend />
@@ -868,8 +897,8 @@ export function MobileAttendanceCalendar({
                 <strong>{fmtDayCount(model.summary.leave)}</strong>
               </div>
               <div className="m-att-summary-col">
-                <span>Absent</span>
-                <strong>{fmtDayCount(model.summary.absent)}</strong>
+                <span>LOP</span>
+                <strong>{fmtDayCount(model.lopDays)}</strong>
               </div>
             </div>
           </section>

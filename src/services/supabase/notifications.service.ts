@@ -1,15 +1,16 @@
-import type { AppNotification } from '@/types';
+import type { AppNotification, NotificationKind } from '@/types';
 import { requireSupabase } from './client';
 import { notifyTablesChanged, subscribeTable, toServiceError, type Unsubscribe } from './realtime';
 
 interface NotificationDbRow {
   id: string;
   recipient_user_id: string;
-  kind: 'leave_applied' | 'leave_cancelled';
+  kind: NotificationKind;
   title: string;
   body: string;
   leave_request_id: string | null;
   actor_employee_id: string | null;
+  derived_leave_day_id?: string | null;
   is_read: boolean;
   read_at: string | null;
   created_at: string;
@@ -24,6 +25,7 @@ function mapNotification(r: NotificationDbRow): AppNotification {
     body: r.body,
     leaveRequestId: r.leave_request_id,
     actorEmployeeId: r.actor_employee_id,
+    derivedLeaveDayId: r.derived_leave_day_id ?? null,
     isRead: Boolean(r.is_read),
     readAt: r.read_at,
     createdAt: r.created_at,
@@ -34,7 +36,7 @@ export async function fetchMyNotifications(userId: string, limit = 30): Promise<
   const client = requireSupabase();
   const { data, error } = await client
     .from('notifications')
-    .select('id, recipient_user_id, kind, title, body, leave_request_id, actor_employee_id, is_read, read_at, created_at')
+    .select('id, recipient_user_id, kind, title, body, leave_request_id, actor_employee_id, derived_leave_day_id, is_read, read_at, created_at')
     .eq('recipient_user_id', userId)
     .order('created_at', { ascending: false })
     .limit(limit);

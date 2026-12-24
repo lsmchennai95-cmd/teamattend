@@ -27,7 +27,7 @@ export interface LeaveDayRowModel {
   weekdayShort: string;
   dayNum: string;
   fullDateLabel: string;
-  source: 'requested' | 'holiday_sandwich' | 'sunday_sandwich' | 'late_penalty';
+  source: 'requested' | 'holiday_sandwich' | 'sunday_sandwich' | 'late_penalty' | 'auto_half_day' | 'absent_leave';
   subtitle: string;
   portion: number;
   paidPortion: number;
@@ -244,11 +244,17 @@ function buildDerivedDayRow(d: WithId<DerivedLeaveDay>): LeaveDayRowModel {
   const { weekdayShort, dayNum, fullDateLabel } = formatTileDateInfo(d.chargeDate);
   const isHol = d.chargeKind === 'holiday_sandwich';
   const isLate = d.chargeKind === 'late_penalty';
-  const subtitle = isHol
-    ? 'Holiday sandwich · auto-added'
-    : isLate
-      ? 'Late penalty · auto-added'
-      : 'Sunday sandwich · auto-added';
+  const isAutoHalf = d.chargeKind === 'auto_half_day';
+  const isAbsentLeave = d.chargeKind === 'absent_leave';
+  const subtitle = isAutoHalf
+    ? 'Half day · from your leave balance'
+    : isAbsentLeave
+      ? 'Absent · counted as leave'
+      : isHol
+        ? 'Holiday sandwich · auto-added'
+        : isLate
+          ? 'Late penalty · auto-added'
+          : 'Sunday sandwich · auto-added';
 
   const hasLop = d.lopPortion > 0;
   const hasPaid = d.paidPortion > 0;
