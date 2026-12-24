@@ -95,19 +95,22 @@ END $$;
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
-  v_conname TEXT;
+  v_matches TEXT[];
 BEGIN
-  -- 3a. attendance.status: add 'Needs review'
-  FOR v_conname IN
-    SELECT c.conname
-    FROM pg_constraint c
-    WHERE c.conrelid = 'public.attendance'::regclass
-      AND c.contype = 'c'
-      AND pg_get_constraintdef(c.oid) ILIKE '%status%'
-      AND pg_get_constraintdef(c.oid) ILIKE '%In Progress%'
-  LOOP
-    EXECUTE format('ALTER TABLE public.attendance DROP CONSTRAINT %I', v_conname);
-  END LOOP;
+  -- 3a. attendance.status: add 'Needs review' (abort unless exactly 1 constraint matches)
+  SELECT COALESCE(array_agg(c.conname ORDER BY c.conname), '{}')
+  INTO v_matches
+  FROM pg_constraint c
+  WHERE c.conrelid = 'public.attendance'::regclass
+    AND c.contype = 'c'
+    AND pg_get_constraintdef(c.oid) ILIKE '%status%'
+    AND pg_get_constraintdef(c.oid) ILIKE '%In Progress%';
+
+  IF COALESCE(array_length(v_matches, 1), 0) <> 1 THEN
+    RAISE EXCEPTION 'Expected exactly 1 attendance.status CHECK constraint, found %: %',
+      COALESCE(array_length(v_matches, 1), 0), array_to_string(v_matches, ', ');
+  END IF;
+  EXECUTE format('ALTER TABLE public.attendance DROP CONSTRAINT %I', v_matches[1]);
 
   ALTER TABLE public.attendance
     ADD CONSTRAINT attendance_status_chk
@@ -125,16 +128,19 @@ BEGIN
       )
     );
 
-  -- 3b. derived_leave_days.charge_kind: add 'auto_half_day', 'absent_leave'
-  FOR v_conname IN
-    SELECT c.conname
-    FROM pg_constraint c
-    WHERE c.conrelid = 'public.derived_leave_days'::regclass
-      AND c.contype = 'c'
-      AND pg_get_constraintdef(c.oid) ILIKE '%charge_kind%'
-  LOOP
-    EXECUTE format('ALTER TABLE public.derived_leave_days DROP CONSTRAINT %I', v_conname);
-  END LOOP;
+  -- 3b. derived_leave_days.charge_kind: add 'auto_half_day', 'absent_leave' (abort unless exactly 1 matches)
+  SELECT COALESCE(array_agg(c.conname ORDER BY c.conname), '{}')
+  INTO v_matches
+  FROM pg_constraint c
+  WHERE c.conrelid = 'public.derived_leave_days'::regclass
+    AND c.contype = 'c'
+    AND pg_get_constraintdef(c.oid) ILIKE '%charge_kind%';
+
+  IF COALESCE(array_length(v_matches, 1), 0) <> 1 THEN
+    RAISE EXCEPTION 'Expected exactly 1 derived_leave_days.charge_kind CHECK constraint, found %: %',
+      COALESCE(array_length(v_matches, 1), 0), array_to_string(v_matches, ', ');
+  END IF;
+  EXECUTE format('ALTER TABLE public.derived_leave_days DROP CONSTRAINT %I', v_matches[1]);
 
   ALTER TABLE public.derived_leave_days
     ADD CONSTRAINT derived_leave_days_charge_kind_chk
@@ -159,16 +165,19 @@ BEGIN
       ALTER COLUMN migration_tag SET DEFAULT 'auto_engine';
   END IF;
 
-  -- 3c. notifications.kind: add 'auto_half_day', 'auto_absent_leave'
-  FOR v_conname IN
-    SELECT c.conname
-    FROM pg_constraint c
-    WHERE c.conrelid = 'public.notifications'::regclass
-      AND c.contype = 'c'
-      AND pg_get_constraintdef(c.oid) ILIKE '%kind%'
-  LOOP
-    EXECUTE format('ALTER TABLE public.notifications DROP CONSTRAINT %I', v_conname);
-  END LOOP;
+  -- 3c. notifications.kind: add 'auto_half_day', 'auto_absent_leave' (abort unless exactly 1 matches)
+  SELECT COALESCE(array_agg(c.conname ORDER BY c.conname), '{}')
+  INTO v_matches
+  FROM pg_constraint c
+  WHERE c.conrelid = 'public.notifications'::regclass
+    AND c.contype = 'c'
+    AND pg_get_constraintdef(c.oid) ILIKE '%kind%';
+
+  IF COALESCE(array_length(v_matches, 1), 0) <> 1 THEN
+    RAISE EXCEPTION 'Expected exactly 1 notifications.kind CHECK constraint, found %: %',
+      COALESCE(array_length(v_matches, 1), 0), array_to_string(v_matches, ', ');
+  END IF;
+  EXECUTE format('ALTER TABLE public.notifications DROP CONSTRAINT %I', v_matches[1]);
 
   ALTER TABLE public.notifications
     ADD CONSTRAINT notifications_kind_chk
@@ -1165,9 +1174,10 @@ BEGIN
       END IF;
     END IF;
 
-    -- Also check active absent_leave rows triggering this sandwich via the SAME chain helper
+    -- Also check active absent_leave rows triggering this sandwich via the SAME chain helper.
+    -- Deliberately NOT gated on auto_charges_enabled so switching OFF never reverses existing sandwiches.
     v_has_absent_trigger := false;
-    IF v_auto_enabled AND v_absent_cutover IS NOT NULL THEN
+    IF v_absent_cutover IS NOT NULL THEN
       FOR v_abs_rec IN
         SELECT ad.charge_date, ad.created_at
         FROM public.derived_leave_days ad
@@ -1722,6 +1732,7 @@ DECLARE
   v_last_closed TEXT;
   v_today DATE := public.ist_today();
   v_yesterday DATE := v_today - 1;
+  v_auto_enabled BOOLEAN := false;
   v_half_cutover DATE;
   v_absent_cutover DATE;
   v_sun_cutover TIMESTAMPTZ;
@@ -1766,15 +1777,17 @@ BEGIN
   END IF;
 
   SELECT * INTO v_state FROM public.leave_policy_engine_state WHERE id = 'active';
-  IF NOT COALESCE(v_state.auto_charges_enabled, false) THEN
-    RETURN jsonb_build_object('skipped', true, 'reason', 'disabled');
-  END IF;
+  v_auto_enabled := COALESCE(v_state.auto_charges_enabled, false);
 
   v_half_cutover := v_state.auto_half_day_cutover_date;
   v_absent_cutover := v_state.auto_absent_cutover_date;
   IF v_half_cutover IS NULL AND v_absent_cutover IS NULL THEN
     RETURN jsonb_build_object('skipped', true, 'reason', 'no_cutover');
   END IF;
+
+  -- Note: sections A & B (reversals) and sandwich re-sync ALWAYS run even when
+  -- auto_charges_enabled is FALSE. Only creating NEW charges (sections C & D)
+  -- requires v_auto_enabled = true.
 
   v_sun_cutover := COALESCE(v_state.sandwich_cutover_at, '-infinity'::TIMESTAMPTZ);
   v_hol_cutover := COALESCE(v_state.holiday_sandwich_cutover_at, 'infinity'::TIMESTAMPTZ);
@@ -1975,7 +1988,7 @@ BEGIN
   PERFORM public._sync_derived_sandwiches_for_employee(p_employee_id, COALESCE(NULLIF(trim(p_reason), ''), 'Auto charge sync'));
 
   -- C. Create new auto_half_day rows for completed half-day attendance (>= cutover)
-  IF v_half_cutover IS NOT NULL THEN
+  IF v_auto_enabled AND v_half_cutover IS NOT NULL THEN
     v_range_from := GREATEST(v_half_cutover, COALESCE(p_from_date, v_half_cutover));
 
     -- Precedence Rule 5: if any qualifying auto_half_day date currently has an active
@@ -2167,7 +2180,7 @@ BEGIN
   END IF;
 
   -- D. Create new absent_leave rows for past working days (>= cutover, < today IST)
-  IF p_include_absent AND v_absent_cutover IS NOT NULL THEN
+  IF v_auto_enabled AND p_include_absent AND v_absent_cutover IS NOT NULL THEN
     v_range_from := GREATEST(v_absent_cutover, v_emp.joining_date, COALESCE(p_from_date, v_absent_cutover));
     v_range_to := LEAST(COALESCE(p_to_date, v_yesterday), v_yesterday);
 
@@ -3120,13 +3133,12 @@ SET search_path = public
 AS $$
 DECLARE
   v_late_cutover_date DATE;
-  v_auto_enabled BOOLEAN := false;
   v_half_cutover DATE;
   v_absent_cutover DATE;
   v_min_date DATE;
   v_settings public.office_settings%ROWTYPE;
   v_last_closed TEXT;
-  v_emp_id UUID;
+  v_rec RECORD;
 BEGIN
   IF COALESCE(current_setting('teamattend.skip_att_trigger', true), 'off') = 'on' THEN
     RETURN NULL;
@@ -3134,21 +3146,20 @@ BEGIN
 
   SELECT
     (late_penalty_cutover_at AT TIME ZONE 'Asia/Kolkata')::DATE,
-    COALESCE(auto_charges_enabled, false),
     auto_half_day_cutover_date,
     auto_absent_cutover_date
-  INTO v_late_cutover_date, v_auto_enabled, v_half_cutover, v_absent_cutover
+  INTO v_late_cutover_date, v_half_cutover, v_absent_cutover
   FROM public.leave_policy_engine_state
   WHERE id = 'active';
 
-  IF v_late_cutover_date IS NULL AND NOT v_auto_enabled THEN
+  IF v_late_cutover_date IS NULL AND v_half_cutover IS NULL AND v_absent_cutover IS NULL THEN
     RETURN NULL;
   END IF;
 
   v_min_date := LEAST(
     COALESCE(v_late_cutover_date, DATE '9999-12-31'),
-    CASE WHEN v_auto_enabled THEN COALESCE(v_half_cutover, DATE '9999-12-31') ELSE DATE '9999-12-31' END,
-    CASE WHEN v_auto_enabled THEN COALESCE(v_absent_cutover, DATE '9999-12-31') ELSE DATE '9999-12-31' END
+    COALESCE(v_half_cutover, DATE '9999-12-31'),
+    COALESCE(v_absent_cutover, DATE '9999-12-31')
   );
   IF v_min_date = DATE '9999-12-31' THEN
     RETURN NULL;
@@ -3158,20 +3169,26 @@ BEGIN
   v_last_closed := COALESCE(v_settings.last_closed_month, '');
 
   IF TG_OP = 'INSERT' THEN
-    FOR v_emp_id IN
-      SELECT DISTINCT n.employee_id
+    FOR v_rec IN
+      SELECT
+        n.employee_id AS emp_id,
+        MIN(n.attendance_date) AS min_dt,
+        MAX(n.attendance_date) AS max_dt
       FROM new_rows n
       JOIN public.employees e ON e.id = n.employee_id
       WHERE n.attendance_date >= v_min_date
         AND (v_last_closed = '' OR to_char(n.attendance_date, 'YYYY-MM') > v_last_closed)
+      GROUP BY n.employee_id
       ORDER BY n.employee_id ASC
     LOOP
       BEGIN
-        IF v_auto_enabled THEN
-          PERFORM public._sync_auto_attendance_charges(v_emp_id, 'Attendance statement (INSERT)', NULL, NULL, false);
+        IF v_half_cutover IS NOT NULL OR v_absent_cutover IS NOT NULL THEN
+          PERFORM public._sync_auto_attendance_charges(
+            v_rec.emp_id, 'Attendance statement (INSERT)', v_rec.min_dt, v_rec.max_dt, false
+          );
         END IF;
         IF v_late_cutover_date IS NOT NULL THEN
-          PERFORM public._sync_late_penalties_for_employee(v_emp_id, 'Attendance statement (INSERT)');
+          PERFORM public._sync_late_penalties_for_employee(v_rec.emp_id, 'Attendance statement (INSERT)');
         END IF;
       EXCEPTION WHEN OTHERS THEN
         BEGIN
@@ -3179,7 +3196,7 @@ BEGIN
           VALUES (
             'policy.sync_error',
             auth.uid(),
-            v_emp_id,
+            v_rec.emp_id,
             jsonb_build_object('op', TG_OP, 'sqlstate', SQLSTATE),
             'Non-blocking attendance policy sync error'
           );
@@ -3190,7 +3207,7 @@ BEGIN
       END;
     END LOOP;
   ELSIF TG_OP = 'UPDATE' THEN
-    FOR v_emp_id IN
+    FOR v_rec IN
       WITH changed_rows AS (
         SELECT
           o.employee_id AS old_employee_id,
@@ -3206,7 +3223,10 @@ BEGIN
            OR o.attendance_date IS DISTINCT FROM n.attendance_date
            OR o.employee_id IS DISTINCT FROM n.employee_id
       )
-      SELECT DISTINCT r.emp_id
+      SELECT
+        r.emp_id,
+        MIN(r.att_date) AS min_dt,
+        MAX(r.att_date) AS max_dt
       FROM (
         SELECT c.new_employee_id AS emp_id, c.new_attendance_date AS att_date FROM changed_rows c
         UNION
@@ -3215,14 +3235,17 @@ BEGIN
       JOIN public.employees e ON e.id = r.emp_id
       WHERE r.att_date >= v_min_date
         AND (v_last_closed = '' OR to_char(r.att_date, 'YYYY-MM') > v_last_closed)
+      GROUP BY r.emp_id
       ORDER BY r.emp_id ASC
     LOOP
       BEGIN
-        IF v_auto_enabled THEN
-          PERFORM public._sync_auto_attendance_charges(v_emp_id, 'Attendance statement (UPDATE)', NULL, NULL, false);
+        IF v_half_cutover IS NOT NULL OR v_absent_cutover IS NOT NULL THEN
+          PERFORM public._sync_auto_attendance_charges(
+            v_rec.emp_id, 'Attendance statement (UPDATE)', v_rec.min_dt, v_rec.max_dt, false
+          );
         END IF;
         IF v_late_cutover_date IS NOT NULL THEN
-          PERFORM public._sync_late_penalties_for_employee(v_emp_id, 'Attendance statement (UPDATE)');
+          PERFORM public._sync_late_penalties_for_employee(v_rec.emp_id, 'Attendance statement (UPDATE)');
         END IF;
       EXCEPTION WHEN OTHERS THEN
         BEGIN
@@ -3230,7 +3253,7 @@ BEGIN
           VALUES (
             'policy.sync_error',
             auth.uid(),
-            v_emp_id,
+            v_rec.emp_id,
             jsonb_build_object('op', TG_OP, 'sqlstate', SQLSTATE),
             'Non-blocking attendance policy sync error'
           );
@@ -3241,20 +3264,26 @@ BEGIN
       END;
     END LOOP;
   ELSIF TG_OP = 'DELETE' THEN
-    FOR v_emp_id IN
-      SELECT DISTINCT o.employee_id
+    FOR v_rec IN
+      SELECT
+        o.employee_id AS emp_id,
+        MIN(o.attendance_date) AS min_dt,
+        MAX(o.attendance_date) AS max_dt
       FROM old_rows o
       JOIN public.employees e ON e.id = o.employee_id
       WHERE o.attendance_date >= v_min_date
         AND (v_last_closed = '' OR to_char(o.attendance_date, 'YYYY-MM') > v_last_closed)
+      GROUP BY o.employee_id
       ORDER BY o.employee_id ASC
     LOOP
       BEGIN
-        IF v_auto_enabled THEN
-          PERFORM public._sync_auto_attendance_charges(v_emp_id, 'Attendance statement (DELETE)', NULL, NULL, false);
+        IF v_half_cutover IS NOT NULL OR v_absent_cutover IS NOT NULL THEN
+          PERFORM public._sync_auto_attendance_charges(
+            v_rec.emp_id, 'Attendance statement (DELETE)', v_rec.min_dt, v_rec.max_dt, false
+          );
         END IF;
         IF v_late_cutover_date IS NOT NULL THEN
-          PERFORM public._sync_late_penalties_for_employee(v_emp_id, 'Attendance statement (DELETE)');
+          PERFORM public._sync_late_penalties_for_employee(v_rec.emp_id, 'Attendance statement (DELETE)');
         END IF;
       EXCEPTION WHEN OTHERS THEN
         BEGIN
@@ -3262,7 +3291,7 @@ BEGIN
           VALUES (
             'policy.sync_error',
             auth.uid(),
-            v_emp_id,
+            v_rec.emp_id,
             jsonb_build_object('op', TG_OP, 'sqlstate', SQLSTATE),
             'Non-blocking attendance policy sync error'
           );
@@ -3288,7 +3317,8 @@ SET search_path = public
 AS $$
 DECLARE
   v_late_cutover_date DATE;
-  v_auto_enabled BOOLEAN := false;
+  v_half_cutover DATE;
+  v_absent_cutover DATE;
   v_settings public.office_settings%ROWTYPE;
   v_last_closed TEXT;
   v_rec RECORD;
@@ -3299,8 +3329,9 @@ BEGIN
 
   SELECT
     (late_penalty_cutover_at AT TIME ZONE 'Asia/Kolkata')::DATE,
-    COALESCE(auto_charges_enabled, false)
-  INTO v_late_cutover_date, v_auto_enabled
+    auto_half_day_cutover_date,
+    auto_absent_cutover_date
+  INTO v_late_cutover_date, v_half_cutover, v_absent_cutover
   FROM public.leave_policy_engine_state
   WHERE id = 'active';
 
@@ -3313,7 +3344,7 @@ BEGIN
         n.employee_id,
         MIN(LEAST(o.start_date, n.start_date)) AS min_dt,
         MAX(GREATEST(COALESCE(o.end_date, o.start_date), COALESCE(n.end_date, n.start_date))) AS max_dt,
-        BOOL_OR(o.status = 'pending' AND n.status = 'rejected') AS had_rejection
+        BOOL_OR(o.status IN ('pending', 'approved') AND n.status IN ('rejected', 'cancelled')) AS freed_date
       FROM new_rows n
       JOIN old_rows o ON o.id = n.id
       JOIN public.employees e ON e.id = n.employee_id
@@ -3325,13 +3356,13 @@ BEGIN
     LOOP
       BEGIN
         PERFORM public._sync_derived_sandwiches_for_employee(v_rec.employee_id, 'Leave status updated');
-        IF v_auto_enabled THEN
+        IF v_half_cutover IS NOT NULL OR v_absent_cutover IS NOT NULL THEN
           PERFORM public._sync_auto_attendance_charges(
             v_rec.employee_id,
             'Leave status updated',
             v_rec.min_dt,
             v_rec.max_dt,
-            COALESCE(v_rec.had_rejection, false)
+            COALESCE(v_rec.freed_date, false)
           );
         END IF;
         IF v_late_cutover_date IS NOT NULL THEN

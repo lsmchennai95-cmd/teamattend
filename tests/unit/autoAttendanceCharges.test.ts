@@ -870,6 +870,117 @@ describe('PostgreSQL (PGlite) 0012 — auto charges, safety switch, cutover, san
       await db.close();
     }
   });
+
+  it('switch OFF keeps existing absent-triggered sandwich; correcting attendance while OFF reverses BOTH once', async () => {
+    const { db, adminUid, empUid, empId } = await createSeededDb();
+    try {
+      await db.exec(`
+        UPDATE public.company_leave_policy_versions SET effective_from = '2026-12-01' WHERE version_label = '1.0';
+        UPDATE public.leave_policy_engine_state
+        SET auto_charges_enabled = true,
+            auto_half_day_cutover_date = '2026-12-19',
+            auto_absent_cutover_date = '2026-12-19',
+            auto_absent_last_run_date = NULL
+        WHERE id = 'active';
+      `);
+      await setBalance(db, empId, empUid, 3.0, 'switchoff');
+
+      // Charge absent Saturday (2026-12-19) + Sunday sandwich (2026-12-20)
+      await db.query("SELECT public.run_daily_absent_check('2026-12-20'::date)");
+      expect(await getAvailable(db, empId, empUid)).toBe(1.0); // 3.0 - 1.0 (Sat) - 1.0 (Sun)
+
+      // Switch auto_charges_enabled OFF
+      await db.exec("UPDATE public.leave_policy_engine_state SET auto_charges_enabled = false WHERE id = 'active'");
+
+      // Re-sync sandwiches while OFF -> sandwich MUST stay active
+      await db.query("SELECT public._sync_derived_sandwiches_for_employee($1, 'switch off check')", [empId]);
+      const activeWhileOff = await db.query<{ charge_date: string; charge_kind: string }>(
+        `SELECT charge_date::text, charge_kind
+         FROM public.derived_leave_days
+         WHERE employee_id = $1 AND status = 'active'
+         ORDER BY charge_date`,
+        [empId],
+      );
+      expect(activeWhileOff.rows).toEqual([
+        { charge_date: '2026-12-19', charge_kind: 'absent_leave' },
+        { charge_date: '2026-12-20', charge_kind: 'sunday_sandwich' },
+      ]);
+      expect(await getAvailable(db, empId, empUid)).toBe(1.0);
+
+      // Re-running auto sync with include_absent=true while OFF creates NO new charge
+      await db.query("SELECT public._sync_auto_attendance_charges($1, 'off no create', '2026-12-21', '2026-12-21', true)", [empId]);
+      const monWhileOff = await db.query<{ cnt: string }>(
+        "SELECT count(*) AS cnt FROM public.derived_leave_days WHERE employee_id = $1 AND charge_date = '2026-12-21' AND status = 'active'",
+        [empId],
+      );
+      expect(Number(monWhileOff.rows[0].cnt)).toBe(0);
+
+      // Correct Saturday attendance WHILE OFF -> reverses absent_leave AND sunday_sandwich once
+      await execAsUser(db, adminUid, async () => {
+        await db.query(
+          "SELECT public.correct_attendance($1, '2026-12-19', $2, $3, 'Worked on Saturday shift')",
+          [empId, istIso('2026-12-19', '10:00'), istIso('2026-12-19', '15:00')],
+        );
+      });
+      expect(await getAvailable(db, empId, empUid)).toBe(3.0);
+
+      const remainingActive = await db.query<{ cnt: string }>(
+        "SELECT count(*) AS cnt FROM public.derived_leave_days WHERE employee_id = $1 AND status = 'active'",
+        [empId],
+      );
+      expect(Number(remainingActive.rows[0].cnt)).toBe(0);
+
+      // Running correction/sync again does NOT double refund
+      await db.query("SELECT public._sync_auto_attendance_charges($1, 'off rerun', '2026-12-19', '2026-12-19', false)", [empId]);
+      expect(await getAvailable(db, empId, empUid)).toBe(3.0);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('approved -> cancelled on a past working date charges absent_leave via leave trigger', async () => {
+    const { db, adminUid, empUid, empId, casualLeaveTypeId } = await createSeededDb();
+    try {
+      await db.exec(`
+        UPDATE public.company_leave_policy_versions SET effective_from = '2026-12-01' WHERE version_label = '1.0';
+        UPDATE public.leave_policy_engine_state
+        SET auto_charges_enabled = true,
+            auto_half_day_cutover_date = '2026-12-18',
+            auto_absent_cutover_date = '2026-12-18'
+        WHERE id = 'active';
+      `);
+      await setBalance(db, empId, empUid, 2.0, 'aprcancel');
+
+      // Insert an approved full-day leave on past working day 2026-12-21 (Mon)
+      const lr = await db.query<{ id: string }>(
+        `INSERT INTO public.leave_requests (employee_id, leave_type_id, start_date, end_date, duration_mode, total_days, paid_days, lop_days, reason, status)
+         VALUES ($1, $2, '2026-12-21', '2026-12-21', 'full_day', 1, 1, 0, 'approved test', 'approved')
+         RETURNING id`,
+        [empId, casualLeaveTypeId],
+      );
+      await db.query(
+        `INSERT INTO public.leave_request_days (leave_request_id, employee_id, leave_date, portion, is_lop)
+         VALUES ($1, $2, '2026-12-21', 1.0, false)`,
+        [lr.rows[0].id, empId],
+      );
+
+      // Admin cancels the approved leave on a past date -> trigger passes p_include_absent=true
+      await execAsUser(db, adminUid, async () => {
+        await db.query(
+          "UPDATE public.leave_requests SET status = 'cancelled' WHERE id = $1",
+          [lr.rows[0].id],
+        );
+      });
+
+      const absRow = await db.query<{ cnt: string }>(
+        "SELECT count(*) AS cnt FROM public.derived_leave_days WHERE employee_id = $1 AND charge_date = '2026-12-21' AND charge_kind = 'absent_leave' AND status = 'active'",
+        [empId],
+      );
+      expect(Number(absRow.rows[0].cnt)).toBe(1);
+    } finally {
+      await db.close();
+    }
+  });
 });
 
 describe('Mobile calendar summary & cell tones for half days, absent-as-leave, LOP & needs review', () => {
