@@ -430,7 +430,8 @@ describe('Salary UI — Add sheet, 30-day tiles, Profile tile & Admin view-only 
     expect(empSalCode).toContain('ESTIMATE');
     expect(empSalCode).toContain('How it is calculated');
     expect(empSalCode).toContain("Earning live is an estimate based on today&apos;s date.");
-    expect(empSalCode).toContain('Only you and your admin can see this page');
+    expect(empSalCode).toContain('Only you can see this page');
+    expect(empSalCode).not.toContain('and your admin');
     expect(empSalCode).toContain('Payslip · Soon');
     expect(empSalCode).toContain('formatDeductionInr(');
     expect(empSalCode).toContain('formatInrDecimal(');

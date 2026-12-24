@@ -318,7 +318,7 @@ export default function EmployeeSalaryPage() {
               </button>
               <p className="ta-sd-privacy-note">
                 <Lock size={13} aria-hidden="true" />
-                <span>Only you and your admin can see this page</span>
+                <span>Only you can see this page</span>
               </p>
             </section>
           ) : (
@@ -341,7 +341,7 @@ export default function EmployeeSalaryPage() {
               </button>
               <p className="ta-sd-privacy-note">
                 <Lock size={13} aria-hidden="true" />
-                <span>Only you and your admin can see this page</span>
+                <span>Only you can see this page</span>
               </p>
             </section>
           )
@@ -631,7 +631,7 @@ export default function EmployeeSalaryPage() {
 
             <p className="ta-sd-privacy-note">
               <Lock size={13} aria-hidden="true" />
-              <span>Only you and your admin can see this page</span>
+              <span>Only you can see this page</span>
             </p>
           </div>
         )}
