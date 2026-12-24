@@ -10,6 +10,7 @@ import {
   Settings2,
   ShieldCheck,
   UserCog,
+  Wallet,
 } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -196,6 +197,13 @@ export default function AdminMorePage() {
         <div className="m-list-card">
           <ListRow leading={<FileText size={18} aria-hidden="true" />} title="Reports" to="/admin/reports" showChevron />
           <ListRow
+            leading={<Wallet size={18} aria-hidden="true" />}
+            title="Salary list"
+            subtitle="View only"
+            to="/admin/salaries"
+            showChevron
+          />
+          <ListRow
             leading={<ShieldCheck size={18} aria-hidden="true" />}
             title="Leave policies"
             to="/admin/leave-policies"
@@ -291,6 +299,7 @@ export default function AdminMorePage() {
       <Card title="Manage">
         <div className="activity-list">
           <ListRow title="Reports" to="/admin/reports" showChevron />
+          <ListRow title="Salary list (view only)" to="/admin/salaries" showChevron />
           <ListRow title="Leave policies" to="/admin/leave-policies" showChevron />
           <ListRow title="Shifts & office settings" to="/admin/office-settings" showChevron />
           <ListRow title="Holidays" to="/admin/holidays" showChevron />

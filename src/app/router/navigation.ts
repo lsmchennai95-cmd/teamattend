@@ -10,6 +10,7 @@ import {
   Settings2,
   ShieldCheck,
   Users,
+  Wallet,
 } from 'lucide-react';
 import type { NavSection } from '@/components/navigation/types';
 
@@ -34,6 +35,7 @@ export const ADMIN_NAV: NavSection[] = [
       { label: 'Employees', path: '/admin/employees', icon: Users },
       { label: 'Attendance', path: '/admin/attendance', icon: Fingerprint },
       { label: 'Leave records', path: '/admin/leave-records', icon: Leaf },
+      { label: 'Salary list', path: '/admin/salaries', icon: Wallet },
       { label: 'Reports', path: '/admin/reports', icon: FileText },
     ],
   },
@@ -61,7 +63,9 @@ export const EXTRA_TITLES: Record<string, string> = {
   '/employee/leave/credits': 'Leave Credits',
   '/employee/leave-history': 'Leave History',
   '/employee/profile': 'Profile',
+  '/employee/salary': 'Salary',
   '/employee/experience': 'Experience Calculation',
+  '/admin/salaries': 'Salary list',
   '/admin/settings/leave-policy': 'Leave policy settings',
   '/admin/settings/leave-policy/history': 'Leave policy history',
   '/admin/more': 'More',

@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -866,23 +867,20 @@ export default function EmployeeProfileSettingsPage() {
                 <span>My documents</span>
               </button>
 
-              <button
-                type="button"
-                className={`ta-pf-quick-tile${install.isInstalled ? ' is-disabled' : ''}`}
-                disabled={install.isInstalled}
-                aria-disabled={install.isInstalled ? 'true' : undefined}
-                aria-label={install.isInstalled ? 'App already installed' : 'Install TeamAttend app'}
-                onClick={() => void handleInstallClick()}
-                data-testid="profile-action-install"
-              >
-                <span
-                  className={`ta-pf-quick-icon ${install.isInstalled ? 'is-green' : 'is-amber'}`}
-                  aria-hidden="true"
+              {Boolean(profile.employeeRecordId) && (
+                <Link
+                  to="/employee/salary"
+                  className="ta-pf-quick-tile ta-pf-salary-tile"
+                  aria-label="Open salary report"
+                  data-testid="profile-action-salary"
                 >
-                  {install.isInstalled ? <CheckCircle2 size={18} /> : <Download size={18} />}
-                </span>
-                <span>{install.isInstalled ? 'Installed' : 'Install app'}</span>
-              </button>
+                  <span className="ta-pf-new-badge" aria-hidden="true">NEW</span>
+                  <span className="ta-pf-quick-icon is-green" aria-hidden="true">
+                    <Wallet size={18} />
+                  </span>
+                  <span>Salary</span>
+                </Link>
+              )}
             </section>
 
             <Link
@@ -1040,6 +1038,32 @@ export default function EmployeeProfileSettingsPage() {
                 onClick={() => setNotifInfoOpen(true)}
                 showChevron
               />
+              <button
+                type="button"
+                className={`m-list-row ta-pf-install-row${install.isInstalled ? '' : ' is-interactive'}`}
+                disabled={install.isInstalled}
+                aria-disabled={install.isInstalled ? 'true' : undefined}
+                aria-label={install.isInstalled ? 'App already installed' : 'Install TeamAttend app'}
+                onClick={() => void handleInstallClick()}
+                data-testid="profile-action-install"
+              >
+                <div className="m-list-row-lead" aria-hidden="true">
+                  {install.isInstalled ? <CheckCircle2 size={18} /> : <Download size={18} />}
+                </div>
+                <div className="m-list-row-body">
+                  <div className="m-list-row-title">{install.isInstalled ? 'App installed' : 'Install app'}</div>
+                  <div className="m-list-row-sub">
+                    {install.isInstalled
+                      ? 'TeamAttend is installed on this device'
+                      : 'Add TeamAttend to your home screen'}
+                  </div>
+                </div>
+                {!install.isInstalled && (
+                  <div className="m-list-row-trail">
+                    <ChevronRight size={18} className="m-list-row-chevron" aria-hidden="true" />
+                  </div>
+                )}
+              </button>
             </section>
 
             <AppUpdateCard />

@@ -11546,3 +11546,713 @@
     animation: none;
   }
 }
+
+/* =========================================================================
+   Salary Feature — Profile tile (M23A), Empty (M25A), Sheet (M25B),
+   Report v2 (M26A-D), Admin view-only list (M25C)
+   ========================================================================= */
+.ta-pf-salary-tile {
+  position: relative;
+  text-decoration: none;
+  color: inherit;
+  border-color: #bbf7d0;
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);
+}
+
+.ta-pf-new-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+}
+
+.ta-pf-install-row:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.ta-sal-page {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 16px 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ta-sal-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.ta-sal-topbar h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ta-m-text);
+  flex: 1;
+}
+
+.ta-sal-back {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--ta-m-border);
+  background: #ffffff;
+  color: var(--ta-m-text);
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.ta-sal-topbar-spacer {
+  width: 40px;
+  flex-shrink: 0;
+}
+
+.ta-sal-edit-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid #d9d1ff;
+  background: #f1edff;
+  color: #5b3fd6;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.ta-sal-month-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--ta-m-border);
+}
+
+.ta-sal-month-arrow {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--ta-m-text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.ta-sal-month-arrow:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.ta-sal-month-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-card {
+  padding: 16px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid var(--ta-m-border);
+  box-shadow: 0 4px 16px rgba(24, 24, 48, 0.04);
+}
+
+.ta-sal-card-title {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ta-m-text);
+  margin-bottom: 10px;
+}
+
+.ta-sal-empty-card {
+  padding: 28px 20px;
+  border-radius: 22px;
+  background: #ffffff;
+  border: 1px solid var(--ta-m-border);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.ta-sal-empty-card h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-empty-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ta-m-muted);
+  max-width: 300px;
+}
+
+.ta-sal-empty-ico {
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: #f1edff;
+  color: #5b3fd6;
+  display: grid;
+  place-items: center;
+}
+
+.ta-sal-empty-ico.is-green {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.ta-sal-cta {
+  width: 100%;
+  max-width: 240px;
+  margin-top: 4px;
+}
+
+.ta-sal-privacy-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ta-m-muted);
+  margin-top: 4px;
+}
+
+.ta-sal-privacy-note svg {
+  flex-shrink: 0;
+}
+
+.ta-sal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ta-sal-stack-tight {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Net pay hero card (M26A-D) */
+.ta-sal-hero-card {
+  padding: 18px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, #10b981 0%, #059669 52%, #047857 100%);
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(5, 150, 105, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-sal-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ta-sal-hero-eyebrow {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.ta-sal-type-pill {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.ta-sal-hero-amount {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.ta-sal-hero-sub {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.ta-sal-split-bar {
+  margin-top: 8px;
+  height: 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+}
+
+.ta-sal-split-bar span {
+  height: 100%;
+  display: block;
+}
+
+.ta-sal-split-bar .is-net { background: #bbf7d0; }
+.ta-sal-split-bar .is-ded { background: #c4b5fd; }
+.ta-sal-split-bar .is-lop { background: #fca5a5; }
+
+.ta-sal-legend {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.ta-sal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ta-sal-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  display: inline-block;
+}
+
+.ta-sal-legend i.is-net { background: #bbf7d0; }
+.ta-sal-legend i.is-ded { background: #c4b5fd; }
+.ta-sal-legend i.is-lop { background: #fca5a5; }
+
+/* 3 day tiles */
+.ta-sal-days-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ta-sal-day-tile {
+  padding: 12px 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--ta-m-border);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ta-sal-day-tile span {
+  font-size: 11.5px;
+  color: var(--ta-m-muted);
+  font-weight: 600;
+}
+
+.ta-sal-day-tile strong {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ta-m-text);
+  line-height: 1.15;
+}
+
+.ta-sal-day-tile small {
+  font-size: 11px;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-day-tile.is-paid strong { color: #15803d; }
+.ta-sal-day-tile.is-lop { border-color: #fecaca; background: #fff5f5; }
+.ta-sal-day-tile.is-lop strong { color: #b91c1c; }
+
+/* Deduction cards */
+.ta-sal-ded-card {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid var(--ta-m-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ta-sal-ded-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ta-sal-ded-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ta-sal-ded-head > div > strong,
+.ta-sal-ded-title-row strong {
+  font-size: 14.5px;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-ded-head > div > span {
+  font-size: 12px;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-ded-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ta-sal-ded-amt {
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ta-sal-ded-amt.is-lop { color: #b91c1c; }
+.ta-sal-ded-amt.is-ded { color: #5b3fd6; }
+
+.ta-sal-day-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid #f1effa;
+  font-size: 13px;
+  font-weight: 700;
+  color: #5b3fd6;
+  text-decoration: none;
+}
+
+.ta-sal-mini-chip {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.ta-sal-mini-chip.is-tds { background: #ede9fe; color: #5b21b6; }
+.ta-sal-mini-chip.is-pf { background: #dbeafe; color: #1d4ed8; }
+
+/* Ladder */
+.ta-sal-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-sal-ladder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-ladder-row.is-sub span { color: var(--ta-m-muted); }
+.ta-sal-ladder-row strong.is-lop { color: #b91c1c; }
+.ta-sal-ladder-row strong.is-ded { color: #5b3fd6; }
+
+.ta-sal-ladder-row.is-subtotal {
+  padding-top: 8px;
+  border-top: 1px dashed var(--ta-m-border);
+  font-weight: 700;
+}
+
+.ta-sal-ladder-row.is-total {
+  padding-top: 10px;
+  border-top: 1.5px solid #e2dcf9;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.ta-sal-calc-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--ta-m-muted);
+  line-height: 1.4;
+}
+
+.ta-sal-payslip-btn {
+  width: 100%;
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Add / Edit Salary Sheet (M25B) */
+.ta-sal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ta-sal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ta-sal-field label,
+.ta-sal-field-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-input-wrap {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--ta-m-border);
+  background: #ffffff;
+  gap: 8px;
+}
+
+.ta-sal-input-wrap.is-invalid {
+  border-color: #d92d20;
+}
+
+.ta-sal-rupee {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-input-wrap input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-month-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--ta-m-border);
+  background: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-month-input.is-invalid {
+  border-color: #d92d20;
+}
+
+.ta-sal-hint {
+  font-size: 11.5px;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-error {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b91c1c;
+}
+
+.ta-sal-ded-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  border: 1px solid var(--ta-m-border);
+}
+
+.ta-sal-ded-chip.is-tds { background: #f5f3ff; color: #5b21b6; border-color: #ddd6fe; }
+.ta-sal-ded-chip.is-pf { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.ta-sal-ded-chip span { margin-left: auto; font-size: 12px; font-weight: 600; opacity: 0.85; }
+
+.ta-sal-preview {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f8f6fe;
+  border: 1px solid var(--ta-m-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-sal-preview-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-preview-head strong { color: var(--ta-m-text); }
+
+.ta-sal-preview-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ta-sal-preview-rows div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.ta-sal-preview-rows strong.is-minus { color: #5b3fd6; }
+
+.ta-sal-preview-rows div.is-net {
+  padding-top: 6px;
+  border-top: 1px dashed var(--ta-m-border);
+  font-weight: 800;
+  color: #15803d;
+}
+
+.ta-sal-preview-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ta-m-muted);
+}
+
+/* Admin Salary List (M25C — strictly view only) */
+.ta-sal-viewonly-pill {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ta-sal-lock-banner {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.4;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ta-sal-lock-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ta-sal-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid var(--ta-m-border);
+  background: #ffffff;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-search-wrap input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ta-sal-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-sal-admin-row {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--ta-m-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ta-sal-admin-meta,
+.ta-sal-admin-right {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ta-sal-admin-meta strong {
+  font-size: 14px;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-admin-meta span {
+  font-size: 12px;
+  color: var(--ta-m-muted);
+}
+
+.ta-sal-admin-right {
+  align-items: flex-end;
+}
+
+.ta-sal-admin-right strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ta-m-text);
+}
+
+.ta-sal-admin-right strong.is-missing {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ta-m-muted);
+}

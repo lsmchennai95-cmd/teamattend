@@ -30,6 +30,12 @@ const EmployeeProfileSettingsPage = lazy(
 const EmployeeExperiencePage = lazy(
   () => import('@/features/employees/pages/EmployeeExperiencePage'),
 );
+const EmployeeSalaryPage = lazy(
+  () => import('@/features/salary/pages/EmployeeSalaryPage'),
+);
+const AdminSalaryListPage = lazy(
+  () => import('@/features/salary/pages/AdminSalaryListPage'),
+);
 
 const AdminDashboardPage = lazy(() => import('@/features/dashboard/admin/AdminDashboardPage'));
 const EmployeesPage = lazy(() => import('@/features/employees/pages/EmployeesPage'));
@@ -86,6 +92,7 @@ export function AppRouter() {
           <Route path="leave-history" element={<LeaveHistoryPage />} />
           <Route path="summary" element={<MySummaryPage />} />
           <Route path="profile" element={<EmployeeProfileSettingsPage />} />
+          <Route path="salary" element={<EmployeeSalaryPage />} />
           <Route path="experience" element={<EmployeeExperiencePage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
@@ -108,6 +115,7 @@ export function AppRouter() {
             <Route path="month-close" element={<MonthClosePage />} />
           </Route>
           <Route path="reports" element={<ReportsPage />} />
+          <Route path="salaries" element={<AdminSalaryListPage />} />
           <Route path="more" element={<AdminMorePage />} />
           <Route element={<RequireCapability cap="manageAdmins" />}>
             <Route path="roles" element={<RolesAccessPage />} />
