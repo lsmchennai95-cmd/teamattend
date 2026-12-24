@@ -245,10 +245,46 @@ describe('0009_salary.sql migration & rollback static security checks', () => {
 
     expect(migSql.match(/SECURITY DEFINER/g)?.length).toBeGreaterThanOrEqual(4);
     expect(migSql.match(/SET search_path = public/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(migSql).toContain("SET lock_timeout = '5s'");
     expect(migSql).toContain('public.is_admin()');
     expect(migSql).toContain('public.is_super_admin()');
     expect(migSql).toContain('profile_id = v_uid');
     expect(migSql).toContain('FOR UPDATE');
+
+    // Server-side month checks (future + closed month with ERRCODE 22023)
+    expect(migSql).toContain("date_trunc('month', v_today_ist)::DATE");
+    expect(migSql).toContain("v_eff_month <= v_settings.last_closed_month");
+    expect(migSql).toContain("Cannot set or update salary for a closed month");
+
+    // No fallback to TDS/PF when employment_type is unknown
+    expect(migSql).toContain('v_deduction_type := NULL;');
+    expect(migSql).toContain('WHEN e.employment_type::TEXT = \'Permanent\' THEN \'PF\'\n      ELSE NULL');
+
+    // Per-date LOP deduplication across derived_leave_days and leave_request_days
+    expect(migSql).toContain('UNION ALL');
+    expect(migSql).toContain('GROUP BY raw_lop.dt');
+    expect(migSql).toContain('LEAST(1.00, MAX(raw_lop.lop_val))');
+
+    // Role check is first statement in admin_list_salaries and set_salary_rates
+    const adminFnBody = migSql.slice(migSql.indexOf('CREATE OR REPLACE FUNCTION public.admin_list_salaries()'));
+    expect(adminFnBody.indexOf('IF auth.uid() IS NULL OR NOT public.is_admin()')).toBeLessThan(
+      adminFnBody.indexOf('SELECT * INTO v_rates'),
+    );
+    const ratesFnBody = migSql.slice(migSql.indexOf('CREATE OR REPLACE FUNCTION public.set_salary_rates('));
+    expect(ratesFnBody.indexOf('IF auth.uid() IS NULL OR NOT public.is_super_admin()')).toBeLessThan(
+      ratesFnBody.indexOf('SELECT * INTO v_before'),
+    );
+
+    // Zero salary amounts in audit_logs, RAISE messages, or RAISE NOTICE (strip SQL comments first)
+    const sqlNoComments = migSql
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*--/.test(line))
+      .join('\n');
+    expect(sqlNoComments).not.toMatch(/RAISE\s+NOTICE/i);
+    for (const raiseStmt of [...sqlNoComments.matchAll(/RAISE\s+EXCEPTION[\s\S]*?;/gi)].map((m) => m[0])) {
+      expect(raiseStmt).not.toContain('p_amount');
+      expect(raiseStmt).not.toContain('monthly_amount');
+    }
 
     // Audit insert inside set_my_salary must NOT include monthly_amount or p_amount
     const auditInserts = [...migSql.matchAll(/INSERT INTO public\.audit_logs[\s\S]*?\);/g)].map((m) => m[0]);

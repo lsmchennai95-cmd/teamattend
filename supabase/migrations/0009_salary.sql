@@ -57,7 +57,12 @@ REVOKE ALL ON TABLE public.salary_settings FROM PUBLIC, anon, authenticated;
 -- ---------------------------------------------------------------------------
 -- 3. RPC: set_my_salary(p_amount numeric, p_effective_from date)
 --    Employee sets or updates their OWN monthly salary.
---    Never stores the salary amount in audit_logs.
+--    Server enforces:
+--      - p_effective_from forced to the 1st day of its month
+--      - Future months rejected (Asia/Kolkata current month) with ERRCODE 22023
+--      - Closed months (<= office_settings.last_closed_month) rejected with ERRCODE 22023
+--      - SET lock_timeout = '5s' prevents blocking other requests
+--      - Zero salary amounts ever appear in audit_logs, RAISE messages, or RAISE NOTICE
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.set_my_salary(
   p_amount NUMERIC,
@@ -67,11 +72,14 @@ RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
+SET lock_timeout = '5s'
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
   v_emp public.employees%ROWTYPE;
+  v_settings public.office_settings%ROWTYPE;
   v_eff DATE;
+  v_eff_month TEXT;
   v_today_ist DATE := (now() AT TIME ZONE 'Asia/Kolkata')::DATE;
   v_existing public.employee_salaries%ROWTYPE;
   v_saved public.employee_salaries%ROWTYPE;
@@ -82,11 +90,19 @@ BEGIN
   END IF;
 
   IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 10000000 THEN
-    RAISE EXCEPTION 'Salary amount must be between 1 and 10,000,000.' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'Please enter a valid monthly salary amount within the allowed limit.' USING ERRCODE = '22023';
   END IF;
 
   IF p_effective_from IS NULL THEN
     RAISE EXCEPTION 'Effective month is required.' USING ERRCODE = '22023';
+  END IF;
+
+  -- Force effective_from to the 1st day of the chosen month.
+  v_eff := date_trunc('month', p_effective_from)::DATE;
+  v_eff_month := to_char(v_eff, 'YYYY-MM');
+
+  IF v_eff > date_trunc('month', v_today_ist)::DATE THEN
+    RAISE EXCEPTION 'Effective month cannot be in the future.' USING ERRCODE = '22023';
   END IF;
 
   -- Lock the caller's own employee row FIRST (matches repository lock ordering).
@@ -101,11 +117,14 @@ BEGIN
     RAISE EXCEPTION 'Active employee record not found for caller.' USING ERRCODE = '42501';
   END IF;
 
-  -- Force effective_from to the 1st day of the chosen month.
-  v_eff := date_trunc('month', p_effective_from)::DATE;
+  SELECT *
+    INTO v_settings
+    FROM public.office_settings
+   WHERE id = 'active';
 
-  IF v_eff > date_trunc('month', v_today_ist)::DATE THEN
-    RAISE EXCEPTION 'Effective month cannot be in the future.' USING ERRCODE = '22023';
+  IF COALESCE(v_settings.last_closed_month, '') <> ''
+     AND v_eff_month <= v_settings.last_closed_month THEN
+    RAISE EXCEPTION 'Cannot set or update salary for a closed month (%).', v_eff_month USING ERRCODE = '22023';
   END IF;
 
   SELECT *
@@ -137,7 +156,7 @@ BEGIN
         created_by = v_uid
   RETURNING * INTO v_saved;
 
-  -- Audit log deliberately omits the salary amount.
+  -- Audit log deliberately omits any salary amount.
   INSERT INTO public.audit_logs (
     action,
     actor_user_id,
@@ -155,7 +174,7 @@ BEGIN
     ),
     jsonb_build_object(
       'effective_from', to_char(v_eff, 'YYYY-MM-DD'),
-      'effective_month', to_char(v_eff, 'YYYY-MM')
+      'effective_month', v_eff_month
     )
   );
 
@@ -176,10 +195,11 @@ GRANT EXECUTE ON FUNCTION public.set_my_salary(NUMERIC, DATE) TO authenticated;
 --    Deduction type is read live from public.employees.employment_type:
 --      Trainee   -> TDS (tds_rate_pct)
 --      Permanent -> PF  (pf_rate_pct)
+--      Otherwise -> NULL (rate 0, deduction_amount 0; never falls back to TDS or PF)
 --    Working days match Attendance: office_settings.schedule (Sun always off)
 --    minus approved active non-optional holidays via public.is_holiday_date().
---    LOP days match Attendance LOP source: active derived_leave_days.lop_portion
---    + approved leave_request_days LOP portions (schema-safe via to_jsonb).
+--    LOP days deduplicate per calendar date across active derived_leave_days and
+--    approved leave_request_days (schema-safe via to_jsonb, capped at 1.00/date).
 --    Rounding: whole rupees, half up (PostgreSQL ROUND on non-negative NUMERIC).
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.get_my_salary_report(
@@ -202,11 +222,10 @@ DECLARE
   v_month_key TEXT;
   v_first_eff DATE;
   v_sal public.employee_salaries%ROWTYPE;
+  v_emp_type TEXT;
   v_deduction_type TEXT;
   v_rate NUMERIC(5,2);
   v_working_days INT := 0;
-  v_derived_lop NUMERIC(6,2) := 0;
-  v_request_lop NUMERIC(6,2) := 0;
   v_lop_days NUMERIC(6,2) := 0;
   v_day_rate NUMERIC(12,2) := 0;
   v_lop_amount NUMERIC(12,0) := 0;
@@ -241,11 +260,17 @@ BEGIN
   v_month_end := (v_month_start + INTERVAL '1 month - 1 day')::DATE;
   v_month_key := to_char(v_month_start, 'YYYY-MM');
 
-  v_deduction_type := CASE WHEN v_emp.employment_type = 'Trainee' THEN 'TDS' ELSE 'PF' END;
-  v_rate := CASE
-    WHEN v_emp.employment_type = 'Trainee' THEN COALESCE(v_rates.tds_rate_pct, 2.00)
-    ELSE COALESCE(v_rates.pf_rate_pct, 12.00)
-  END;
+  v_emp_type := v_emp.employment_type::TEXT;
+  IF v_emp_type = 'Trainee' THEN
+    v_deduction_type := 'TDS';
+    v_rate := COALESCE(v_rates.tds_rate_pct, 2.00);
+  ELSIF v_emp_type = 'Permanent' THEN
+    v_deduction_type := 'PF';
+    v_rate := COALESCE(v_rates.pf_rate_pct, 12.00);
+  ELSE
+    v_deduction_type := NULL;
+    v_rate := 0.00;
+  END IF;
 
   v_is_estimate := NOT (
     COALESCE(v_settings.last_closed_month, '') <> ''
@@ -274,9 +299,10 @@ BEGIN
       'employee_id', v_emp.id,
       'employee_code', v_emp.employee_code,
       'employee_name', COALESCE(v_name, ''),
-      'employment_type', v_emp.employment_type::TEXT,
+      'employment_type', v_emp_type,
       'deduction_type', v_deduction_type,
       'rate', v_rate,
+      'deduction_amount', 0,
       'is_estimate', v_is_estimate
     );
   END IF;
@@ -289,32 +315,42 @@ BEGIN
      AND COALESCE((v_settings.schedule -> (EXTRACT(DOW FROM g.dt)::INT::TEXT) ->> 'working')::BOOLEAN, true)
      AND NOT public.is_holiday_date(g.dt::DATE);
 
-  -- LOP days from active derived_leave_days (sandwich / late penalty LOP portions)
-  SELECT COALESCE(SUM(GREATEST(0, COALESCE(d.lop_portion, 0))), 0)
-    INTO v_derived_lop
-    FROM public.derived_leave_days d
-   WHERE d.employee_id = v_emp.id
-     AND d.month_key = v_month_key
-     AND d.status = 'active';
-
-  -- LOP days from approved leave_request_days (handles both is_lop and optional lop_portion column)
-  SELECT COALESCE(SUM(
-           GREATEST(
-             0,
-             COALESCE(
-               (to_jsonb(lrd) ->> 'lop_portion')::NUMERIC,
-               CASE WHEN COALESCE((to_jsonb(lrd) ->> 'is_lop')::BOOLEAN, false) THEN lrd.portion ELSE 0 END
-             )
-           )
-         ), 0)
-    INTO v_request_lop
-    FROM public.leave_request_days lrd
-    JOIN public.leave_requests lr ON lr.id = lrd.leave_request_id
-   WHERE lrd.employee_id = v_emp.id
-     AND lr.status = 'approved'
-     AND lrd.leave_date BETWEEN v_month_start AND v_month_end;
-
-  v_lop_days := round(GREATEST(0, v_derived_lop + v_request_lop), 2);
+  -- LOP days deduplicated strictly once per calendar date across:
+  --   1. active derived_leave_days (sandwich / late penalty LOP portions)
+  --   2. approved leave_request_days (handles both is_lop and optional lop_portion column)
+  SELECT round(COALESCE(SUM(per_date.lop_val), 0), 2)
+    INTO v_lop_days
+    FROM (
+      SELECT
+        raw_lop.dt,
+        LEAST(1.00, MAX(raw_lop.lop_val)) AS lop_val
+      FROM (
+        SELECT
+          d.charge_date AS dt,
+          GREATEST(0, COALESCE(d.lop_portion, 0)) AS lop_val
+        FROM public.derived_leave_days d
+        WHERE d.employee_id = v_emp.id
+          AND d.month_key = v_month_key
+          AND d.status = 'active'
+          AND d.charge_date BETWEEN v_month_start AND v_month_end
+        UNION ALL
+        SELECT
+          lrd.leave_date AS dt,
+          GREATEST(
+            0,
+            COALESCE(
+              (to_jsonb(lrd) ->> 'lop_portion')::NUMERIC,
+              CASE WHEN COALESCE((to_jsonb(lrd) ->> 'is_lop')::BOOLEAN, false) THEN lrd.portion ELSE 0 END
+            )
+          ) AS lop_val
+        FROM public.leave_request_days lrd
+        JOIN public.leave_requests lr ON lr.id = lrd.leave_request_id
+        WHERE lrd.employee_id = v_emp.id
+          AND lr.status = 'approved'
+          AND lrd.leave_date BETWEEN v_month_start AND v_month_end
+      ) raw_lop
+      GROUP BY raw_lop.dt
+    ) per_date;
 
   IF v_working_days > 0 THEN
     v_day_rate := round(v_sal.monthly_amount / v_working_days, 2);
@@ -328,7 +364,11 @@ BEGIN
   END IF;
 
   v_earned := GREATEST(0, round(v_sal.monthly_amount, 0) - v_lop_amount);
-  v_deduction_amount := LEAST(v_earned, GREATEST(0, round((v_rate / 100.0) * v_earned, 0)));
+  IF v_deduction_type IS NULL THEN
+    v_deduction_amount := 0;
+  ELSE
+    v_deduction_amount := LEAST(v_earned, GREATEST(0, round((v_rate / 100.0) * v_earned, 0)));
+  END IF;
   v_net := GREATEST(0, v_earned - v_deduction_amount);
 
   RETURN jsonb_build_object(
@@ -340,7 +380,7 @@ BEGIN
     'employee_id', v_emp.id,
     'employee_code', v_emp.employee_code,
     'employee_name', COALESCE(v_name, ''),
-    'employment_type', v_emp.employment_type::TEXT,
+    'employment_type', v_emp_type,
     'salary', round(v_sal.monthly_amount, 0),
     'deduction_type', v_deduction_type,
     'rate', v_rate,
@@ -362,7 +402,9 @@ GRANT EXECUTE ON FUNCTION public.get_my_salary_report(DATE) TO authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 5. RPC: admin_list_salaries()
---    Read-only list for admin and super_admin roles. Raises 42501 otherwise.
+--    Read-only list for admin and super_admin roles.
+--    Role check runs at the very start (raises 42501 when auth.uid() is null or not admin).
+--    Returns deduction_type = NULL and rate = 0 if employment_type is not Trainee or Permanent.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_list_salaries()
 RETURNS TABLE (
@@ -381,13 +423,14 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_month_start DATE := date_trunc('month', (now() AT TIME ZONE 'Asia/Kolkata')::DATE)::DATE;
+  v_month_start DATE;
   v_rates public.salary_settings%ROWTYPE;
 BEGIN
   IF auth.uid() IS NULL OR NOT public.is_admin() THEN
     RAISE EXCEPTION 'Admin access required.' USING ERRCODE = '42501';
   END IF;
 
+  v_month_start := date_trunc('month', (now() AT TIME ZONE 'Asia/Kolkata')::DATE)::DATE;
   SELECT * INTO v_rates FROM public.salary_settings WHERE id = 'active';
 
   RETURN QUERY
@@ -397,10 +440,15 @@ BEGIN
     e.employee_code AS code,
     e.employment_type::TEXT AS type,
     sal.monthly_amount,
-    CASE WHEN e.employment_type = 'Trainee' THEN 'TDS' ELSE 'PF' END AS deduction_type,
     CASE
-      WHEN e.employment_type = 'Trainee' THEN COALESCE(v_rates.tds_rate_pct, 2.00)
-      ELSE COALESCE(v_rates.pf_rate_pct, 12.00)
+      WHEN e.employment_type::TEXT = 'Trainee' THEN 'TDS'
+      WHEN e.employment_type::TEXT = 'Permanent' THEN 'PF'
+      ELSE NULL
+    END AS deduction_type,
+    CASE
+      WHEN e.employment_type::TEXT = 'Trainee' THEN COALESCE(v_rates.tds_rate_pct, 2.00)
+      WHEN e.employment_type::TEXT = 'Permanent' THEN COALESCE(v_rates.pf_rate_pct, 12.00)
+      ELSE 0.00
     END AS rate,
     sal.created_at AS updated_at
   FROM public.employees e
@@ -422,7 +470,8 @@ GRANT EXECUTE ON FUNCTION public.admin_list_salaries() TO authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 6. RPC: set_salary_rates(p_tds numeric, p_pf numeric)
---    Super admin only. Audits the deduction rates only (never any salary amount).
+--    Super admin only. Role check runs at the very start (raises 42501 when auth.uid() is null).
+--    Audits the deduction rates only (never any salary amount).
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.set_salary_rates(
   p_tds NUMERIC,
@@ -434,13 +483,15 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_uid UUID := auth.uid();
+  v_uid UUID;
   v_before public.salary_settings%ROWTYPE;
   v_after public.salary_settings%ROWTYPE;
 BEGIN
-  IF v_uid IS NULL OR NOT public.is_super_admin() THEN
+  IF auth.uid() IS NULL OR NOT public.is_super_admin() THEN
     RAISE EXCEPTION 'Super admin access required.' USING ERRCODE = '42501';
   END IF;
+
+  v_uid := auth.uid();
 
   IF p_tds IS NULL OR p_tds < 0 OR p_tds > 50 THEN
     RAISE EXCEPTION 'TDS rate must be between 0 and 50.' USING ERRCODE = '22023';
