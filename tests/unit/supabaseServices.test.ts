@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '@supabase/supabase-js';
 import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
+import { addDays, weekdayOfKey } from '@/lib/time';
+import { officeToday } from '@/utils/date';
 
 const EMPTY_HOLIDAYS = new Map<string, string>();
+
+function nextWorkingDay(): string {
+  let d = officeToday();
+  while (weekdayOfKey(d) === 0) d = addDays(d, 1);
+  return d;
+}
 
 const { rpcMock, functionsInvokeMock, fromMock, authMock, channelMock, removeChannelMock } = vi.hoisted(() => ({
   rpcMock: vi.fn(),
@@ -187,6 +195,8 @@ describe('Supabase domain services (Phases 4–6)', () => {
       return mockQuery({ data: { id: 'emp-1' }, error: null });
     });
 
+    const targetDate = nextWorkingDay();
+
     rpcMock.mockResolvedValue({ data: { id: 'req-123' }, error: null });
     const reqId = await submitLeaveRequest(
       {
@@ -196,8 +206,8 @@ describe('Supabase domain services (Phases 4–6)', () => {
         byAdmin: false,
         input: {
           type: 'Full Day',
-          startDate: '2026-12-22',
-          endDate: '2026-12-22',
+          startDate: targetDate,
+          endDate: targetDate,
           reason: 'Personal appointment',
         },
       },
@@ -207,7 +217,7 @@ describe('Supabase domain services (Phases 4–6)', () => {
     expect(rpcMock).toHaveBeenCalledWith('submit_leave_request', expect.objectContaining({
       p_leave_type_id: 'lt-1',
       p_duration_mode: 'full_day',
-      p_start_date: '2026-12-22',
+      p_start_date: targetDate,
       p_target_employee_id: null,
     }));
 

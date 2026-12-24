@@ -2,12 +2,20 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_OFFICE_CONFIG } from '@/lib/officeSettings';
+import { addDays, weekdayOfKey } from '@/lib/time';
 import {
   DEFAULT_COMPANY_LEAVE_POLICY_SETTINGS,
   planSundaySandwichClient,
   type ClientPolicyVersionInput,
 } from '@/lib/companyLeavePolicy';
+import { officeToday } from '@/utils/date';
 import { toErrorMessage } from '@/utils/errors';
+
+function nextWorkingDay(): string {
+  let d = officeToday();
+  while (weekdayOfKey(d) === 0) d = addDays(d, 1);
+  return d;
+}
 
 const { rpcMock, fromMock, channelMock, removeChannelMock } = vi.hoisted(() => ({
   rpcMock: vi.fn(),
@@ -236,6 +244,8 @@ describe('Leave RPC compatibility, 42883 jsonb->bigint regression & friendly err
       },
     });
 
+    const targetDate = nextWorkingDay();
+
     let caught: unknown;
     try {
       await submitLeaveRequest(
@@ -246,8 +256,8 @@ describe('Leave RPC compatibility, 42883 jsonb->bigint regression & friendly err
           input: {
             type: 'Full Day',
             leaveTypeId: 'lt-casual',
-            startDate: '2026-12-22',
-            endDate: '2026-12-22',
+            startDate: targetDate,
+            endDate: targetDate,
             reason: 'Personal work',
           },
         },
@@ -259,8 +269,8 @@ describe('Leave RPC compatibility, 42883 jsonb->bigint regression & friendly err
 
     expect(rpcMock).toHaveBeenCalledWith('submit_leave_request', {
       p_leave_type_id: 'lt-casual',
-      p_start_date: '2026-12-22',
-      p_end_date: '2026-12-22',
+      p_start_date: targetDate,
+      p_end_date: targetDate,
       p_duration_mode: 'full_day',
       p_session: null,
       p_reason: 'Personal work',
