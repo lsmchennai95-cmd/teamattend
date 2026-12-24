@@ -421,10 +421,9 @@ describe('Salary UI — Add sheet, 30-day tiles, Profile tile & Admin view-only 
     expect(empSalCode).toContain('ta-sal-dark');
     expect(empSalCode).toContain('TEAMATTEND PAY');
     expect(empSalCode).toContain('Earning live');
-    expect(empSalCode).toContain('Where every ₹100 goes');
-    expect(empSalCode).toContain('salary-waffle-card');
+    expect(empSalCode).not.toContain('Where every ₹100 goes');
+    expect(empSalCode).not.toContain('salary-waffle-card');
     expect(empSalCode).toContain('aria-hidden="true"');
-    expect(empSalCode).toContain('sr-only');
     expect(empSalCode).toContain('Every LOP day costs about');
     expect(empSalCode).toContain('PAY SLIP');
     expect(empSalCode).toContain('report.isEstimate && (');

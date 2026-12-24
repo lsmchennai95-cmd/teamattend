@@ -34,7 +34,6 @@ import { AddSalarySheet } from '../components/AddSalarySheet';
 import {
   computeEarningLive,
   computeLopDayCost,
-  computeWaffleCounts,
   fetchNoLopStreak,
   formatShortMonthYear,
   type StreakMonthStatus,
@@ -181,16 +180,6 @@ export default function EmployeeSalaryPage() {
     });
   }, [report, isCurrentMonth, today, payDaysBasis]);
 
-  const waffle = useMemo(
-    () =>
-      computeWaffleCounts({
-        salary: salaryAmount,
-        deductionAmount: report?.deductionAmount ?? 0,
-        lopAmount: report?.lopAmount ?? 0,
-      }),
-    [salaryAmount, report?.deductionAmount, report?.lopAmount],
-  );
-
   const lopDayCost = useMemo(() => {
     if (!report?.hasSalary || salaryAmount <= 0) return 0;
     return computeLopDayCost({
@@ -200,14 +189,6 @@ export default function EmployeeSalaryPage() {
       pfRatePct,
     });
   }, [report?.hasSalary, report?.employmentType, salaryAmount, tdsRatePct, pfRatePct]);
-
-  const waffleSquares = useMemo(() => {
-    const arr: Array<'net' | 'ded' | 'lop'> = [];
-    for (let i = 0; i < waffle.netSquares; i += 1) arr.push('net');
-    for (let i = 0; i < waffle.dedSquares; i += 1) arr.push('ded');
-    for (let i = 0; i < waffle.lopSquares; i += 1) arr.push('lop');
-    return arr;
-  }, [waffle]);
 
   const animatedNet = useAnimatedNumber(
     report?.hasSalary ? report.net : 0,
@@ -243,7 +224,6 @@ export default function EmployeeSalaryPage() {
   const displayName = (report?.employeeName || profile.name || '').trim();
   const displayCode = (report?.employeeCode || profile.employeeId || '').trim().toUpperCase();
   const typePillText = report?.employmentType === 'Permanent' ? 'PERMANENT' : 'TRAINEE';
-  const dedLabel = report?.deductionType ?? (isTrainee ? 'TDS' : 'PF');
   const dedWord = report?.deductionType ?? 'Deduction';
   const hasNameOrCode = Boolean(displayName || displayCode);
 
@@ -476,40 +456,7 @@ export default function EmployeeSalaryPage() {
               </div>
             </section>
 
-            {/* 5) WHERE EVERY ₹100 GOES */}
-            <section className="ta-sd-card" aria-label="Where every 100 rupees goes" data-testid="salary-waffle-card">
-              <div className="ta-sd-card-head">
-                <strong>Where every ₹100 goes</strong>
-                <span className="ta-sd-card-sub">Each square is ₹1 out of every ₹100 you earn</span>
-              </div>
-
-              <p className="sr-only">
-                Out of every 100 rupees earned: {waffle.netSquares} rupees go to you, {waffle.dedSquares} rupees go to {dedLabel}, and {waffle.lopSquares} rupees go to LOP.
-              </p>
-
-              <div className="ta-sd-waffle" aria-hidden="true">
-                {waffleSquares.map((kind, idx) => (
-                  <span key={idx} className={`ta-sd-sq is-${kind}`} />
-                ))}
-              </div>
-
-              <div className="ta-sd-waffle-legend">
-                <span>
-                  <i className="is-net" aria-hidden="true" />
-                  ₹{waffle.netSquares} to you
-                </span>
-                <span>
-                  <i className="is-ded" aria-hidden="true" />
-                  ₹{waffle.dedSquares} {dedLabel}
-                </span>
-                <span>
-                  <i className="is-lop" aria-hidden="true" />
-                  ₹{waffle.lopSquares} LOP
-                </span>
-              </div>
-            </section>
-
-            {/* 6) DEDUCTIONS */}
+            {/* 5) DEDUCTIONS */}
             <section className="ta-sd-card" aria-label="Deductions" data-testid="salary-deductions-card">
               <div className="ta-sd-ded-head">
                 <strong>Deductions</strong>

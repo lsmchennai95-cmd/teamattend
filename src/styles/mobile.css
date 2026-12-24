@@ -12387,23 +12387,6 @@
   gap: 12px;
 }
 
-.ta-sd-card-head {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.ta-sd-card-head strong {
-  font-size: 15px;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.ta-sd-card-sub {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.62);
-}
-
 /* 2) Pay Card Hero */
 .ta-sd-paycard {
   position: relative;
@@ -12740,60 +12723,7 @@
 .ta-sd-tile-sub.is-green { color: #34d399; }
 .ta-sd-tile-sub.is-red { color: #fca5a5; }
 
-/* 5) Where every ₹100 goes waffle grid */
-.ta-sd-waffle {
-  display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 5px;
-}
-
-.ta-sd-sq {
-  aspect-ratio: 1 / 1;
-  border-radius: 6px;
-  display: block;
-}
-
-.ta-sd-sq.is-net {
-  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.28);
-}
-
-.ta-sd-sq.is-ded {
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
-}
-
-.ta-sd-sq.is-lop {
-  background: linear-gradient(135deg, #fca5a5 0%, #ef4444 100%);
-  box-shadow: 0 0 8px rgba(239, 68, 68, 0.35);
-}
-
-.ta-sd-waffle-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.ta-sd-waffle-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ta-sd-waffle-legend i {
-  width: 9px;
-  height: 9px;
-  border-radius: 9999px;
-  display: inline-block;
-}
-
-.ta-sd-waffle-legend i.is-net { background: #34d399; }
-.ta-sd-waffle-legend i.is-ded { background: #fbbf24; }
-.ta-sd-waffle-legend i.is-lop { background: #ef4444; }
-
-/* 6) Deductions card */
+/* 5) Deductions card */
 .ta-sd-ded-head {
   display: flex;
   align-items: center;
@@ -13207,9 +13137,6 @@
   }
   .ta-sd-tile-value.is-sm {
     font-size: 14px;
-  }
-  .ta-sd-waffle {
-    gap: 4px;
   }
   .ta-sd-month-text {
     font-size: 12px;
