@@ -981,6 +981,67 @@ describe('PostgreSQL (PGlite) 0012 — auto charges, safety switch, cutover, san
       await db.close();
     }
   });
+
+  it('0012 never drops attendance_check_out_source_chk, rollback keeps prior state, and 0012a restores it idempotently', async () => {
+    const { db } = await createSeededDb();
+    try {
+      const checkConstraint = async () => {
+        const res = await db.query<{ def: string; validated: boolean }>(
+          `SELECT pg_get_constraintdef(c.oid) AS def, c.convalidated AS validated
+           FROM pg_constraint c
+           WHERE c.conrelid = 'public.attendance'::regclass
+             AND c.conname = 'attendance_check_out_source_chk'`,
+        );
+        return res.rows[0] ?? null;
+      };
+
+      // 1. After 0012 apply, constraint still exists and is validated
+      const after0012 = await checkConstraint();
+      expect(after0012).not.toBeNull();
+      expect(after0012!.validated).toBe(true);
+
+      // 2. Old section-3 matching rule does NOT match attendance_check_out_source_chk
+      const oldMatch = await db.query<{ matched: boolean }>(
+        `SELECT (
+           pg_get_constraintdef(c.oid) ILIKE '%status%'
+           AND pg_get_constraintdef(c.oid) ILIKE '%In Progress%'
+         ) AS matched
+         FROM pg_constraint c
+         WHERE c.conrelid = 'public.attendance'::regclass
+           AND c.conname = 'attendance_check_out_source_chk'`,
+      );
+      expect(oldMatch.rows[0].matched).toBe(false);
+
+      // 3. Rollback preserves it when it was present
+      const rollbackSql = readFileSync(
+        resolve(process.cwd(), 'supabase/rollbacks/0012_auto_half_day_and_absent_leave_rollback.sql'),
+        'utf8',
+      );
+      await db.exec(rollbackSql);
+      expect(await checkConstraint()).not.toBeNull();
+
+      // 4. Simulate production where constraint was missing: 0012 + rollback leave it untouched
+      await db.exec('ALTER TABLE public.attendance DROP CONSTRAINT attendance_check_out_source_chk');
+      expect(await checkConstraint()).toBeNull();
+      await db.exec(readFileSync(resolve(MIGRATIONS_DIR, '0012_auto_half_day_and_absent_leave.sql'), 'utf8'));
+      expect(await checkConstraint()).toBeNull();
+      await db.exec(rollbackSql);
+      expect(await checkConstraint()).toBeNull();
+
+      // 5. Standalone 0012a restores & validates it idempotently (running twice succeeds)
+      const restoreSql = readFileSync(
+        resolve(process.cwd(), 'supabase/rollbacks/0012a_restore_check_out_source_chk.sql'),
+        'utf8',
+      );
+      await db.exec(restoreSql);
+      await db.exec(restoreSql);
+      const restored = await checkConstraint();
+      expect(restored).not.toBeNull();
+      expect(restored!.validated).toBe(true);
+    } finally {
+      await db.close();
+    }
+  });
 });
 
 describe('Mobile calendar summary & cell tones for half days, absent-as-leave, LOP & needs review', () => {

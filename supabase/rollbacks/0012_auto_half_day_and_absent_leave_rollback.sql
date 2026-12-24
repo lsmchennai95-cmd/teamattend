@@ -11,7 +11,7 @@
 --       correct_attendance,
 --       close_month,
 --       _trg_attendance_policy_recompute_stmt,
---       _trg_leave_requests_policy_recompute_stmt
+--       _trg_leave_requests_policy_recompute_stmt 
 --     )
 --
 -- SAFETY NOTES:
@@ -19,7 +19,7 @@
 --      attendance, or notifications rows.
 --   2. CHECK constraints are narrowed back ONLY when zero 0012-only rows exist.
 --   3. monthly_summaries.present_days is narrowed back to INT ONLY when every
---      stored value is a whole number.
+--      stored value is a whole number. 
 -- ===========================================================================
 
 BEGIN;
@@ -1396,6 +1396,11 @@ BEGIN
       ADD CONSTRAINT notifications_kind_chk
       CHECK (kind IN ('leave_applied', 'leave_cancelled'));
   END IF;
+
+  -- attendance_check_out_source_chk is never dropped or modified by 0012, so rollback
+  -- leaves it untouched (preserved if present before 0012, unchanged if absent before).
+  -- To restore it separately when missing on production, run:
+  --   supabase/rollbacks/0012a_restore_check_out_source_chk.sql
 END $$;
 
 DROP INDEX IF EXISTS public.uq_notifications_dedupe_key;
