@@ -3,6 +3,7 @@ import type { EmploymentType } from '@/types';
 
 export type SalaryDeductionType = 'TDS' | 'PF';
 
+export const PAY_DAYS_BASIS = 30;
 export const DEFAULT_TDS_RATE_PCT = 2;
 export const DEFAULT_PF_RATE_PCT = 12;
 export const SALARY_MAX_DIGITS = 7;
@@ -31,10 +32,29 @@ const inrFormatter = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 });
 
-/** Formats a rupee value using Indian grouping (e.g. `₹23,557`). */
+const inrDecimalFormatter = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/** Formats a rupee value using Indian grouping (e.g. `₹23,684`). */
 export function formatInr(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.max(0, roundRupeesHalfUp(amount)) : 0;
   return inrFormatter.format(safe);
+}
+
+/** Formats a rupee value with 2 decimals and Indian grouping (e.g. `₹1,057.69`). */
+export function formatInrDecimal(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount * 100) / 100) : 0;
+  return inrDecimalFormatter.format(safe);
+}
+
+/** Formats a deduction rupee amount; zero always renders as `₹0` with NO minus sign. */
+export function formatDeductionInr(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, roundRupeesHalfUp(amount)) : 0;
+  return safe > 0 ? `−${inrFormatter.format(safe)}` : inrFormatter.format(0);
 }
 
 /** Rounds a non-negative value to whole rupees, half up (never negative, never -0). */
@@ -59,7 +79,8 @@ export function deductionForEmploymentType(
 
 export interface SalaryBreakdownInput {
   salary: number;
-  workingDays: number;
+  /** Ignored for pay rate (always uses fixed PAY_DAYS_BASIS = 30); kept optional for display compatibility. */
+  workingDays?: number;
   lopDays: number;
   employmentType: EmploymentType;
   tdsRatePct?: number;
@@ -70,6 +91,7 @@ export interface SalaryBreakdown {
   salary: number;
   deductionType: SalaryDeductionType;
   rate: number;
+  payDaysBasis: number;
   workingDays: number;
   lopDays: number;
   paidDays: number;
@@ -82,20 +104,29 @@ export interface SalaryBreakdown {
 
 /**
  * Pure salary calculation matching `public.get_my_salary_report(DATE)`:
- *  - day_rate = salary / working_days
- *  - lop_amount = round(salary / working_days * lop_days) half up (capped at salary)
- *  - earned = salary - lop_amount
+ *  - Fixed 30-day pay basis (`PAY_DAYS_BASIS = 30`) in every month (28, 30, or 31 days)
+ *  - day_rate = round(salary / 30, 2)
+ *  - clamped_lop = min(30, max(0, lop_days))
+ *  - paid_days = max(0, 30 - clamped_lop)
+ *  - lop_amount = round(salary / 30 * clamped_lop) half up (capped at salary)
+ *  - earned = max(0, salary - lop_amount)
  *  - deduction_amount = round(rate / 100 * earned) half up (Trainee: TDS, Permanent: PF)
- *  - net = earned - deduction_amount
+ *  - net = max(0, earned - deduction_amount)
+ * Leave taken from balance is paid and not deducted; Sundays & holidays are paid.
  * Late penalties are leave, not money, and never appear here.
  */
 export function computeSalaryBreakdown(input: SalaryBreakdownInput): SalaryBreakdown {
   const salary = Number.isFinite(input.salary) ? Math.max(0, roundRupeesHalfUp(input.salary)) : 0;
-  const workingDays = Number.isFinite(input.workingDays) ? Math.max(0, Math.floor(input.workingDays)) : 0;
+  const payDaysBasis = PAY_DAYS_BASIS;
+  const workingDays =
+    input.workingDays !== undefined && Number.isFinite(input.workingDays)
+      ? Math.max(0, Math.floor(input.workingDays))
+      : payDaysBasis;
   const lopDays = Number.isFinite(input.lopDays)
     ? Math.max(0, Math.round(input.lopDays * 100) / 100)
     : 0;
-  const paidDays = Math.max(0, Math.round((workingDays - lopDays) * 100) / 100);
+  const clampedLopDays = Math.min(payDaysBasis, lopDays);
+  const paidDays = Math.max(0, Math.round((payDaysBasis - clampedLopDays) * 100) / 100);
 
   const { deductionType, ratePct } = deductionForEmploymentType(input.employmentType, {
     tdsRatePct: input.tdsRatePct,
@@ -103,8 +134,8 @@ export function computeSalaryBreakdown(input: SalaryBreakdownInput): SalaryBreak
   });
   const rate = Math.max(0, Math.min(50, ratePct));
 
-  const dayRate = workingDays > 0 ? Math.round((salary / workingDays) * 100) / 100 : 0;
-  const rawLopAmount = workingDays > 0 ? roundRupeesHalfUp((salary / workingDays) * lopDays) : 0;
+  const dayRate = Math.round((salary / payDaysBasis) * 100) / 100;
+  const rawLopAmount = roundRupeesHalfUp((salary / payDaysBasis) * clampedLopDays);
   const lopAmount = Math.min(salary, rawLopAmount);
   const earned = Math.max(0, salary - lopAmount);
   const rawDeduction = roundRupeesHalfUp((rate / 100) * earned);
@@ -115,6 +146,7 @@ export function computeSalaryBreakdown(input: SalaryBreakdownInput): SalaryBreak
     salary,
     deductionType,
     rate,
+    payDaysBasis,
     workingDays,
     lopDays,
     paidDays,

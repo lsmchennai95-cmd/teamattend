@@ -3,6 +3,7 @@ import {
   DEFAULT_PF_RATE_PCT,
   DEFAULT_TDS_RATE_PCT,
   monthKeyToFirstDate,
+  PAY_DAYS_BASIS,
   SALARY_NOT_ENABLED_MESSAGE,
   type SalaryDeductionType,
 } from '@/lib/salary';
@@ -38,6 +39,8 @@ export interface SalaryReportResponse {
   deductionType: SalaryDeductionType;
   rate: number;
   salary: number | null;
+  payDaysBasis: number;
+  paidDays: number;
   workingDays: number;
   lopDays: number;
   dayRate: number;
@@ -126,7 +129,12 @@ export function mapSalaryReportRow(raw: Record<string, unknown>, fallbackMonth: 
     deductionType,
     rate: toSafeNum(raw.rate, defaultRate),
     salary: hasSalary && raw.salary !== null && raw.salary !== undefined ? toSafeNum(raw.salary) : null,
-    workingDays: Math.floor(toSafeNum(raw.working_days)),
+    payDaysBasis: Math.floor(toSafeNum(raw.pay_days_basis, PAY_DAYS_BASIS)) || PAY_DAYS_BASIS,
+    paidDays: toSafeNum(
+      raw.paid_days,
+      Math.max(0, PAY_DAYS_BASIS - Math.min(PAY_DAYS_BASIS, toSafeNum(raw.lop_days))),
+    ),
+    workingDays: Math.floor(toSafeNum(raw.working_days, PAY_DAYS_BASIS)),
     lopDays: toSafeNum(raw.lop_days),
     dayRate: toSafeNum(raw.day_rate),
     lopAmount: toSafeNum(raw.lop_amount),

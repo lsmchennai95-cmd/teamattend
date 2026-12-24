@@ -17,8 +17,11 @@ import { useOfficeToday } from '@/hooks/useOfficeToday';
 import {
   DEFAULT_PF_RATE_PCT,
   DEFAULT_TDS_RATE_PCT,
+  formatDeductionInr,
   formatInr,
+  formatInrDecimal,
   formatSalaryMonthLabel,
+  PAY_DAYS_BASIS,
   SALARY_NOT_ENABLED_MESSAGE,
 } from '@/lib/salary';
 import { addMonths, monthOfKey } from '@/lib/time';
@@ -118,9 +121,13 @@ export default function EmployeeSalaryPage() {
     );
   }
 
+  const payDaysBasis = report?.payDaysBasis ?? PAY_DAYS_BASIS;
   const paidDays = report
-    ? Math.max(0, Math.round((report.workingDays - report.lopDays) * 100) / 100)
-    : 0;
+    ? Math.max(
+        0,
+        Math.round((payDaysBasis - Math.min(payDaysBasis, Math.max(0, report.lopDays))) * 100) / 100,
+      )
+    : payDaysBasis;
   const isTrainee = employmentType === 'Trainee';
   const dedRate = report?.rate ?? (isTrainee ? DEFAULT_TDS_RATE_PCT : DEFAULT_PF_RATE_PCT);
 
@@ -288,17 +295,17 @@ export default function EmployeeSalaryPage() {
           {/* 3 day tiles */}
           <section className="ta-sal-days-grid" aria-label="Month day summary">
             <div className="ta-sal-day-tile">
-              <span>Working</span>
-              <strong>{report.workingDays}</strong>
+              <span>Pay days</span>
+              <strong>{payDaysBasis}</strong>
               <small>days</small>
             </div>
             <div className="ta-sal-day-tile is-paid">
-              <span>Paid</span>
+              <span>Paid days</span>
               <strong>{fmtDays(paidDays)}</strong>
               <small>days</small>
             </div>
             <div className={`ta-sal-day-tile${report.lopDays > 0 ? ' is-lop' : ''}`}>
-              <span>LOP</span>
+              <span>LOP days</span>
               <strong>{fmtDays(report.lopDays)}</strong>
               <small>days</small>
             </div>
@@ -312,12 +319,17 @@ export default function EmployeeSalaryPage() {
                 <div>
                   <strong>Loss of pay (LOP)</strong>
                   <span>
-                    {fmtDays(report.lopDays)} {report.lopDays === 1 ? 'day' : 'days'} × ₹
-                    {report.dayRate.toFixed(2)}/day
+                    {formatInr(report.salary ?? 0)} ÷ {payDaysBasis} days = {formatInrDecimal(report.dayRate)}/day
+                  </span>
+                  <span>
+                    {fmtDays(report.lopDays)} {report.lopDays === 1 ? 'day' : 'days'} × {formatInrDecimal(report.dayRate)}/day
                   </span>
                 </div>
-                <strong className="ta-sal-ded-amt is-lop">−{formatInr(report.lopAmount)}</strong>
+                <strong className="ta-sal-ded-amt is-lop">{formatDeductionInr(report.lopAmount)}</strong>
               </div>
+              <p className="ta-sal-calc-note">
+                Full month present = full salary. Sundays and holidays are paid.
+              </p>
               <Link
                 to={`/employee/attendance?month=${monthKey}`}
                 className="ta-sal-day-link"
@@ -332,14 +344,20 @@ export default function EmployeeSalaryPage() {
               <div className="ta-sal-ded-head">
                 <div>
                   <span className="ta-sal-ded-title-row">
-                    <strong>{report.deductionType} ({report.rate}%)</strong>
-                    <span className={`ta-sal-mini-chip ${report.deductionType === 'TDS' ? 'is-tds' : 'is-pf'}`}>
-                      {report.employmentType === 'Trainee' ? 'Trainee' : 'Employee'}
-                    </span>
+                    <strong>{report.deductionType ?? 'No deduction'} {report.deductionType ? `(${report.rate}%)` : ''}</strong>
+                    {report.deductionType && (
+                      <span className={`ta-sal-mini-chip ${report.deductionType === 'TDS' ? 'is-tds' : 'is-pf'}`}>
+                        {report.employmentType === 'Trainee' ? 'Trainee' : 'Employee'}
+                      </span>
+                    )}
                   </span>
-                  <span>Calculated on earned pay ({formatInr(report.earned)})</span>
+                  <span>
+                    {report.deductionType
+                      ? `Calculated on earned pay (${formatInr(report.earned)})`
+                      : 'No deduction applies to this employee type.'}
+                  </span>
                 </div>
-                <strong className="ta-sal-ded-amt is-ded">−{formatInr(report.deductionAmount)}</strong>
+                <strong className="ta-sal-ded-amt is-ded">{formatDeductionInr(report.deductionAmount)}</strong>
               </div>
             </div>
           </section>
@@ -354,15 +372,15 @@ export default function EmployeeSalaryPage() {
               </div>
               <div className="ta-sal-ladder-row is-sub">
                 <span>Less: Loss of pay ({fmtDays(report.lopDays)}d)</span>
-                <strong className="is-lop">−{formatInr(report.lopAmount)}</strong>
+                <strong className="is-lop">{formatDeductionInr(report.lopAmount)}</strong>
               </div>
               <div className="ta-sal-ladder-row is-subtotal">
                 <span>Earned pay</span>
                 <strong>{formatInr(report.earned)}</strong>
               </div>
               <div className="ta-sal-ladder-row is-sub">
-                <span>Less: {report.deductionType} ({report.rate}%)</span>
-                <strong className="is-ded">−{formatInr(report.deductionAmount)}</strong>
+                <span>Less: {report.deductionType ?? 'Deduction'}{report.deductionType ? ` (${report.rate}%)` : ''}</span>
+                <strong className="is-ded">{formatDeductionInr(report.deductionAmount)}</strong>
               </div>
               <div className="ta-sal-ladder-row is-total">
                 <span>{report.isEstimate ? 'Estimated net pay' : 'Net pay'}</span>
@@ -389,22 +407,24 @@ export default function EmployeeSalaryPage() {
               <div id="ta-sal-calc-panel" className="ta-pf-calc-details">
                 <div className="ta-pf-calc-row">
                   <span>One day pay</span>
-                  <strong>salary ÷ {report.workingDays} working days</strong>
+                  <strong>{formatInr(report.salary ?? 0)} ÷ {payDaysBasis} days</strong>
                 </div>
                 <div className="ta-pf-calc-row">
                   <span>LOP deduction</span>
-                  <strong>round(day pay × {fmtDays(report.lopDays)})</strong>
+                  <strong>round(day pay × {fmtDays(Math.min(payDaysBasis, report.lopDays))})</strong>
                 </div>
                 <div className="ta-pf-calc-row">
                   <span>Earned pay</span>
                   <strong>salary − LOP</strong>
                 </div>
                 <div className="ta-pf-calc-row">
-                  <span>{report.deductionType}</span>
-                  <strong>round({report.rate}% × earned pay)</strong>
+                  <span>{report.deductionType ?? 'Deduction'}</span>
+                  <strong>
+                    {report.deductionType ? `round(${report.rate}% × earned pay)` : formatInr(0)}
+                  </strong>
                 </div>
                 <p className="ta-sal-calc-note">
-                  Rounded to whole rupees (half up). Late penalties affect leave balance, not salary.
+                  Full month present = full salary. Sundays and holidays are paid. Rounded to whole rupees (half up). Late penalties affect leave balance, not salary.
                 </p>
               </div>
             )}
@@ -433,7 +453,7 @@ export default function EmployeeSalaryPage() {
         currentMonth={currentMonth}
         initialAmount={report?.hasSalary ? report.salary : null}
         initialMonth={monthKey}
-        previewWorkingDays={report?.workingDays && report.workingDays > 0 ? report.workingDays : 26}
+        previewWorkingDays={PAY_DAYS_BASIS}
         onSaved={(savedMonth) => {
           setSheetOpen(false);
           if (savedMonth !== monthKey) {

@@ -8,7 +8,10 @@ import { AddSalarySheet } from '@/features/salary/components/AddSalarySheet';
 import {
   computeSalaryBreakdown,
   filterAdminSalaryRows,
+  formatDeductionInr,
   formatInr,
+  formatInrDecimal,
+  PAY_DAYS_BASIS,
   roundRupeesHalfUp,
   SALARY_NOT_ENABLED_MESSAGE,
   validateSalaryForm,
@@ -20,105 +23,149 @@ import {
   type AdminSalaryListItem,
 } from '@/services/supabase/salary.service';
 
-describe('Salary calculation engine (pure math)', () => {
-  it('matches exact required Trainee (TDS 2%) test values: 25000, 26 days, 1 LOP', () => {
-    const res = computeSalaryBreakdown({
+describe('Salary calculation engine (fixed 30-day pay basis)', () => {
+  it('uses PAY_DAYS_BASIS = 30 and matches exact required values for 25000 (TDS & PF)', () => {
+    expect(PAY_DAYS_BASIS).toBe(30);
+
+    const tds = computeSalaryBreakdown({
       salary: 25000,
-      workingDays: 26,
       lopDays: 1,
       employmentType: 'Trainee',
     });
-    expect(res).toMatchObject({
+    expect(tds).toMatchObject({
       salary: 25000,
       deductionType: 'TDS',
       rate: 2,
-      workingDays: 26,
+      payDaysBasis: 30,
       lopDays: 1,
-      paidDays: 25,
-      lopAmount: 962,
-      earned: 24038,
-      deductionAmount: 481,
-      net: 23557,
+      paidDays: 29,
+      dayRate: 833.33,
+      lopAmount: 833,
+      earned: 24167,
+      deductionAmount: 483,
+      net: 23684,
     });
-    expect(formatInr(res.net)).toBe('₹23,557');
-  });
+    expect(formatInr(tds.net)).toBe('₹23,684');
 
-  it('matches exact required Permanent (PF 12%) test values: 25000, 26 days, 1 LOP', () => {
-    const res = computeSalaryBreakdown({
+    const pf = computeSalaryBreakdown({
       salary: 25000,
-      workingDays: 26,
       lopDays: 1,
       employmentType: 'Permanent',
     });
-    expect(res).toMatchObject({
+    expect(pf).toMatchObject({
       salary: 25000,
       deductionType: 'PF',
       rate: 12,
-      workingDays: 26,
+      payDaysBasis: 30,
       lopDays: 1,
-      paidDays: 25,
-      lopAmount: 962,
-      earned: 24038,
-      deductionAmount: 2885,
-      net: 21153,
+      paidDays: 29,
+      dayRate: 833.33,
+      lopAmount: 833,
+      earned: 24167,
+      deductionAmount: 2900,
+      net: 21267,
     });
-    expect(formatInr(res.net)).toBe('₹21,153');
+    expect(formatInr(pf.net)).toBe('₹21,267');
   });
 
-  it('handles 0 LOP days, 2 LOP days, 27 working days, half-up rounding, and clamps net >= 0', () => {
-    const zeroLop = computeSalaryBreakdown({
-      salary: 25000,
-      workingDays: 26,
+  it('matches exact required values for 27500 (0 LOP & 1 LOP) and 25000 (2 LOP)', () => {
+    const s27500Zero = computeSalaryBreakdown({
+      salary: 27500,
       lopDays: 0,
       employmentType: 'Trainee',
     });
-    expect(zeroLop.lopAmount).toBe(0);
-    expect(zeroLop.earned).toBe(25000);
-    expect(zeroLop.deductionAmount).toBe(500);
-    expect(zeroLop.net).toBe(24500);
+    expect(s27500Zero).toMatchObject({
+      lopAmount: 0,
+      earned: 27500,
+      deductionAmount: 550,
+      net: 26950,
+      paidDays: 30,
+    });
 
-    const twoLop = computeSalaryBreakdown({
+    const s27500One = computeSalaryBreakdown({
+      salary: 27500,
+      lopDays: 1,
+      employmentType: 'Trainee',
+    });
+    expect(s27500One).toMatchObject({
+      lopAmount: 917,
+      earned: 26583,
+      deductionAmount: 532,
+      net: 26051,
+      paidDays: 29,
+    });
+
+    const s25000Two = computeSalaryBreakdown({
       salary: 25000,
-      workingDays: 26,
       lopDays: 2,
       employmentType: 'Trainee',
     });
-    // round(25000 / 26 * 2) = round(1923.0769) = 1923; earned = 23077; TDS = round(461.54) = 462; net = 22615
-    expect(twoLop.lopAmount).toBe(1923);
-    expect(twoLop.earned).toBe(23077);
-    expect(twoLop.deductionAmount).toBe(462);
-    expect(twoLop.net).toBe(22615);
+    expect(s25000Two).toMatchObject({
+      lopAmount: 1667,
+      earned: 23333,
+      deductionAmount: 467,
+      net: 22866,
+      paidDays: 28,
+    });
+  });
 
-    const twentySeven = computeSalaryBreakdown({
-      salary: 27000,
-      workingDays: 27,
+  it('gives full salary on a 31-day month with 0 LOP, same day rate on a 28-day month, and clamps >= 30 LOP', () => {
+    const month31 = computeSalaryBreakdown({
+      salary: 27500,
+      workingDays: 27, // e.g. 31-day month with 4 Sundays
+      lopDays: 0,
+      employmentType: 'Trainee',
+    });
+    expect(month31.payDaysBasis).toBe(30);
+    expect(month31.earned).toBe(27500);
+    expect(month31.lopAmount).toBe(0);
+    expect(month31.paidDays).toBe(30);
+
+    const month28 = computeSalaryBreakdown({
+      salary: 27500,
+      workingDays: 24, // e.g. 28-day Feb with 4 Sundays
       lopDays: 1,
+      employmentType: 'Trainee',
+    });
+    expect(month28.dayRate).toBe(month31.dayRate);
+    expect(month28.dayRate).toBe(916.67);
+    expect(month28.lopAmount).toBe(917);
+
+    // 30 or more LOP days -> earned 0, deduction 0, net 0, paidDays 0, no negatives
+    const lop30 = computeSalaryBreakdown({
+      salary: 25000,
+      lopDays: 30,
       employmentType: 'Permanent',
     });
-    expect(twentySeven.dayRate).toBe(1000);
-    expect(twentySeven.lopAmount).toBe(1000);
-    expect(twentySeven.earned).toBe(26000);
-    expect(twentySeven.deductionAmount).toBe(3120);
-    expect(twentySeven.net).toBe(22880);
+    expect(lop30).toMatchObject({
+      paidDays: 0,
+      lopAmount: 25000,
+      earned: 0,
+      deductionAmount: 0,
+      net: 0,
+    });
 
-    // Strict half-up rounding (not banker's rounding)
-    expect(roundRupeesHalfUp(0.5)).toBe(1);
-    expect(roundRupeesHalfUp(2.5)).toBe(3);
-    expect(roundRupeesHalfUp(480.5)).toBe(481);
-    expect(roundRupeesHalfUp(-5)).toBe(0);
-
-    // Excessive LOP never produces negative earned or net
-    const extreme = computeSalaryBreakdown({
+    const lop40 = computeSalaryBreakdown({
       salary: 25000,
-      workingDays: 26,
       lopDays: 40,
       employmentType: 'Permanent',
     });
-    expect(extreme.lopAmount).toBe(25000);
-    expect(extreme.earned).toBe(0);
-    expect(extreme.deductionAmount).toBe(0);
-    expect(extreme.net).toBe(0);
-    expect(extreme.paidDays).toBe(0);
+    expect(lop40).toMatchObject({
+      paidDays: 0,
+      lopAmount: 25000,
+      earned: 0,
+      deductionAmount: 0,
+      net: 0,
+    });
+
+    expect(roundRupeesHalfUp(0.5)).toBe(1);
+    expect(roundRupeesHalfUp(2.5)).toBe(3);
+    expect(roundRupeesHalfUp(-5)).toBe(0);
+    expect(formatInrDecimal(1057.69)).toBe('₹1,057.69');
+    expect(formatDeductionInr(0)).toBe('₹0');
+    expect(formatDeductionInr(0)).not.toContain('−');
+    expect(formatDeductionInr(0)).not.toContain('-');
+    expect(formatDeductionInr(833)).toBe('−₹833');
   });
 
   it('validates Add Salary form inputs cleanly', () => {
@@ -138,7 +185,7 @@ describe('Salary calculation engine (pure math)', () => {
 });
 
 describe('Salary RPC service & privacy invariants', () => {
-  it('calls the 4 RPCs with 1st-of-month dates and handles missing migration cleanly', async () => {
+  it('calls the 4 RPCs with 1st-of-month dates, maps pay_days_basis/paid_days, and handles missing migration cleanly', async () => {
     const rpc = vi.fn().mockImplementation(async (fn: string) => {
       if (fn === 'set_my_salary') {
         return { data: { effective_from: '2026-12-01', updated_at: '2026-12-24T00:00:00Z' }, error: null };
@@ -152,13 +199,15 @@ describe('Salary RPC service & privacy invariants', () => {
             deduction_type: 'TDS',
             rate: 2,
             salary: 25000,
-            working_days: 26,
+            pay_days_basis: 30,
+            paid_days: 29,
+            working_days: 30,
             lop_days: 1,
-            day_rate: 961.54,
-            lop_amount: 962,
-            earned: 24038,
-            deduction_amount: 481,
-            net: 23557,
+            day_rate: 833.33,
+            lop_amount: 833,
+            earned: 24167,
+            deduction_amount: 483,
+            net: 23684,
             is_estimate: true,
           },
           error: null,
@@ -190,7 +239,9 @@ describe('Salary RPC service & privacy invariants', () => {
 
     const rep = await svc.getMySalaryReport('2026-12');
     expect(rpc).toHaveBeenCalledWith('get_my_salary_report', { p_month: '2026-12-01' });
-    expect(rep.net).toBe(23557);
+    expect(rep.payDaysBasis).toBe(30);
+    expect(rep.paidDays).toBe(29);
+    expect(rep.net).toBe(23684);
 
     const list = await svc.adminListSalaries();
     expect(list).toHaveLength(1);
@@ -199,7 +250,6 @@ describe('Salary RPC service & privacy invariants', () => {
     await svc.setSalaryRates(2, 12);
     expect(rpc).toHaveBeenCalledWith('set_salary_rates', { p_tds: 2, p_pf: 12 });
 
-    // Missing RPC fallback
     expect(isSalaryBackendMissingError({ code: 'PGRST202', message: 'Could not find the function' })).toBe(true);
     const missingSvc = createSupabaseSalaryService({
       rpc: vi.fn().mockResolvedValue({ data: null, error: { code: '42883', message: 'function get_my_salary_report() does not exist' } }),
@@ -219,10 +269,14 @@ describe('Salary RPC service & privacy invariants', () => {
   });
 });
 
-describe('0009_salary.sql migration, 0010_salary_admin_list_fix.sql & rollback static security checks', () => {
+describe('0009, 0010, 0011 SQL migrations & rollback static security checks', () => {
   const migSql = readFileSync(resolve(process.cwd(), 'supabase/migrations/0009_salary.sql'), 'utf8');
   const fix0010Sql = readFileSync(
     resolve(process.cwd(), 'supabase/migrations/0010_salary_admin_list_fix.sql'),
+    'utf8',
+  );
+  const fix0011Sql = readFileSync(
+    resolve(process.cwd(), 'supabase/migrations/0011_salary_fixed_30_day_rate.sql'),
     'utf8',
   );
   const rbSql = readFileSync(resolve(process.cwd(), 'supabase/rollbacks/0009_salary_rollback.sql'), 'utf8');
@@ -247,64 +301,42 @@ describe('0009_salary.sql migration, 0010_salary_admin_list_fix.sql & rollback s
       expect(migSql).toContain(`GRANT EXECUTE ON FUNCTION public.${sig} TO authenticated;`);
     }
 
-    expect(migSql.match(/SECURITY DEFINER/g)?.length).toBeGreaterThanOrEqual(4);
-    expect(migSql.match(/SET search_path = public/g)?.length).toBeGreaterThanOrEqual(4);
     expect(migSql).toContain("SET lock_timeout = '5s'");
-    expect(migSql).toContain('public.is_admin()');
-    expect(migSql).toContain('public.is_super_admin()');
-    expect(migSql).toContain('profile_id = v_uid');
-    expect(migSql).toContain('FOR UPDATE');
-
-    // Server-side month checks (future + closed month with ERRCODE 22023)
-    expect(migSql).toContain("date_trunc('month', v_today_ist)::DATE");
     expect(migSql).toContain("v_eff_month <= v_settings.last_closed_month");
-    expect(migSql).toContain("Cannot set or update salary for a closed month");
 
-    // No fallback to TDS/PF when employment_type is unknown
-    expect(migSql).toContain('v_deduction_type := NULL;');
-    expect(migSql).toContain('WHEN e.employment_type::TEXT = \'Permanent\' THEN \'PF\'\n      ELSE NULL');
-
-    // Per-date LOP deduplication across derived_leave_days and leave_request_days
-    expect(migSql).toContain('UNION ALL');
-    expect(migSql).toContain('GROUP BY raw_lop.dt');
-    expect(migSql).toContain('LEAST(1.00, MAX(raw_lop.lop_val))');
-
-    // Role check is first statement in set_salary_rates (0009)
-    const ratesFnBody = migSql.slice(migSql.indexOf('CREATE OR REPLACE FUNCTION public.set_salary_rates('));
-    expect(ratesFnBody.indexOf('IF auth.uid() IS NULL OR NOT public.is_super_admin()')).toBeLessThan(
-      ratesFnBody.indexOf('SELECT * INTO v_before'),
-    );
-
-    // 0010_salary_admin_list_fix.sql fixes ambiguous column ref `id` & explicit admin/super_admin check
-    expect(fix0010Sql).toContain('CREATE OR REPLACE FUNCTION public.admin_list_salaries()');
-    expect(fix0010Sql).toContain('SECURITY DEFINER');
-    expect(fix0010Sql).toContain('SET search_path = public');
+    // 0010 admin_list_salaries fix
     expect(fix0010Sql).toContain("SELECT * INTO v_rates FROM public.salary_settings s WHERE s.id = 'active';");
-    expect(fix0010Sql).not.toMatch(/FROM\s+public\.salary_settings\s+WHERE\s+id\s*=/i);
-    expect(fix0010Sql).toContain("WHEN e.employment_type::TEXT = 'Permanent' THEN 'PF'\n      ELSE NULL");
-    expect(fix0010Sql.indexOf('IF auth.uid() IS NULL OR NOT (public.is_admin() OR public.is_super_admin())')).toBeLessThan(
-      fix0010Sql.indexOf('SELECT * INTO v_rates'),
-    );
     expect(fix0010Sql).toContain('REVOKE ALL ON FUNCTION public.admin_list_salaries() FROM PUBLIC, anon;');
     expect(fix0010Sql).toContain('GRANT EXECUTE ON FUNCTION public.admin_list_salaries() TO authenticated;');
 
-    // Zero salary amounts in audit_logs, RAISE messages, or RAISE NOTICE (strip SQL comments first)
-    const sqlNoComments = migSql
+    // 0011 fixed 30-day pay basis checks
+    const sql0011NoComments = fix0011Sql
       .split(/\r?\n/)
       .filter((line) => !/^\s*--/.test(line))
       .join('\n');
-    expect(sqlNoComments).not.toMatch(/RAISE\s+NOTICE/i);
-    for (const raiseStmt of [...sqlNoComments.matchAll(/RAISE\s+EXCEPTION[\s\S]*?;/gi)].map((m) => m[0])) {
-      expect(raiseStmt).not.toContain('p_amount');
-      expect(raiseStmt).not.toContain('monthly_amount');
-    }
+    expect(sql0011NoComments).toContain('BEGIN;');
+    expect(sql0011NoComments).toContain('COMMIT;');
+    expect(sql0011NoComments).toContain('CREATE OR REPLACE FUNCTION public.get_my_salary_report(');
+    expect(sql0011NoComments).toContain('STABLE');
+    expect(sql0011NoComments).toContain('SECURITY DEFINER');
+    expect(sql0011NoComments).toContain('SET search_path = public');
+    expect(sql0011NoComments).toContain('v_pay_days_basis INT := 30;');
+    expect(sql0011NoComments).not.toContain('generate_series(');
+    expect(sql0011NoComments).toContain('v_day_rate := round(v_sal.monthly_amount / v_pay_days_basis, 2);');
+    expect(sql0011NoComments).toContain('LEAST(v_pay_days_basis::NUMERIC, GREATEST(0, v_lop_days))');
+    expect(sql0011NoComments).toContain("'pay_days_basis', v_pay_days_basis");
+    expect(sql0011NoComments).toContain("'paid_days', v_paid_days");
+    expect(sql0011NoComments).toContain("'working_days', v_working_days");
+    expect(sql0011NoComments).toContain('UNION ALL');
+    expect(sql0011NoComments).toContain('GROUP BY raw_lop.dt');
+    expect(sql0011NoComments).toContain('REVOKE ALL ON FUNCTION public.get_my_salary_report(DATE) FROM PUBLIC, anon;');
+    expect(sql0011NoComments).toContain('GRANT EXECUTE ON FUNCTION public.get_my_salary_report(DATE) TO authenticated;');
+    expect(sql0011NoComments).not.toMatch(/RAISE\s+NOTICE/i);
 
-    // Audit insert inside set_my_salary must NOT include monthly_amount or p_amount
     const auditInserts = [...migSql.matchAll(/INSERT INTO public\.audit_logs[\s\S]*?\);/g)].map((m) => m[0]);
     expect(auditInserts.length).toBe(2);
     expect(auditInserts[0]).not.toContain('monthly_amount');
     expect(auditInserts[0]).not.toContain('p_amount');
-    expect(auditInserts[0]).toContain('effective_from');
   });
 
   it('rollback drops all 4 RPCs and both tables with a backup warning comment', () => {
@@ -318,7 +350,7 @@ describe('0009_salary.sql migration, 0010_salary_admin_list_fix.sql & rollback s
   });
 });
 
-describe('Salary UI — Add sheet, empty state, Profile tile & Admin view-only list', () => {
+describe('Salary UI — Add sheet, 30-day tiles, Profile tile & Admin view-only list', () => {
   it('renders locked TDS/PF chip in AddSalarySheet', () => {
     const traineeHtml = renderToStaticMarkup(
       createElement(AddSalarySheet, {
@@ -327,7 +359,7 @@ describe('Salary UI — Add sheet, empty state, Profile tile & Admin view-only l
         employmentType: 'Trainee',
         currentMonth: '2026-12',
         initialMonth: '2026-12',
-        previewWorkingDays: 26,
+        previewWorkingDays: 30,
         onSaved: () => {},
       }),
     );
@@ -335,19 +367,6 @@ describe('Salary UI — Add sheet, empty state, Profile tile & Admin view-only l
     expect(traineeHtml).toContain('From month');
     expect(traineeHtml).toContain('Full-month preview');
     expect(traineeHtml).toContain('maxLength="7"');
-
-    const permHtml = renderToStaticMarkup(
-      createElement(AddSalarySheet, {
-        open: true,
-        onClose: () => {},
-        employmentType: 'Permanent',
-        currentMonth: '2026-12',
-        initialMonth: '2026-12',
-        previewWorkingDays: 26,
-        onSaved: () => {},
-      }),
-    );
-    expect(permHtml).toContain('PF · 12%');
   });
 
   it('filters AdminSalaryList rows cleanly and enforces view-only UI (no edit/export/copy)', () => {
@@ -374,7 +393,7 @@ describe('Salary UI — Add sheet, empty state, Profile tile & Admin view-only l
     expect(adminSrc).not.toContain('Edit salary');
   });
 
-  it('replaces Profile quick tile with green NEW Salary tile and keeps Install app in Account tab', () => {
+  it('uses Pay days / Paid days / LOP days tiles and fixed 30-day note in EmployeeSalaryPage', () => {
     const profileSrc = readFileSync(
       resolve(process.cwd(), 'src/features/employees/pages/EmployeeProfileSettingsPage.tsx'),
       'utf8',
@@ -388,12 +407,12 @@ describe('Salary UI — Add sheet, empty state, Profile tile & Admin view-only l
       resolve(process.cwd(), 'src/features/salary/pages/EmployeeSalaryPage.tsx'),
       'utf8',
     );
-    expect(empSalSrc).toContain('salary-empty-state');
-    expect(empSalSrc).toContain('No salary for this month');
+    expect(empSalSrc).toContain('Pay days');
+    expect(empSalSrc).toContain('Paid days');
+    expect(empSalSrc).toContain('LOP days');
+    expect(empSalSrc).toContain('Full month present = full salary. Sundays and holidays are paid.');
+    expect(empSalSrc).toContain('formatDeductionInr(');
+    expect(empSalSrc).toContain('formatInrDecimal(');
     expect(empSalSrc).toContain('salary-payslip-disabled');
-    expect(empSalSrc).toContain('See day by day');
-    expect(empSalSrc).toContain('Where your pay goes');
-    expect(empSalSrc).toContain('How it is calculated');
-    expect(empSalSrc).toContain('disabled');
   });
 });

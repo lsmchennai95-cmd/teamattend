@@ -5,8 +5,10 @@ import { BottomSheet } from '@/components/mobile';
 import {
   computeSalaryBreakdown,
   deductionForEmploymentType,
+  formatDeductionInr,
   formatInr,
   formatSalaryMonthLabel,
+  PAY_DAYS_BASIS,
   SALARY_MAX_DIGITS,
   SALARY_NOT_ENABLED_MESSAGE,
   validateSalaryForm,
@@ -23,7 +25,7 @@ export interface AddSalarySheetProps {
   currentMonth: string;
   initialAmount?: number | null;
   initialMonth: string;
-  previewWorkingDays: number;
+  previewWorkingDays?: number;
   onSaved: (savedMonth: string) => void;
 }
 
@@ -36,7 +38,6 @@ export function AddSalarySheet({
   currentMonth,
   initialAmount,
   initialMonth,
-  previewWorkingDays,
   onSaved,
 }: AddSalarySheetProps) {
   const isEditing = Boolean(initialAmount && initialAmount > 0);
@@ -69,13 +70,13 @@ export function AddSalarySheet({
     if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 9_999_999) return null;
     return computeSalaryBreakdown({
       salary: numeric,
-      workingDays: Math.max(1, previewWorkingDays),
+      workingDays: PAY_DAYS_BASIS,
       lopDays: 0,
       employmentType,
       tdsRatePct,
       pfRatePct,
     });
-  }, [amountText, previewWorkingDays, employmentType, tdsRatePct, pfRatePct]);
+  }, [amountText, employmentType, tdsRatePct, pfRatePct]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -206,7 +207,7 @@ export function AddSalarySheet({
               </div>
               <div>
                 <span>{preview.deductionType} ({preview.rate}%)</span>
-                <strong className="is-minus">−{formatInr(preview.deductionAmount)}</strong>
+                <strong className="is-minus">{formatDeductionInr(preview.deductionAmount)}</strong>
               </div>
               <div className="is-net">
                 <span>Estimated net pay</span>
