@@ -55,6 +55,7 @@ DROP FUNCTION IF EXISTS public.get_auto_charge_config();
 DROP FUNCTION IF EXISTS public._sync_auto_attendance_charges(UUID, TEXT, DATE, DATE, BOOLEAN);
 DROP FUNCTION IF EXISTS public._notify_auto_charge(UUID, UUID, TEXT, DATE, NUMERIC, NUMERIC);
 DROP FUNCTION IF EXISTS public._leave_balance_internal(UUID);
+DROP FUNCTION IF EXISTS public._compute_shift_clamped_metrics(TIMESTAMPTZ, TIMESTAMPTZ, DATE);
 
 -- 4. Restore exact pre-0012 compute_attendance_metrics (202612110003)
 CREATE OR REPLACE FUNCTION public.compute_attendance_metrics(

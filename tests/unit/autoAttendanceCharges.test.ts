@@ -514,14 +514,62 @@ describe('Cutover gating, self-contained rollback, and failure-proof triggers', 
         return new Map(res.rows.map((r) => [r.proname, norm(r.def)]));
       };
 
+      const createdBy0012 = [
+        'run_daily_absent_check',
+        'preview_auto_charges',
+        'set_auto_charge_cutover',
+        'set_auto_charges_enabled',
+        'get_auto_charge_config',
+        '_sync_auto_attendance_charges',
+        '_notify_auto_charge',
+        '_leave_balance_internal',
+        '_compute_shift_clamped_metrics',
+      ];
+      const allPublicFunctions = async () => {
+        const res = await db.query<{ sig: string }>(
+          `SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS sig
+           FROM pg_proc p
+           JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public'
+           ORDER BY sig`,
+        );
+        return res.rows.map((r) => r.sig);
+      };
+
+      const funcsBefore = await allPublicFunctions();
       const before = await snapshot();
       expect(before.size).toBe(8);
 
-      // Apply 0012 then self-contained rollback
+      // Apply 0012: confirm all 9 new functions were created
       await db.exec(readFileSync(resolve(MIGRATIONS_DIR, '0012_auto_half_day_and_absent_leave.sql'), 'utf8'));
+      const createdCheck = await db.query<{ proname: string }>(
+        `SELECT p.proname
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public' AND p.proname = ANY($1)
+         ORDER BY p.proname`,
+        [createdBy0012],
+      );
+      expect(createdCheck.rows.map((r) => r.proname).sort()).toEqual([...createdBy0012].sort());
+
+      // Apply self-contained rollback: confirm NONE of the 9 functions remain
       const rollbackPath = resolve(process.cwd(), 'supabase/rollbacks/0012_auto_half_day_and_absent_leave_rollback.sql');
       await db.exec(readFileSync(rollbackPath, 'utf8'));
 
+      const leftover = await db.query<{ proname: string }>(
+        `SELECT p.proname
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public' AND p.proname = ANY($1)
+         ORDER BY p.proname`,
+        [createdBy0012],
+      );
+      expect(leftover.rows).toEqual([]);
+
+      // Confirm exact set of public functions matches pre-0012
+      expect(await allPublicFunctions()).toEqual(funcsBefore);
+
+      // Confirm all 8 replaced function definitions match pre-0012 verbatim
       const after = await snapshot();
       for (const name of fnNames) {
         expect(after.get(name), `Mismatch after rollback for ${name}`).toBe(before.get(name));
