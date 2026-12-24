@@ -219,8 +219,12 @@ describe('Salary RPC service & privacy invariants', () => {
   });
 });
 
-describe('0009_salary.sql migration & rollback static security checks', () => {
+describe('0009_salary.sql migration, 0010_salary_admin_list_fix.sql & rollback static security checks', () => {
   const migSql = readFileSync(resolve(process.cwd(), 'supabase/migrations/0009_salary.sql'), 'utf8');
+  const fix0010Sql = readFileSync(
+    resolve(process.cwd(), 'supabase/migrations/0010_salary_admin_list_fix.sql'),
+    'utf8',
+  );
   const rbSql = readFileSync(resolve(process.cwd(), 'supabase/rollbacks/0009_salary_rollback.sql'), 'utf8');
 
   it('enables RLS, revokes direct table access, secures all 4 RPCs, and omits amount from audit_logs', () => {
@@ -265,15 +269,24 @@ describe('0009_salary.sql migration & rollback static security checks', () => {
     expect(migSql).toContain('GROUP BY raw_lop.dt');
     expect(migSql).toContain('LEAST(1.00, MAX(raw_lop.lop_val))');
 
-    // Role check is first statement in admin_list_salaries and set_salary_rates
-    const adminFnBody = migSql.slice(migSql.indexOf('CREATE OR REPLACE FUNCTION public.admin_list_salaries()'));
-    expect(adminFnBody.indexOf('IF auth.uid() IS NULL OR NOT public.is_admin()')).toBeLessThan(
-      adminFnBody.indexOf('SELECT * INTO v_rates'),
-    );
+    // Role check is first statement in set_salary_rates (0009)
     const ratesFnBody = migSql.slice(migSql.indexOf('CREATE OR REPLACE FUNCTION public.set_salary_rates('));
     expect(ratesFnBody.indexOf('IF auth.uid() IS NULL OR NOT public.is_super_admin()')).toBeLessThan(
       ratesFnBody.indexOf('SELECT * INTO v_before'),
     );
+
+    // 0010_salary_admin_list_fix.sql fixes ambiguous column ref `id` & explicit admin/super_admin check
+    expect(fix0010Sql).toContain('CREATE OR REPLACE FUNCTION public.admin_list_salaries()');
+    expect(fix0010Sql).toContain('SECURITY DEFINER');
+    expect(fix0010Sql).toContain('SET search_path = public');
+    expect(fix0010Sql).toContain("SELECT * INTO v_rates FROM public.salary_settings s WHERE s.id = 'active';");
+    expect(fix0010Sql).not.toMatch(/FROM\s+public\.salary_settings\s+WHERE\s+id\s*=/i);
+    expect(fix0010Sql).toContain("WHEN e.employment_type::TEXT = 'Permanent' THEN 'PF'\n      ELSE NULL");
+    expect(fix0010Sql.indexOf('IF auth.uid() IS NULL OR NOT (public.is_admin() OR public.is_super_admin())')).toBeLessThan(
+      fix0010Sql.indexOf('SELECT * INTO v_rates'),
+    );
+    expect(fix0010Sql).toContain('REVOKE ALL ON FUNCTION public.admin_list_salaries() FROM PUBLIC, anon;');
+    expect(fix0010Sql).toContain('GRANT EXECUTE ON FUNCTION public.admin_list_salaries() TO authenticated;');
 
     // Zero salary amounts in audit_logs, RAISE messages, or RAISE NOTICE (strip SQL comments first)
     const sqlNoComments = migSql
