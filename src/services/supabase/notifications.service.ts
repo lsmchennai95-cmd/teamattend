@@ -36,7 +36,7 @@ export async function fetchMyNotifications(userId: string, limit = 30): Promise<
   const client = requireSupabase();
   const { data, error } = await client
     .from('notifications')
-    .select('id, recipient_user_id, kind, title, body, leave_request_id, actor_employee_id, derived_leave_day_id, is_read, read_at, created_at')
+    .select('id, recipient_user_id, kind, title, body, leave_request_id, actor_employee_id, is_read, read_at, created_at')
     .eq('recipient_user_id', userId)
     .order('created_at', { ascending: false })
     .limit(limit);

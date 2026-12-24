@@ -164,12 +164,24 @@ async function getAvailable(db: PGlite, empId: string, uid: string): Promise<num
   return out;
 }
 
+const SHIFT_CONFIG = {
+  ...DEFAULT_OFFICE_CONFIG,
+  autoHalfDayCutoverDate: '2026-12-01',
+  autoAbsentCutoverDate: '2026-12-01',
+};
+
 describe('Client shift-clamped rules & DB compute_attendance_metrics agreement', () => {
   let db: PGlite;
 
   beforeAll(async () => {
     const setup = await createSeededDb();
     db = setup.db;
+    await db.exec(`
+      UPDATE public.leave_policy_engine_state
+      SET auto_half_day_cutover_date = '2026-12-01',
+          auto_absent_cutover_date = '2026-12-01'
+      WHERE id = 'active';
+    `);
   });
 
   afterAll(async () => {
@@ -270,7 +282,7 @@ describe('Client shift-clamped rules & DB compute_attendance_metrics agreement',
           today: '2026-12-24',
           record: { clockInAt: ist(tc.dateKey, tc.inTime), clockOutAt: ist(tc.dateKey, tc.outTime) },
         },
-        DEFAULT_OFFICE_CONFIG,
+        SHIFT_CONFIG,
         new Map(),
       );
 
@@ -297,8 +309,9 @@ describe('Client shift-clamped rules & DB compute_attendance_metrics agreement',
         const w = workedTime(
           ist(tc.dateKey, tc.inTime),
           ist(tc.dateKey, tc.outTime),
-          DEFAULT_OFFICE_CONFIG.schedule[new Date(`${tc.dateKey}T12:00:00Z`).getUTCDay()],
-          DEFAULT_OFFICE_CONFIG,
+          SHIFT_CONFIG.schedule[new Date(`${tc.dateKey}T12:00:00Z`).getUTCDay()],
+          SHIFT_CONFIG,
+          tc.dateKey,
         );
         expect(w.earlyCheckInMinutes).toBe(tc.expectedEarlyMin);
       }
@@ -313,11 +326,209 @@ describe('Client shift-clamped rules & DB compute_attendance_metrics agreement',
         record: { clockInAt: ist('2026-12-14', '09:50'), clockOutAt: ist('2026-12-14', '15:00') },
         leavePortion: 0.5,
       },
-      DEFAULT_OFFICE_CONFIG,
+      SHIFT_CONFIG,
       new Map(),
     );
     expect(res.status).toBe('Present');
     expect(res.workingMinutes).toBe(240);
+  });
+});
+
+describe('Cutover gating, self-contained rollback, and failure-proof triggers', () => {
+  it('keeps exact pre-0012 hours/status on 14 Dec and 17 Dec while cutover is NULL or later; switches on/after cutover', async () => {
+    const { db } = await createSeededDb();
+    try {
+      const checkPair = async (cutoverDate: string | null) => {
+        await db.query(
+          'UPDATE public.leave_policy_engine_state SET auto_half_day_cutover_date = $1::date WHERE id = \'active\'',
+          [cutoverDate],
+        );
+        const cfg = { ...DEFAULT_OFFICE_CONFIG, autoHalfDayCutoverDate: cutoverDate };
+
+        // 14 Dec: 09:50-15:00 => raw 310m - 60m = 250m (4h 10m), Present (when before cutover)
+        const c14 = evaluateDay(
+          { dateKey: '2026-12-14', today: '2026-12-24', record: { clockInAt: ist('2026-12-14', '09:50'), clockOutAt: ist('2026-12-14', '15:00') } },
+          cfg,
+          new Map(),
+        );
+        const d14 = (await db.query<{ working_minutes: number; status: string }>(
+          'SELECT working_minutes, status FROM public.compute_attendance_metrics($1::timestamptz, $2::timestamptz, $3::date)',
+          [istIso('2026-12-14', '09:50'), istIso('2026-12-14', '15:00'), '2026-12-14'],
+        )).rows[0];
+        expect(c14.workingMinutes).toBe(250);
+        expect(c14.status).toBe('Present');
+        expect(d14.working_minutes).toBe(250);
+        expect(d14.status).toBe('Present');
+
+        // 17 Dec: 09:55-15:00 => raw 305m - 60m = 245m (4h 05m), Present (when before cutover)
+        const c17 = evaluateDay(
+          { dateKey: '2026-12-17', today: '2026-12-24', record: { clockInAt: ist('2026-12-17', '09:55'), clockOutAt: ist('2026-12-17', '15:00') } },
+          cfg,
+          new Map(),
+        );
+        const d17 = (await db.query<{ working_minutes: number; status: string }>(
+          'SELECT working_minutes, status FROM public.compute_attendance_metrics($1::timestamptz, $2::timestamptz, $3::date)',
+          [istIso('2026-12-17', '09:55'), istIso('2026-12-17', '15:00'), '2026-12-17'],
+        )).rows[0];
+        expect(c17.workingMinutes).toBe(245);
+        expect(c17.status).toBe('Present');
+        expect(d17.working_minutes).toBe(245);
+        expect(d17.status).toBe('Present');
+      };
+
+      // NULL cutover
+      await checkPair(null);
+      // Later cutover (25 Dec)
+      await checkPair('2026-12-25');
+
+      // On cutover (25 Dec): 09:50-15:00 => clamped 4h 00m (240m) + Half Day
+      const cfg25 = { ...DEFAULT_OFFICE_CONFIG, autoHalfDayCutoverDate: '2026-12-25' };
+      const c25 = evaluateDay(
+        { dateKey: '2026-12-25', today: '2026-12-26', record: { clockInAt: ist('2026-12-25', '09:50'), clockOutAt: ist('2026-12-25', '15:00') } },
+        cfg25,
+        new Map(),
+      );
+      const d25 = (await db.query<{ working_minutes: number; status: string }>(
+        'SELECT working_minutes, status FROM public.compute_attendance_metrics($1::timestamptz, $2::timestamptz, $3::date)',
+        [istIso('2026-12-25', '09:50'), istIso('2026-12-25', '15:00'), '2026-12-25'],
+      )).rows[0];
+      expect(c25.workingMinutes).toBe(240);
+      expect(c25.status).toBe('Half Day');
+      expect(d25.working_minutes).toBe(240);
+      expect(d25.status).toBe('Half Day');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('failure-proof trigger swallows sync errors, lets attendance insert succeed, and logs zero PII', async () => {
+    const { db, empId } = await createSeededDb();
+    try {
+      await db.exec(`
+        UPDATE public.leave_policy_engine_state
+        SET auto_charges_enabled = true,
+            auto_half_day_cutover_date = '2026-12-01',
+            auto_absent_cutover_date = '2026-12-01'
+        WHERE id = 'active';
+
+        CREATE OR REPLACE FUNCTION public._sync_auto_attendance_charges(
+          p_employee_id UUID, p_reason TEXT DEFAULT '', p_from_date DATE DEFAULT NULL,
+          p_to_date DATE DEFAULT NULL, p_include_absent BOOLEAN DEFAULT false
+        )
+        RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+        BEGIN
+          RAISE EXCEPTION 'simulated boom secret@example.com private-reason-xyz';
+        END;
+        $$;
+      `);
+
+      // Insert MUST succeed even though sync raises
+      await db.query(
+        `INSERT INTO public.attendance (employee_id, attendance_date, clock_in_at, clock_out_at, working_minutes, status)
+         VALUES ($1, '2026-12-14', $2, $3, 240, 'Half Day')`,
+        [empId, istIso('2026-12-14', '09:50'), istIso('2026-12-14', '15:00')],
+      );
+
+      const att = await db.query<{ cnt: string }>(
+        "SELECT count(*) AS cnt FROM public.attendance WHERE employee_id = $1 AND attendance_date = '2026-12-14'",
+        [empId],
+      );
+      expect(Number(att.rows[0].cnt)).toBe(1);
+
+      const logs = await db.query<{ after_data: Record<string, unknown>; reason: string }>(
+        "SELECT after_data, reason FROM public.audit_logs WHERE action = 'policy.sync_error'",
+      );
+      expect(logs.rows.length).toBeGreaterThanOrEqual(1);
+      const serialized = JSON.stringify(logs.rows);
+      expect(serialized).not.toContain('secret@example.com');
+      expect(serialized).not.toContain('private-reason-xyz');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('self-contained rollback restores all 8 pre-0012 function definitions verbatim without any backup table', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(`
+        CREATE SCHEMA IF NOT EXISTS auth;
+        CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY, email TEXT);
+        CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS $$
+          SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::UUID;
+        $$;
+        CREATE OR REPLACE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE sql STABLE AS $$
+          SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::JSONB, '{}'::JSONB);
+        $$;
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN CREATE PUBLICATION supabase_realtime; END IF;
+        END $$;
+      `);
+
+      const files = readdirSync(MIGRATIONS_DIR)
+        .filter((f) => /^\d{12}_.*\.sql$/.test(f))
+        .sort();
+      for (const file of files) {
+        const sql = readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8').replace(
+          /CREATE EXTENSION IF NOT EXISTS pgcrypto;/gi,
+          '-- pgcrypto omitted',
+        );
+        await db.exec(sql);
+        if (file.startsWith('202612210004_')) {
+          await db.exec(`
+            ALTER TABLE public.leave_request_days DROP CONSTRAINT IF EXISTS chk_leave_request_days_portion_sum;
+            ALTER TABLE public.leave_request_days
+              ALTER COLUMN paid_portion DROP NOT NULL,
+              ALTER COLUMN paid_portion DROP DEFAULT,
+              ALTER COLUMN lop_portion DROP NOT NULL,
+              ALTER COLUMN lop_portion DROP DEFAULT;
+            ALTER TABLE public.derived_leave_days ALTER COLUMN migration_tag DROP NOT NULL;
+            DROP FUNCTION IF EXISTS public._plan_leave_and_sandwich(UUID, UUID, DATE, DATE, public.leave_duration_mode, public.leave_session, BOOLEAN, UUID);
+          `);
+        }
+      }
+
+      const fnNames = [
+        'compute_attendance_metrics',
+        'guard_notification_update',
+        '_sync_derived_sandwiches_for_employee',
+        '_sync_late_penalties_for_employee',
+        'correct_attendance',
+        'close_month',
+        '_trg_attendance_policy_recompute_stmt',
+        '_trg_leave_requests_policy_recompute_stmt',
+      ];
+      const norm = (s: string) => s.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
+      const snapshot = async () => {
+        const res = await db.query<{ proname: string; def: string }>(
+          `SELECT p.proname, pg_get_functiondef(p.oid) AS def
+           FROM pg_proc p
+           JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public' AND p.proname = ANY($1)
+           ORDER BY p.proname`,
+          [fnNames],
+        );
+        return new Map(res.rows.map((r) => [r.proname, norm(r.def)]));
+      };
+
+      const before = await snapshot();
+      expect(before.size).toBe(8);
+
+      // Apply 0012 then self-contained rollback
+      await db.exec(readFileSync(resolve(MIGRATIONS_DIR, '0012_auto_half_day_and_absent_leave.sql'), 'utf8'));
+      const rollbackPath = resolve(process.cwd(), 'supabase/rollbacks/0012_auto_half_day_and_absent_leave_rollback.sql');
+      await db.exec(readFileSync(rollbackPath, 'utf8'));
+
+      const after = await snapshot();
+      for (const name of fnNames) {
+        expect(after.get(name), `Mismatch after rollback for ${name}`).toBe(before.get(name));
+      }
+    } finally {
+      await db.close();
+    }
   });
 });
 
@@ -724,7 +935,7 @@ describe('Mobile calendar summary & cell tones for half days, absent-as-leave, L
       earnedBalance: 2,
       holidayRows: [] as WithId<Holiday>[],
       holidaysMap: new Map(),
-      config: DEFAULT_OFFICE_CONFIG,
+      config: SHIFT_CONFIG,
     });
 
     expect(model.summary.present).toBe(2); // 1 (15th) + 0.5 (14th) + 0.5 (17th); 16th Needs review excluded

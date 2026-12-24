@@ -499,6 +499,7 @@ export default function ReportsPage() {
             <option value="Present">Present</option>
             <option value="Late">Late</option>
             <option value="Half Day">Half Day</option>
+            <option value="Needs review">Needs review</option>
             <option value="Incomplete">Incomplete</option>
             <option value="In Progress">In Progress</option>
             <option value="__auto__">Auto check-out</option>

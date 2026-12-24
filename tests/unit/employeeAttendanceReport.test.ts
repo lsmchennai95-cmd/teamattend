@@ -199,11 +199,11 @@ describe('Employee Attendance Report — filtering, totals, boundaries & CSV', (
     expect(report.totals.lateDays).toBe(1);
     expect(report.totals.absentDays).toBe(2);
     expect(report.totals.totalLateMinutes).toBe(25);
-    // Shift-clamped counted hours (09:55 clamped to 10:00, minus 60m break): (540 - 60) + (515 - 60) = 935
+    // Pre-0012 rule while autoHalfDayCutoverDate is NULL: raw elapsed minus 60m break = (545 - 60) + (515 - 60) = 940
     expect(report.totals.totalWorkingMinutes).toBe(
       report.rows.reduce((sum, r) => sum + r.workingMinutes, 0),
     );
-    expect(report.totals.totalWorkingMinutes).toBe(480 + 455);
+    expect(report.totals.totalWorkingMinutes).toBe(485 + 455);
 
     const csv = buildAttendanceReportCsv(report);
     expect(csv).toContain('"2026-12-01"');

@@ -56,23 +56,39 @@ export interface WorkedTime {
 }
 
 /**
- * Shift-clamped counted hours (matching DB compute_attendance_metrics):
- *   clamped = [max(clockIn, shiftStart), min(clockOut, shiftEnd)]
- *   break applies only when the clamped span is >= breakDeductAfterHours.
- * Early check-in and post-shift time are never counted.
+ * True ONLY when the server cutover date (`autoHalfDayCutoverDate`) is configured
+ * AND `dateKey` is on or after that cutover. While NULL or earlier, exact pre-0012 rules apply.
+ */
+export function isShiftRuleActive(dateKey: string, config: OfficeConfig): boolean {
+  return Boolean(config.autoHalfDayCutoverDate && dateKey >= config.autoHalfDayCutoverDate);
+}
+
+/**
+ * Counted hours:
+ *   - While `autoHalfDayCutoverDate` is NULL or `dateKey` is before cutover: exact pre-0012
+ *     unclamped raw span minus break (when raw span >= breakDeductAfterHours).
+ *   - On/after cutover: clamped to [shift_start, shift_end], break when clamped span >= threshold.
  */
 export function workedTime(
   clockIn: Date,
   clockOut: Date,
   schedule: DaySchedule | null,
   config: OfficeConfig,
+  dateKey?: string,
 ): WorkedTime {
   const rawSpanMinutes = Math.max(0, Math.floor((clockOut.getTime() - clockIn.getTime()) / 60_000));
-  if (schedule === null) {
+  const useShiftClamp =
+    schedule !== null &&
+    Boolean(config.autoHalfDayCutoverDate) &&
+    (dateKey === undefined || dateKey >= config.autoHalfDayCutoverDate!);
+
+  if (schedule === null || !useShiftClamp) {
+    const applies = schedule !== null && rawSpanMinutes >= config.breakDeductAfterHours * 60;
+    const breakMinutes = applies ? schedule.breakMinutes : 0;
     return {
       spanMinutes: rawSpanMinutes,
-      breakMinutes: 0,
-      netMinutes: rawSpanMinutes,
+      breakMinutes,
+      netMinutes: Math.max(0, rawSpanMinutes - breakMinutes),
       rawSpanMinutes,
       clampedStartMinute: istMinutesOfDay(clockIn),
       clampedEndMinute: istMinutesOfDay(clockOut),
@@ -175,7 +191,8 @@ export function evaluateDay(input: DayInput, config: OfficeConfig, holidays: Hol
   const clockIn = input.record?.clockInAt ?? null;
   const clockOut = input.record?.clockOutAt ?? null;
   const schedule = type.kind === 'working' ? type.schedule : null;
-  const worked = clockIn && clockOut ? workedTime(clockIn, clockOut, schedule, config) : null;
+  const shiftActive = isShiftRuleActive(input.dateKey, config);
+  const worked = clockIn && clockOut ? workedTime(clockIn, clockOut, schedule, config, input.dateKey) : null;
   const withTime = worked
     ? {
         spanMinutes: worked.spanMinutes,
@@ -197,6 +214,12 @@ export function evaluateDay(input: DayInput, config: OfficeConfig, holidays: Hol
     if (!clockOut) {
       const status: AttendanceStatus = input.dateKey < input.today ? 'Incomplete' : 'In Progress';
       return { ...base, ...late, status };
+    }
+    if (!shiftActive) {
+      // Exact pre-0012 rules while cutover is NULL or date < cutover.
+      const halfDay = config.halfDayMaxHours !== null && worked!.netMinutes < config.halfDayMaxHours * 60;
+      const status: AttendanceStatus = halfDay ? 'Half Day' : late.isLate ? 'Late' : 'Present';
+      return { ...base, ...late, ...withTime, status };
     }
     if (hasApprovedHalfLeave) {
       return { ...base, ...late, ...withTime, status: 'Present' };
@@ -237,8 +260,8 @@ export interface DaySummary {
 
 const ATTENDED: ReadonlySet<AttendanceStatus> = new Set(['Present', 'Late', 'Half Day', 'Incomplete', 'In Progress']);
 
-/** Counts for a set of evaluated days. `late` counts late arrivals (used for late deductions). */
-export function summarizeDays(days: DayResult[]): DaySummary {
+/** Counts for a set of evaluated days. Half Day counts as 0.5 only on/after cutover. */
+export function summarizeDays(days: DayResult[], config?: OfficeConfig): DaySummary {
   const s: DaySummary = {
     present: 0,
     late: 0,
@@ -250,7 +273,8 @@ export function summarizeDays(days: DayResult[]): DaySummary {
     workingMinutes: 0,
   };
   for (const d of days) {
-    if (d.status && ATTENDED.has(d.status)) s.present += d.status === 'Half Day' ? 0.5 : 1;
+    const shiftActive = config ? isShiftRuleActive(d.dateKey, config) : false;
+    if (d.status && ATTENDED.has(d.status)) s.present += shiftActive && d.status === 'Half Day' ? 0.5 : 1;
     if (d.isLate) s.late++;
     if (d.status === 'Absent') s.absent++;
     if (d.status === 'Half Day') s.halfDay++;

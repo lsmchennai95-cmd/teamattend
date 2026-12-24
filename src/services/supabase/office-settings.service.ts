@@ -65,7 +65,23 @@ export async function fetchActiveSettings(): Promise<Record<string, unknown> | n
     .eq('id', OFFICE_SETTINGS_ID)
     .maybeSingle();
   if (error) throw toServiceError(error, 'Could not load office settings.');
-  return data ? mapSettingsRow(data as OfficeSettingsRow) : null;
+  if (!data) return null;
+  const mapped = mapSettingsRow(data as OfficeSettingsRow) as Record<string, unknown>;
+  // Read auto-charge cutovers gracefully; if 0012 is not deployed yet, stay on pre-0012 rules.
+  try {
+    const { data: autoCfg, error: autoErr } = await client.rpc('get_auto_charge_config');
+    if (!autoErr && autoCfg && typeof autoCfg === 'object') {
+      const cfg = autoCfg as Record<string, unknown>;
+      mapped.autoChargesEnabled = Boolean(cfg.autoChargesEnabled);
+      mapped.autoHalfDayCutoverDate =
+        typeof cfg.autoHalfDayCutoverDate === 'string' ? cfg.autoHalfDayCutoverDate : null;
+      mapped.autoAbsentCutoverDate =
+        typeof cfg.autoAbsentCutoverDate === 'string' ? cfg.autoAbsentCutoverDate : null;
+    }
+  } catch {
+    // RPC missing or temporarily unavailable -> safely default to pre-0012 (null cutover).
+  }
+  return mapped;
 }
 
 export function subscribeActiveSettings(

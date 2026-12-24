@@ -48,6 +48,12 @@ export interface OfficeConfig {
   saturdayHalfDayMinHours: number;
   /** Minimum net counted hours on Saturday for a late-only full day (default 4.5h). */
   saturdayFullDayMinHours: number;
+  /** Server safety switch from leave_policy_engine_state (default false). */
+  autoChargesEnabled?: boolean;
+  /** Server cutover date (YYYY-MM-DD) for shift-clamped hours & auto half-day leave; null = pre-0012 rules. */
+  autoHalfDayCutoverDate?: string | null;
+  /** Server cutover date (YYYY-MM-DD) for absent-as-leave; null = pre-0012 rules. */
+  autoAbsentCutoverDate?: string | null;
 }
 
 const WEEKDAY: DaySchedule = { working: true, start: '10:00', end: '19:00', breakMinutes: 60, graceMinutes: 15 };
@@ -72,6 +78,9 @@ export const DEFAULT_OFFICE_CONFIG: OfficeConfig = Object.freeze({
   weekdayFullDayMinHours: 7,
   saturdayHalfDayMinHours: 2.5,
   saturdayFullDayMinHours: 4.5,
+  autoChargesEnabled: false,
+  autoHalfDayCutoverDate: null,
+  autoAbsentCutoverDate: null,
 }) as OfficeConfig;
 
 type Raw = Record<string, unknown>;
@@ -130,6 +139,15 @@ export function normalizeOfficeSettings(raw: Raw | null | undefined): OfficeConf
     weekdayFullDayMinHours: num(r.weekdayFullDayMinHours, DEFAULT_OFFICE_CONFIG.weekdayFullDayMinHours),
     saturdayHalfDayMinHours: num(r.saturdayHalfDayMinHours, DEFAULT_OFFICE_CONFIG.saturdayHalfDayMinHours),
     saturdayFullDayMinHours: num(r.saturdayFullDayMinHours, DEFAULT_OFFICE_CONFIG.saturdayFullDayMinHours),
+    autoChargesEnabled: bool(r.autoChargesEnabled, false),
+    autoHalfDayCutoverDate:
+      typeof r.autoHalfDayCutoverDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.autoHalfDayCutoverDate)
+        ? r.autoHalfDayCutoverDate
+        : null,
+    autoAbsentCutoverDate:
+      typeof r.autoAbsentCutoverDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.autoAbsentCutoverDate)
+        ? r.autoAbsentCutoverDate
+        : null,
   };
 }
 

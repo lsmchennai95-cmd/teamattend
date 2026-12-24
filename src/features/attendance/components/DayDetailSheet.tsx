@@ -7,6 +7,7 @@ import { useToast } from '@/contexts/toastContext';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { CancelLeaveSheet } from '@/features/leave/components/CancelLeaveSheet';
 import { PastLeaveCancelNotice } from '@/features/leave/components/PastLeaveCancelNotice';
+import { isShiftRuleActive } from '@/lib/attendanceRules';
 import { canCancelLeaveOnDate, isPastLeaveCancelLocked } from '@/lib/leaveRules';
 import { formatInr } from '@/lib/salary';
 import { useOfficeConfig } from '@/features/settings/officeConfigContext';
@@ -382,8 +383,10 @@ export function DayDetailSheet({
             const isEdited = Boolean(entry.attendance.checkInEdited || entry.attendance.checkOutEdited);
             const isFlaggedOpen = !entry.attendance.clockOutAt && entry.attendance.status === 'Incomplete';
             const isNeedsReview = Boolean(entry.needsReview || entry.attendance.status === 'Needs review');
+            const shiftActive = isShiftRuleActive(entry.dateKey, config);
             const isAutoHalf = Boolean(
-              entry.derivedCharge &&
+              shiftActive &&
+                entry.derivedCharge &&
                 entry.derivedCharge.status === 'active' &&
                 entry.derivedCharge.chargeKind === 'auto_half_day',
             );
@@ -456,7 +459,7 @@ export function DayDetailSheet({
                   </div>
                 </div>
 
-                {entry.attendance.clockOutAt && (
+                {shiftActive && entry.attendance.clockOutAt && (
                   <div className="m-counted-bar-card" data-testid="day-detail-counted-bar">
                     <div className="m-counted-bar-head">
                       <span>Counted time</span>
@@ -490,7 +493,7 @@ export function DayDetailSheet({
                   </div>
                 )}
 
-                {earlyMin > 0 && rawInLabel && (
+                {shiftActive && earlyMin > 0 && rawInLabel && (
                   <div className="m-att-early-note" role="note" data-testid="day-detail-early-note">
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>
@@ -511,7 +514,7 @@ export function DayDetailSheet({
                     tone={isAuto ? 'amber' : 'indigo'}
                   />
                   <StatTile
-                    label="Counted"
+                    label={shiftActive ? 'Counted' : 'Total'}
                     value={entry.workingMinutes ? formatDuration(entry.workingMinutes) : '—:—'}
                     tone="blue"
                   />
@@ -524,7 +527,7 @@ export function DayDetailSheet({
                   </div>
                 )}
 
-                {isHalfLeave && !isNeedsReview && (
+                {shiftActive && isHalfLeave && !isNeedsReview && (
                   <div className="m-att-result-card is-green" data-testid="day-detail-approved-half-card">
                     <strong>Day complete, nothing extra deducted.</strong>
                     <p>
@@ -533,7 +536,7 @@ export function DayDetailSheet({
                   </div>
                 )}
 
-                {(isAutoHalf || isHalfDayPresentOnly) && !isHalfLeave && !isNeedsReview && (
+                {shiftActive && (isAutoHalf || isHalfDayPresentOnly) && !isHalfLeave && !isNeedsReview && (
                   isHalfLop ? (
                     <div className="m-att-result-card is-red" data-testid="day-detail-half-lop-card">
                       <strong>0.5 day LOP</strong>
@@ -598,6 +601,9 @@ export function DayDetailSheet({
             (!entry.derivedCharge || entry.derivedCharge.chargeKind === 'absent_leave') && (() => {
               const isAbsentLike =
                 entry.kind === 'absent' || entry.derivedCharge?.chargeKind === 'absent_leave';
+              const shiftActiveAbsent =
+                entry.derivedCharge?.chargeKind === 'absent_leave' ||
+                isShiftRuleActive(entry.dateKey, config);
               const isAbsentLop = Boolean(
                 entry.isLopDay ||
                   (entry.derivedCharge?.chargeKind === 'absent_leave' && entry.derivedCharge.lopPortion > 0),
@@ -611,14 +617,16 @@ export function DayDetailSheet({
                       <StatusChip
                         label={
                           isAbsentLike
-                            ? 'Absent · counted as leave'
+                            ? shiftActiveAbsent
+                              ? 'Absent · counted as leave'
+                              : 'Absent'
                             : entry.kind === 'weekly_off'
                               ? 'Weekly off'
                               : 'Scheduled'
                         }
-                        tone={isAbsentLike ? (isAbsentLop ? 'red' : 'indigo') : 'grey'}
+                        tone={isAbsentLike ? (shiftActiveAbsent ? (isAbsentLop ? 'red' : 'indigo') : 'red') : 'grey'}
                       />
-                      {isAbsentLike && (
+                      {isAbsentLike && shiftActiveAbsent && (
                         <StatusChip
                           label={isAbsentLop ? 'LOP 1.0' : 'Leave 1.0'}
                           tone={isAbsentLop ? 'red' : 'indigo'}
@@ -628,7 +636,7 @@ export function DayDetailSheet({
                     <span style={{ fontSize: 12, color: 'var(--ta-m-muted)' }}>{entry.shiftLabel}</span>
                   </div>
 
-                  {isAbsentLike && (
+                  {isAbsentLike && shiftActiveAbsent && (
                     <div className="m-grid-3">
                       <StatTile label="Check-in" value="—" tone="neutral" />
                       <StatTile label="Check-out" value="—" tone="neutral" />
@@ -636,7 +644,7 @@ export function DayDetailSheet({
                     </div>
                   )}
 
-                  {isAbsentLike ? (
+                  {isAbsentLike && shiftActiveAbsent ? (
                     <div
                       className={`m-att-result-card ${isAbsentLop ? 'is-red' : 'is-purple'}`}
                       data-testid="day-detail-absent-card"

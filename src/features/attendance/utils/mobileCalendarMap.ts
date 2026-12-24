@@ -1,4 +1,4 @@
-import { evaluateDay, lateInfo, type HolidayMap } from '@/lib/attendanceRules';
+import { evaluateDay, isShiftRuleActive, lateInfo, type HolidayMap } from '@/lib/attendanceRules';
 import { attendanceFacts, leaveDatesOf } from '@/lib/normalize';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { addDays, monthLast, weekdayOfKey } from '@/lib/time';
@@ -428,11 +428,13 @@ function computeMonthlySummaryFromMaps(params: {
         // Needs review days are excluded from Present until admin reviews them.
         continue;
       }
+      const shiftActive = isShiftRuleActive(dateKey, config);
       const isHalfDay =
-        approvedLeavePortion > 0 ||
-        evaluated.status === 'Half Day' ||
-        workedAtt.status === 'Half Day' ||
-        (derived?.status === 'active' && derived.chargeKind === 'auto_half_day');
+        shiftActive &&
+        (approvedLeavePortion > 0 ||
+          evaluated.status === 'Half Day' ||
+          workedAtt.status === 'Half Day' ||
+          (derived?.status === 'active' && derived.chargeKind === 'auto_half_day'));
       if (isHalfDay) {
         summary.present += 0.5;
         summary.halfDay += 1;
@@ -1295,6 +1297,7 @@ function buildRawCalendarDayEntry(params: {
   }
 
   const isAbsent = evaluated.status === 'Absent';
+  const shiftActiveForAbsent = isShiftRuleActive(dateKey, config);
   return {
     dateKey,
     dayNumber,
@@ -1313,7 +1316,9 @@ function buildRawCalendarDayEntry(params: {
         : derivedCharge
           ? 'Derived leave charge'
           : isAbsent
-            ? 'Absent · counted as leave'
+            ? shiftActiveForAbsent
+              ? 'Absent · counted as leave'
+              : 'Absent'
             : 'No clock-in recorded',
     holiday,
     derivedCharge,

@@ -164,8 +164,12 @@ describe('day type and status', () => {
     expect(ev('2026-12-14', rec('2026-12-14', '10:30', '19:00'), { leavePortion: 1 }).status).toBe('On Leave');
     expect(ev('2026-12-14', rec('2026-12-14', '10:00')).status).toBe('Incomplete');
     expect(ev('2026-12-16', rec('2026-12-16', '10:00')).status).toBe('In Progress');
-    expect(ev('2026-12-14', rec('2026-12-14', '10:30', '13:00')).status).toBe('Needs review');
-    expect(ev('2026-12-14', rec('2026-12-14', '10:00', '15:00')).status).toBe('Half Day');
+    // Pre-0012 while cutover NULL: 10:30-13:00 (2.5h < 4h) is Half Day
+    expect(ev('2026-12-14', rec('2026-12-14', '10:30', '13:00')).status).toBe('Half Day');
+    // On/after cutover: 10:30-13:00 (2.5h < 3.5h) is Needs review; 10:00-15:00 is Half Day
+    const shiftCfg = { ...CONFIG, autoHalfDayCutoverDate: '2026-12-01' };
+    expect(evaluateDay({ dateKey: '2026-12-14', today: '2026-12-16', record: rec('2026-12-14', '10:30', '13:00') }, shiftCfg, HOLIDAYS).status).toBe('Needs review');
+    expect(evaluateDay({ dateKey: '2026-12-14', today: '2026-12-16', record: rec('2026-12-14', '10:00', '15:00') }, shiftCfg, HOLIDAYS).status).toBe('Half Day');
     expect(ev('2026-12-14', rec('2026-12-14', '10:30', '19:00'))).toMatchObject({ status: 'Late', lateMinutes: 30 });
     expect(ev('2026-12-14', rec('2026-12-14', '10:05', '19:00'))).toMatchObject({
       status: 'Present',
@@ -175,7 +179,13 @@ describe('day type and status', () => {
     expect(ev('2026-12-17', null).status).toBeNull();
   });
   it('Half Day threshold is configurable; half-day leave suppresses lateness; before joining is not Absent', () => {
-    const laxThresholds = { ...CONFIG, earlyLeaveGraceMinutes: 480, weekdayHalfDayMinHours: 0, weekdayFullDayMinHours: 0 };
+    const laxThresholds = {
+      ...CONFIG,
+      autoHalfDayCutoverDate: '2026-12-01',
+      earlyLeaveGraceMinutes: 480,
+      weekdayHalfDayMinHours: 0,
+      weekdayFullDayMinHours: 0,
+    };
     expect(
       evaluateDay(
         { dateKey: '2026-12-14', today: '2026-12-16', record: rec('2026-12-14', '10:00', '12:00') },

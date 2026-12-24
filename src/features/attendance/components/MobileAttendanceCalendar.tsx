@@ -17,7 +17,7 @@ import {
 import { InlineError } from '@/components/feedback/InlineError';
 import { SkeletonRows } from '@/components/feedback/Skeleton';
 import { BottomSheet } from '@/components/mobile';
-import { type HolidayMap } from '@/lib/attendanceRules';
+import { isShiftRuleActive, type HolidayMap } from '@/lib/attendanceRules';
 import type { OfficeConfig } from '@/lib/officeSettings';
 import { addDays, isDateKey, monthOfKey } from '@/lib/time';
 import { formatAttendanceSummaryCards } from '@/lib/traineeLeave';
@@ -804,10 +804,11 @@ export function MobileAttendanceCalendar({
                   const isSelected = cell.dateKey === selectedDate;
                   const isDimmed = statusFilter !== 'all' && !matchesStatusFilter(cell, statusFilter);
                   const isHalfCell =
-                    cell.cellTone === 'half_day' ||
-                    cell.cellTone === 'half_day_lop' ||
-                    cell.cellTone === 'late_half_day' ||
-                    cell.cellTone === 'half_day_present';
+                    isShiftRuleActive(cell.dateKey, config) &&
+                    (cell.cellTone === 'half_day' ||
+                      cell.cellTone === 'half_day_lop' ||
+                      cell.cellTone === 'late_half_day' ||
+                      cell.cellTone === 'half_day_present');
 
                   return (
                     <button
@@ -897,8 +898,8 @@ export function MobileAttendanceCalendar({
                 <strong>{fmtDayCount(model.summary.leave)}</strong>
               </div>
               <div className="m-att-summary-col">
-                <span>LOP</span>
-                <strong>{fmtDayCount(model.lopDays)}</strong>
+                <span>{config.autoHalfDayCutoverDate ? 'LOP' : 'Absent'}</span>
+                <strong>{fmtDayCount(config.autoHalfDayCutoverDate ? model.lopDays : model.summary.absent)}</strong>
               </div>
             </div>
           </section>

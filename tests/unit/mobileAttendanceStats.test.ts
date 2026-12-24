@@ -95,9 +95,9 @@ describe('Mobile Attendance Month stat cards & unified IST counting rules', () =
     const model = buildMobileAttendanceMonthMap(sharedInput);
 
     expect(summaryResult.workingDays).toBe(26);
-    // 10:00-13:00 (3h < 3.5h) is Needs review and excluded from Present until admin reviews it
-    expect(summaryResult.summary).toEqual({ present: 13, late: 1, leave: 0, absent: 0, halfDay: 0 });
-    expect(summaryResult.attendancePct).toBe(Math.round((13 / 26) * 100)); // 50%
+    // Pre-0012 rule while autoHalfDayCutoverDate is NULL: 10:00-13:00 counts as attended present (14)
+    expect(summaryResult.summary).toEqual({ present: 14, late: 1, leave: 0, absent: 0, halfDay: 0 });
+    expect(summaryResult.attendancePct).toBe(Math.round((14 / 26) * 100)); // 54%
 
     expect(model.workingDays).toBe(summaryResult.workingDays);
     expect(model.summary).toEqual(summaryResult.summary);
@@ -232,7 +232,7 @@ describe('Mobile Attendance Month stat cards & unified IST counting rules', () =
     // Pending leave shows hollow ring on calendar, does not count in Leave, and Dec 2 is past working day with no attendance/approved leave -> Absent
     expect(model.byDate.get('2026-12-02')?.dotKind).toBe('pending_leave');
     expect(model.summary.leave).toBe(0.5);
-    expect(model.summary.present).toBe(1.5); // Dec 1 (1.0) + Dec 3 worked half day (0.5)
+    expect(model.summary.present).toBe(2); // Pre-0012 while cutover NULL: Dec 1 + Dec 3 = 2
     expect(model.summary.absent).toBe(1); // Only Dec 2 (Dec 4 is today, Dec 5+ are future)
     expect(model.byDate.get('2026-12-10')?.dotKind).toBeNull();
   });
@@ -725,7 +725,7 @@ describe('Attendance summary cards, client LOP allocation, and full-colour calen
       earnedBalance: 2,
       holidayRows: [],
       holidaysMap: new Map(),
-      config: DEFAULT_OFFICE_CONFIG,
+      config: { ...DEFAULT_OFFICE_CONFIG, autoHalfDayCutoverDate: '2026-12-01' },
     });
 
     const halfOnlyEntry = model.byDate.get('2026-12-07');

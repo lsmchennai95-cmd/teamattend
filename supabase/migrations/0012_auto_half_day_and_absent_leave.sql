@@ -225,15 +225,10 @@ ALTER TABLE public.monthly_summaries
   USING present_days::NUMERIC(5,2);
 
 -- ---------------------------------------------------------------------------
--- 5. Shift-clamped compute_attendance_metrics(p_clock_in, p_clock_out, p_date)
---    - Clamps [clock_in, clock_out] to [shift_start, shift_end] in IST.
---    - Keeps existing break rule (Mon-Fri 60m when clamped span >= 5h; Sat 0m).
---    - Late arrival alone stays 'Late' when checkout >= shift_end and net >= full min.
---    - Early leave (before shift_end - early_leave_grace_minutes) => 'Half Day'
---      when net >= half_min; below half_min => 'Needs review' (no auto charge).
---    - Very late arrival (net < weekday 7h / Saturday 4.5h) => 'Half Day'.
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.compute_attendance_metrics(
+-- 5. Internal shift-clamped metrics helper + cutover-gated compute_attendance_metrics
+--    When auto_half_day_cutover_date is NULL or p_date < cutover, compute_attendance_metrics
+--    runs the EXACT pre-0012 raw unclamped calculation so historical dates never shift.
+CREATE OR REPLACE FUNCTION public._compute_shift_clamped_metrics(
   p_clock_in TIMESTAMPTZ,
   p_clock_out TIMESTAMPTZ,
   p_date DATE
@@ -273,7 +268,7 @@ DECLARE
   v_net_min INT;
 BEGIN
   SELECT * INTO v_settings FROM public.office_settings WHERE id = 'active';
-  v_dow := EXTRACT(DOW FROM p_date)::INT; -- 0=Sunday .. 6=Saturday
+  v_dow := EXTRACT(DOW FROM p_date)::INT;
   v_sched := COALESCE(
     v_settings.schedule->(v_dow::TEXT),
     CASE
@@ -297,7 +292,6 @@ BEGIN
     v_full_min := ROUND(COALESCE(v_settings.weekday_full_day_min_hours, 7.00) * 60)::INT;
   END IF;
 
-  -- Lateness uses the real (unclamped) clock-in time against shift start + grace.
   v_in_local := p_clock_in AT TIME ZONE 'Asia/Kolkata';
   v_in_minute := EXTRACT(HOUR FROM v_in_local)::INT * 60 + EXTRACT(MINUTE FROM v_in_local)::INT;
   v_start_minute := split_part(v_start_hhmm, ':', 1)::INT * 60 + split_part(v_start_hhmm, ':', 2)::INT;
@@ -312,7 +306,6 @@ BEGIN
     RETURN;
   END IF;
 
-  -- Shift-clamped counted hours (early check-in & post-shift stay are excluded).
   v_shift_start_ts := (p_date::TEXT || ' ' || v_start_hhmm)::TIMESTAMP AT TIME ZONE 'Asia/Kolkata';
   v_shift_end_ts := (p_date::TEXT || ' ' || v_end_hhmm)::TIMESTAMP AT TIME ZONE 'Asia/Kolkata';
   v_early_cutoff_ts := v_shift_end_ts - make_interval(mins => v_early_grace_min);
@@ -345,7 +338,95 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.compute_attendance_metrics(TIMESTAMPTZ, TIMESTAMPTZ, DATE) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._compute_shift_clamped_metrics(TIMESTAMPTZ, TIMESTAMPTZ, DATE) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.compute_attendance_metrics(
+  p_clock_in TIMESTAMPTZ,
+  p_clock_out TIMESTAMPTZ,
+  p_date DATE
+)
+RETURNS TABLE (
+  working_minutes INT,
+  is_late BOOLEAN,
+  late_minutes INT,
+  status TEXT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_half_cutover DATE;
+  v_settings public.office_settings%ROWTYPE;
+  v_dow INT;
+  v_sched JSONB;
+  v_start_hhmm TEXT;
+  v_grace INT;
+  v_break_min INT;
+  v_in_local TIMESTAMP;
+  v_in_minute INT;
+  v_start_minute INT;
+  v_span_min INT;
+  v_net_min INT;
+BEGIN
+  SELECT s.auto_half_day_cutover_date
+  INTO v_half_cutover
+  FROM public.leave_policy_engine_state s
+  WHERE s.id = 'active';
+
+  -- Cutover gate: exact pre-0012 rules while cutover is NULL or p_date < cutover
+  IF v_half_cutover IS NOT NULL AND p_date >= v_half_cutover THEN
+    RETURN QUERY
+      SELECT m.working_minutes, m.is_late, m.late_minutes, m.status
+      FROM public._compute_shift_clamped_metrics(p_clock_in, p_clock_out, p_date) m;
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_settings FROM public.office_settings WHERE id = 'active';
+  v_dow := EXTRACT(DOW FROM p_date)::INT;
+  v_sched := COALESCE(v_settings.schedule->(v_dow::TEXT), '{"working":true,"start":"10:00","end":"19:00","breakMinutes":60,"graceMinutes":15}'::JSONB);
+
+  v_start_hhmm := COALESCE(v_sched->>'start', '10:00');
+  v_grace := COALESCE((v_sched->>'graceMinutes')::INT, 15);
+  v_break_min := COALESCE((v_sched->>'breakMinutes')::INT, 0);
+
+  v_in_local := p_clock_in AT TIME ZONE 'Asia/Kolkata';
+  v_in_minute := EXTRACT(HOUR FROM v_in_local)::INT * 60 + EXTRACT(MINUTE FROM v_in_local)::INT;
+  v_start_minute := split_part(v_start_hhmm, ':', 1)::INT * 60 + split_part(v_start_hhmm, ':', 2)::INT;
+
+  is_late := v_in_minute > (v_start_minute + v_grace);
+  late_minutes := CASE WHEN is_late THEN GREATEST(0, v_in_minute - v_start_minute) ELSE 0 END;
+
+  IF p_clock_out IS NULL THEN
+    working_minutes := 0;
+    status := 'In Progress';
+    RETURN NEXT;
+    RETURN;
+  END IF;
+
+  v_span_min := GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (p_clock_out - p_clock_in)) / 60.0)::INT);
+  IF v_span_min >= (COALESCE(v_settings.break_deduct_after_hours, 5.0) * 60)::INT THEN
+    v_net_min := GREATEST(0, v_span_min - v_break_min);
+  ELSE
+    v_net_min := v_span_min;
+  END IF;
+
+  working_minutes := v_net_min;
+  IF v_net_min < (COALESCE(v_settings.half_day_max_hours, 4.0) * 60)::INT THEN
+    status := 'Half Day';
+  ELSIF is_late THEN
+    status := 'Late';
+  ELSE
+    status := 'Present';
+  END IF;
+
+  RETURN NEXT;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.compute_attendance_metrics(TIMESTAMPTZ, TIMESTAMPTZ, DATE) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.compute_attendance_metrics(TIMESTAMPTZ, TIMESTAMPTZ, DATE) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 6. Super-admin cutover & safety switch RPCs
@@ -471,6 +552,314 @@ $$;
 
 REVOKE ALL ON FUNCTION public.set_auto_charges_enabled(BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_auto_charges_enabled(BOOLEAN) TO authenticated;
+
+-- Read-only config RPC for authenticated clients (no secrets, no personal data)
+CREATE OR REPLACE FUNCTION public.get_auto_charge_config()
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT jsonb_build_object(
+    'autoChargesEnabled', COALESCE(s.auto_charges_enabled, false),
+    'autoHalfDayCutoverDate', s.auto_half_day_cutover_date,
+    'autoAbsentCutoverDate', s.auto_absent_cutover_date
+  )
+  FROM public.leave_policy_engine_state s
+  WHERE s.id = 'active';
+$$;
+
+REVOKE ALL ON FUNCTION public.get_auto_charge_config() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_auto_charge_config() TO authenticated, service_role;
+
+-- Internal-only balance helper (identical math to get_employee_leave_balance, NO auth check)
+-- Never callable by PUBLIC, anon, or authenticated.
+CREATE OR REPLACE FUNCTION public._leave_balance_internal(
+  p_employee_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_emp public.employees%ROWTYPE;
+  v_today DATE := public.ist_today();
+  v_cur_year INT := EXTRACT(YEAR FROM v_today)::INT;
+  v_cur_month TEXT := to_char(v_today, 'YYYY-MM');
+  v_policy_id UUID;
+  v_policy public.leave_policies%ROWTYPE;
+  v_ver public.leave_policy_versions%ROWTYPE;
+  v_is_trainee_policy BOOLEAN := false;
+  v_completed INT := 0;
+  v_earned NUMERIC(6,2) := 0;
+  v_approved_used NUMERIC(6,2) := 0;
+  v_pending_used NUMERIC(6,2) := 0;
+  v_derived_paid NUMERIC(6,2) := 0;
+  v_derived_lop NUMERIC(6,2) := 0;
+  v_lop_used NUMERIC(6,2) := 0;
+  v_used NUMERIC(6,2) := 0;
+  v_avail NUMERIC(6,2) := 0;
+  v_next_credit DATE;
+  v_days_to_next INT;
+  v_ledger_avail NUMERIC(6,2) := 0;
+  v_ledger_used NUMERIC(6,2) := 0;
+  v_settings public.office_settings%ROWTYPE;
+  v_month_iter DATE;
+  v_month_key TEXT;
+  v_month_end DATE;
+  v_join_month TEXT;
+  v_first_open_month TEXT;
+  v_open_accrual NUMERIC(6,2) := 0;
+BEGIN
+  SELECT * INTO v_emp FROM public.employees WHERE id = p_employee_id;
+
+  IF v_emp.id IS NULL THEN
+    RAISE EXCEPTION 'Employee record not found.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT a.policy_id INTO v_policy_id
+  FROM public.employee_policy_assignments a
+  WHERE a.employee_id = v_emp.id
+    AND a.effective_from <= v_today
+  ORDER BY a.effective_from DESC
+  LIMIT 1;
+
+  v_policy_id := COALESCE(v_policy_id, v_emp.assigned_policy_id);
+  IF v_policy_id IS NULL THEN
+    SELECT p.id INTO v_policy_id
+    FROM public.leave_policies p
+    WHERE p.employment_type = v_emp.employment_type
+      AND p.status = 'active'
+    ORDER BY p.created_at ASC
+    LIMIT 1;
+  END IF;
+
+  IF v_policy_id IS NOT NULL THEN
+    SELECT * INTO v_policy FROM public.leave_policies WHERE id = v_policy_id;
+    SELECT * INTO v_ver
+    FROM public.leave_policy_versions v
+    WHERE v.policy_id = v_policy_id
+      AND v.effective_from <= date_trunc('month', v_today)::DATE
+    ORDER BY v.effective_from DESC, v.version_number DESC
+    LIMIT 1;
+
+    IF v_ver.id IS NULL THEN
+      SELECT * INTO v_ver
+      FROM public.leave_policy_versions v
+      WHERE v.policy_id = v_policy_id
+      ORDER BY v.effective_from ASC, v.version_number ASC
+      LIMIT 1;
+    END IF;
+  END IF;
+
+  v_is_trainee_policy := (
+    v_policy.employment_type = 'Trainee'
+    OR lower(COALESCE(v_policy.name, '')) LIKE '%trainee%'
+    OR (v_policy.id IS NULL AND v_emp.employment_type = 'Trainee')
+  );
+
+  -- Current-year LOP days from leave_request_days + active derived_leave_days
+  SELECT COALESCE(SUM(
+    CASE
+      WHEN COALESCE(lt.counts_toward_balance, true) = false THEN lrd.portion
+      ELSE COALESCE(lrd.lop_portion, CASE WHEN COALESCE(lrd.is_lop, false) THEN lrd.portion ELSE 0 END)
+    END
+  ), 0)
+  INTO v_lop_used
+  FROM public.leave_requests lr
+  JOIN public.leave_types lt ON lt.id = lr.leave_type_id
+  JOIN public.leave_request_days lrd ON lrd.leave_request_id = lr.id
+  WHERE lr.employee_id = v_emp.id
+    AND lr.status = 'approved'
+    AND EXTRACT(YEAR FROM lrd.leave_date)::INT = v_cur_year;
+
+  SELECT COALESCE(SUM(d.lop_portion), 0)
+  INTO v_derived_lop
+  FROM public.derived_leave_days d
+  WHERE d.employee_id = v_emp.id
+    AND d.status = 'active'
+    AND EXTRACT(YEAR FROM d.charge_date)::INT = v_cur_year;
+
+  v_lop_used := v_lop_used + v_derived_lop;
+
+  IF v_is_trainee_policy THEN
+    SELECT
+      COALESCE(SUM(CASE WHEN req_stats.status = 'approved' THEN req_stats.year_paid_days ELSE 0 END), 0),
+      COALESCE(SUM(CASE WHEN req_stats.status = 'pending' THEN req_stats.year_paid_days ELSE 0 END), 0)
+    INTO v_approved_used, v_pending_used
+    FROM (
+      SELECT
+        lr.status,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM public.leave_request_days d2 WHERE d2.leave_request_id = lr.id) THEN
+            COALESCE(
+              (
+                SELECT SUM(
+                  COALESCE(lrd.paid_portion, CASE WHEN COALESCE(lrd.is_lop, false) THEN 0 ELSE lrd.portion END)
+                )
+                FROM public.leave_request_days lrd
+                WHERE lrd.leave_request_id = lr.id
+                  AND EXTRACT(YEAR FROM lrd.leave_date)::INT = v_cur_year
+              ),
+              0
+            )
+          WHEN EXTRACT(YEAR FROM lr.start_date)::INT = v_cur_year THEN COALESCE(lr.paid_days, lr.total_days)
+          ELSE 0
+        END AS year_paid_days
+      FROM public.leave_requests lr
+      JOIN public.leave_types lt ON lt.id = lr.leave_type_id
+      WHERE lr.employee_id = v_emp.id
+        AND lr.status IN ('approved', 'pending')
+        AND COALESCE(lt.counts_toward_balance, true)
+    ) req_stats;
+
+    -- One-place inclusion of active derived paid days (trainee does not read ledger)
+    SELECT COALESCE(SUM(d.paid_portion), 0)
+    INTO v_derived_paid
+    FROM public.derived_leave_days d
+    WHERE d.employee_id = v_emp.id
+      AND d.status = 'active'
+      AND EXTRACT(YEAR FROM d.charge_date)::INT = v_cur_year;
+
+    v_approved_used := v_approved_used + v_derived_paid;
+    v_used := v_approved_used + v_pending_used;
+    v_completed := public.trainee_year_credit_months(v_emp.joining_date, v_today);
+    v_earned := v_completed * COALESCE(v_ver.monthly_leave_credit, 1);
+    v_avail := GREATEST(0, v_earned - v_used);
+    v_next_credit := public.trainee_next_credit_date(v_emp.joining_date, v_today);
+    v_days_to_next := GREATEST(0, v_next_credit - v_today);
+
+    RETURN jsonb_build_object(
+      'employeeId', v_emp.id,
+      'isTraineePolicy', true,
+      'policyId', v_policy.id,
+      'policyName', COALESCE(v_policy.name, 'Trainee Default Policy'),
+      'monthlyCredit', COALESCE(v_ver.monthly_leave_credit, 1),
+      'joinedDate', v_emp.joining_date,
+      'asOfDate', v_today,
+      'calendarYear', v_cur_year,
+      'completedMonths', v_completed,
+      'earned', v_earned,
+      'approvedUsed', v_approved_used,
+      'pendingUsed', v_pending_used,
+      'used', v_used,
+      'lopUsed', v_lop_used,
+      'available', v_avail,
+      'nextCreditDate', v_next_credit,
+      'daysUntilNextCredit', v_days_to_next
+    );
+  END IF;
+
+  -- Permanent / non-trainee policy:
+  -- Used summary sums request paid days + active derived paid days.
+  -- Available reads employee_leave_balances directly (which ALREADY reflects derived debits & reversals),
+  -- so derived days are NEVER subtracted twice.
+  SELECT
+    COALESCE(SUM(CASE WHEN req_stats.status = 'approved' THEN req_stats.paid_days ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN req_stats.status = 'pending' THEN req_stats.paid_days ELSE 0 END), 0)
+  INTO v_approved_used, v_pending_used
+  FROM (
+    SELECT
+      lr.status,
+      CASE
+        WHEN EXISTS (SELECT 1 FROM public.leave_request_days d2 WHERE d2.leave_request_id = lr.id) THEN
+          COALESCE(
+            (
+              SELECT SUM(
+                COALESCE(lrd.paid_portion, CASE WHEN COALESCE(lrd.is_lop, false) THEN 0 ELSE lrd.portion END)
+              )
+              FROM public.leave_request_days lrd
+              WHERE lrd.leave_request_id = lr.id
+            ),
+            0
+          )
+        ELSE COALESCE(lr.paid_days, lr.total_days)
+      END AS paid_days
+    FROM public.leave_requests lr
+    JOIN public.leave_types lt ON lt.id = lr.leave_type_id
+    WHERE lr.employee_id = v_emp.id
+      AND lr.status IN ('approved', 'pending')
+      AND COALESCE(lt.counts_toward_balance, true)
+  ) req_stats;
+
+  SELECT COALESCE(SUM(d.paid_portion), 0)
+  INTO v_derived_paid
+  FROM public.derived_leave_days d
+  WHERE d.employee_id = v_emp.id
+    AND d.status = 'active';
+
+  v_approved_used := v_approved_used + v_derived_paid;
+  v_used := v_approved_used + v_pending_used;
+
+  SELECT COALESCE(available_days, 0), COALESCE(used_days, 0)
+  INTO v_ledger_avail, v_ledger_used
+  FROM public.employee_leave_balances
+  WHERE employee_id = v_emp.id;
+
+  SELECT * INTO v_settings FROM public.office_settings WHERE id = 'active';
+  v_join_month := to_char(v_emp.joining_date, 'YYYY-MM');
+  IF COALESCE(v_settings.last_closed_month, '') <> '' THEN
+    v_first_open_month := to_char(
+      (to_date(v_settings.last_closed_month || '-01', 'YYYY-MM-DD') + INTERVAL '1 month')::DATE,
+      'YYYY-MM'
+    );
+  ELSE
+    v_first_open_month := v_join_month;
+  END IF;
+
+  IF v_first_open_month < v_join_month THEN
+    v_first_open_month := v_join_month;
+  END IF;
+
+  IF v_first_open_month <= v_cur_month THEN
+    v_month_iter := to_date(v_first_open_month || '-01', 'YYYY-MM-DD');
+    WHILE to_char(v_month_iter, 'YYYY-MM') <= v_cur_month LOOP
+      v_month_key := to_char(v_month_iter, 'YYYY-MM');
+      v_month_end := (v_month_iter + INTERVAL '1 month - 1 day')::DATE;
+      IF v_month_key = v_join_month AND COALESCE(v_settings.prorate_first_month, false) THEN
+        v_open_accrual := v_open_accrual + floor(
+          COALESCE(v_ver.monthly_leave_credit, 0)
+          * (((v_month_end - v_emp.joining_date + 1)::NUMERIC) / EXTRACT(DAY FROM v_month_end)::NUMERIC)
+          * 2.0
+        ) / 2.0;
+      ELSE
+        v_open_accrual := v_open_accrual + COALESCE(v_ver.monthly_leave_credit, 0);
+      END IF;
+      v_month_iter := (v_month_iter + INTERVAL '1 month')::DATE;
+    END LOOP;
+  END IF;
+
+  v_earned := GREATEST(0, COALESCE(v_ledger_avail, 0) + COALESCE(v_ledger_used, 0) + v_open_accrual);
+  v_avail := GREATEST(0, COALESCE(v_ledger_avail, 0) + v_open_accrual - v_pending_used);
+
+  RETURN jsonb_build_object(
+    'employeeId', v_emp.id,
+    'isTraineePolicy', false,
+    'policyId', v_policy.id,
+    'policyName', v_policy.name,
+    'monthlyCredit', COALESCE(v_ver.monthly_leave_credit, 0),
+    'joinedDate', v_emp.joining_date,
+    'asOfDate', v_today,
+    'calendarYear', v_cur_year,
+    'completedMonths', NULL,
+    'earned', v_earned,
+    'approvedUsed', v_approved_used,
+    'pendingUsed', v_pending_used,
+    'used', v_used,
+    'lopUsed', v_lop_used,
+    'available', v_avail,
+    'nextCreditDate', NULL,
+    'daysUntilNextCredit', NULL
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._leave_balance_internal(UUID) FROM PUBLIC, anon, authenticated;
+
 
 -- ---------------------------------------------------------------------------
 -- 7. Internal idempotent in-app notification helper (no email, push, reason,
@@ -940,7 +1329,6 @@ DECLARE
   v_new_id UUID;
   v_merged_att UUID[];
   v_sun_enabled BOOLEAN;
-  v_prev_sub TEXT;
 BEGIN
   IF p_employee_id IS NULL THEN
     RETURN;
@@ -1159,10 +1547,7 @@ BEGIN
 
   PERFORM public._sync_derived_sandwiches_for_employee(p_employee_id, COALESCE(NULLIF(trim(p_reason), ''), 'Late penalty sync'));
 
-  v_prev_sub := current_setting('request.jwt.claim.sub', true);
-  PERFORM set_config('request.jwt.claim.sub', v_emp.profile_id::TEXT, true);
-  v_bal := public.get_employee_leave_balance(p_employee_id);
-  PERFORM set_config('request.jwt.claim.sub', COALESCE(v_prev_sub, ''), true);
+  v_bal := public._leave_balance_internal(p_employee_id);
   v_avail := GREATEST(0, COALESCE((v_bal->>'available')::NUMERIC, 0));
 
   FOR v_item IN
@@ -1369,7 +1754,6 @@ DECLARE
   v_chain_month TEXT;
   v_late_existing public.derived_leave_days%ROWTYPE;
   v_late_refunded BOOLEAN := false;
-  v_prev_sub TEXT;
 BEGIN
   IF p_employee_id IS NULL THEN
     RETURN jsonb_build_object('skipped', true, 'reason', 'no_employee');
@@ -1662,10 +2046,7 @@ BEGIN
       v_late_refunded := false;
     END IF;
 
-    v_prev_sub := current_setting('request.jwt.claim.sub', true);
-    PERFORM set_config('request.jwt.claim.sub', v_emp.profile_id::TEXT, true);
-    v_bal := public.get_employee_leave_balance(p_employee_id);
-    PERFORM set_config('request.jwt.claim.sub', COALESCE(v_prev_sub, ''), true);
+    v_bal := public._leave_balance_internal(p_employee_id);
     v_avail := GREATEST(0, COALESCE((v_bal->>'available')::NUMERIC, 0));
 
     FOR v_att IN
@@ -1796,10 +2177,7 @@ BEGIN
         v_changed := false;
       END IF;
 
-      v_prev_sub := current_setting('request.jwt.claim.sub', true);
-      PERFORM set_config('request.jwt.claim.sub', v_emp.profile_id::TEXT, true);
-      v_bal := public.get_employee_leave_balance(p_employee_id);
-      PERFORM set_config('request.jwt.claim.sub', COALESCE(v_prev_sub, ''), true);
+      v_bal := public._leave_balance_internal(p_employee_id);
       v_avail := GREATEST(0, COALESCE((v_bal->>'available')::NUMERIC, 0));
 
       v_dt := v_range_from;
@@ -2100,7 +2478,7 @@ BEGIN
       AND e.joining_date <= v_end_date
     ORDER BY e.employee_code ASC
   LOOP
-    v_bal := public.get_employee_leave_balance(v_emp.id);
+    v_bal := public._leave_balance_internal(v_emp.id);
     v_avail := GREATEST(0, COALESCE((v_bal->>'available')::NUMERIC, 0));
     v_seen_sandwiches := '{}';
 
@@ -2131,7 +2509,7 @@ BEGIN
 
           IF NOT v_has_approved_leave THEN
             SELECT * INTO v_metrics
-            FROM public.compute_attendance_metrics(v_att.clock_in_at, v_att.clock_out_at, v_dt);
+            FROM public._compute_shift_clamped_metrics(v_att.clock_in_at, v_att.clock_out_at, v_dt);
 
             IF v_metrics.status = 'Needs review' THEN
               employee_code := v_emp.employee_code;
@@ -2623,7 +3001,10 @@ BEGIN
     WHERE d.employee_id = v_emp.id
       AND d.status = 'active'
       AND d.month_key = p_month_key
-      AND d.charge_kind IN ('auto_half_day', 'absent_leave');
+      AND (
+        (d.charge_kind = 'auto_half_day' AND v_half_cutover IS NOT NULL AND d.charge_date >= v_half_cutover)
+        OR (d.charge_kind = 'absent_leave' AND v_absent_cutover IS NOT NULL AND d.charge_date >= v_absent_cutover)
+      );
 
     v_leave_used := v_leave_used + v_derived_paid;
 
@@ -2805,7 +3186,7 @@ BEGIN
         EXCEPTION WHEN OTHERS THEN
           NULL;
         END;
-        RAISE WARNING 'Non-blocking attendance policy sync error for employee % (%: %)', v_emp_id, SQLSTATE, SQLERRM;
+        RAISE WARNING 'Non-blocking attendance policy sync error (sqlstate: %)', SQLSTATE;
       END;
     END LOOP;
   ELSIF TG_OP = 'UPDATE' THEN
@@ -2856,7 +3237,7 @@ BEGIN
         EXCEPTION WHEN OTHERS THEN
           NULL;
         END;
-        RAISE WARNING 'Non-blocking attendance policy sync error for employee % (%: %)', v_emp_id, SQLSTATE, SQLERRM;
+        RAISE WARNING 'Non-blocking attendance policy sync error (sqlstate: %)', SQLSTATE;
       END;
     END LOOP;
   ELSIF TG_OP = 'DELETE' THEN
@@ -2888,7 +3269,7 @@ BEGIN
         EXCEPTION WHEN OTHERS THEN
           NULL;
         END;
-        RAISE WARNING 'Non-blocking attendance policy sync error for employee % (%: %)', v_emp_id, SQLSTATE, SQLERRM;
+        RAISE WARNING 'Non-blocking attendance policy sync error (sqlstate: %)', SQLSTATE;
       END;
     END LOOP;
   END IF;
@@ -2969,7 +3350,7 @@ BEGIN
         EXCEPTION WHEN OTHERS THEN
           NULL;
         END;
-        RAISE WARNING 'Non-blocking leave policy sync error for employee % (%: %)', v_rec.employee_id, SQLSTATE, SQLERRM;
+        RAISE WARNING 'Non-blocking leave policy sync error (sqlstate: %)', SQLSTATE;
       END;
     END LOOP;
   END IF;
